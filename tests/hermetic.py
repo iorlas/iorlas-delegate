@@ -11,6 +11,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))      # delegate.*: next to skills/ in the plugin tree
 
+import delegate  # noqa: F401 (bootstrap the shipped dependencies)
+
 REAL_HOME = os.path.realpath(os.path.expanduser("~"))
 FORBIDDEN = tuple(os.path.join(REAL_HOME, d) + os.sep for d in (".config", ".codex", ".claude", ".opencode", os.path.join(".local", "share")))
 FORBIDDEN_EXACT = tuple(os.path.join(REAL_HOME, d) for d in (".config", ".codex", ".claude", ".opencode"))
@@ -30,10 +32,6 @@ def home(base):
     h = Path(base)
     for sub in (".config", ".local/share", "cfg", "tmp"):
         (h / sub).mkdir(parents=True, exist_ok=True)
-    (h / "cfg" / "host.json").write_text('{"binaries":{},"writer_exec_allow":[]}')
-    real = Path(REAL_HOME) / ".gitconfig"
-    if real.is_file() and not (h / ".gitconfig").exists():      # tests commit with the identity it holds; HOME no longer finds it
-        shutil.copyfile(real, h / ".gitconfig")
     for k in ("XDG_CONFIG_HOME", "XDG_DATA_HOME"):      # unset: every path derives from HOME, which tests re-point
         os.environ.pop(k, None)
     os.environ.update(HOME=str(h), USERPROFILE=str(h), CODEX_HOME=str(h / ".codex"), DELEGATE_CONFIG_DIR=str(h / "cfg"), TMPDIR=str(h / "tmp"))
@@ -43,8 +41,6 @@ def home(base):
 if not getattr(sys, "_delegate_hermetic", False):
     sys._delegate_hermetic = True
     sys.addaudithook(_audit)
-    from delegate.adapters.harness import opencode_sandbox
-    opencode_sandbox._probed[:] = [None]        # no test starts a real sandbox-exec; tests of the preflight clear it
     home(ROOT)
     _run = unittest.TestCase.run
 

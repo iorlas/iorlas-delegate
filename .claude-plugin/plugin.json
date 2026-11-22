@@ -1,6 +1,6 @@
 {
   "name": "iorlas-delegate",
-  "description": "Deterministic router (route.py) that tells an orchestrating session which lane, model and effort to use for each sub-task, from live plan limits and reset times.",
+  "description": "Detached delegate sessions with role routing, quota fallback, transcripts, and MCP run/sessions/stop/resume tools.",
   "version": "0.56.1",
   "author": {
     "name": "iorlas"

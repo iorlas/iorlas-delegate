@@ -1,0 +1,255 @@
+"""Socket-free, hermetic MCP tests. Native custody is covered separately."""
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from delegate import panel, ui, worker
+from delegate.registry import Registry, Request
+from delegate.server import Server
+import any_agent as agent
+from stream_proc import ProcessObservation
+
+ROOT = Path(__file__).resolve().parents[2]
+NATIVE = {'pid': 7654321, 'pgid': 7654321, 'start': '123', 'boot': 'fixture'}
+
+
+class MCP(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(self.tmp.name)
+        self.node_env = dict(os.environ)
+        self.node = self.node_env.get('NODE_BIN') or shutil.which('node') or 'node'
+        env = patch.dict(os.environ, {'HOME': str(self.home), 'DELEGATE_DATA_DIR': str(self.home / 'data'),
+                                    'CLAUDE_CODE_SESSION_ID': 'parent_a', 'PATH': str(self.home / 'bin'),
+                                    'XDG_CONFIG_HOME': str(self.home / 'config'), 'CODEX_HOME': str(self.home / 'codex'),
+                                    'PYTHONPATH': str(ROOT / 'src')}, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+        for name, value in [('delegate.registry.identity', NATIVE),
+                            ('delegate.registry.observation', 'matching')]:
+            mock = patch(name, return_value=value)
+            mock.start()
+            self.addCleanup(mock.stop)
+        self.brief = self.home / 'brief'
+        self.brief.write_text('hostile </script><img src=x onerror=alert(1)> & "')
+        self.registry = Registry()
+        self.server = Server()
+        mock = patch.object(self.server.web, 'start', return_value='')
+        mock.start()
+        self.addCleanup(mock.stop)
+
+    def create(self, parent='parent_a', state='done', title='session'):
+        registry = Registry(parent)
+        directory = registry.create(Request('claude', 'model', 'high', str(self.home), str(self.brief), title=title))
+        registry.update(directory, vendor_ref='vendor-1')
+        if state in ('done', 'failed', 'stopped'):
+            registry.finish(directory, {'state': state})
+        else:
+            registry.update(directory, state=state)
+        return registry, directory
+
+    def test_listing_visibility_and_resource(self):
+        init = self.server.handle({'method': 'initialize', 'params': {'protocolVersion': '2025-11-25'}})
+        self.assertIn('io.modelcontextprotocol/ui', init['capabilities']['extensions'])
+        tools = self.server.handle({'method': 'tools/list'})['tools']
+        self.assertEqual({t['name'] for t in tools}, {'run', 'sessions', 'stop', 'resume'})
+        for tool in tools:
+            self.assertEqual(tool['_meta']['ui'], {'resourceUri': panel.URI, 'visibility': ['model', 'app']})
+        self.create()
+        result = self.server.call('sessions', {})
+        self.assertNotIn('structuredContent', result)
+        self.assertEqual(len(result['content']), 1)
+        self.assertNotIn('<nav', result['content'][0]['text'])
+        self.assertIn('<nav', result['_meta'][panel.META])
+        resource = self.server.handle({'method': 'resources/read', 'params': {'uri': panel.URI}})['contents'][0]
+        self.assertEqual(resource['mimeType'], ui.MIME)
+        self.assertIn(result['_meta'][panel.META], resource['text'])
+        self.assertIn('Snapshot lost?', resource['text'])
+        self.assertLess(len(json.dumps(result).encode()), 100000)
+
+    def test_scoping_and_cross_parent_stop(self):
+        _, a = self.create()
+        _, b = self.create('parent_b')
+        for scope, expected in [('this', {a.name}), ('all', {a.name, b.name})]:
+            result = self.server.call('sessions', {'scope': scope})
+            self.assertEqual({f['session'] for f in result['_meta']['delegate/files']}, expected)
+            text = result['content'][0]['text']
+            self.assertIn(a.name, text)
+            self.assertEqual(b.name in text, scope == 'all')
+            self.assertIn(b.name, result['_meta'][panel.META])  # machine drawer
+        with patch('delegate.worker.observe_owned', return_value=ProcessObservation('different_process')), patch('delegate.worker.stop_pid') as signal:
+            result = self.server.call('stop', {'session': b.name})
+        self.assertFalse(result['isError'])
+        signal.assert_not_called()
+        scoped = Registry('parent_b')
+        self.assertTrue(scoped.read(b, 'state.json')['stop_requested'])
+
+    def test_hostile_title_activity_and_brief_are_inert(self):
+        hostile = '</script><img src=x onerror="alert(1)"> &'
+        registry, directory = self.create(title=hostile)
+        (directory / 'activity.jsonl').write_text(json.dumps({'text': hostile}) + '\n')
+        fragment = panel.snapshot(registry)
+        self.assertNotIn('<img', fragment)
+        self.assertIn('&lt;', fragment)
+        self.assertIn('\\u003c', fragment)
+        data = json.loads(re.search(r'id="snapshot">(.*?)</script>', fragment).group(1))
+        self.assertEqual(data['rows'][0]['title'], hostile)
+        self.assertEqual(json.loads(data['rows'][0]['activity'])['text'], hostile)
+        # User brief is never interpolated as markup (only its path appears).
+        self.assertNotIn(self.brief.read_text(), fragment)
+
+    def test_bounded_tail_and_torn_line(self):
+        registry, directory = self.create()
+        (directory / 'activity.jsonl').write_bytes(b'old\n' * 9000 + b'last\n' * 15 + b'torn')
+        lines = panel.tail(registry.status(directory.name)).splitlines()
+        self.assertEqual(lines, ['last'] * 12)
+
+    def test_run_explicit_inputs_and_temporary_brief(self):
+        captured = []
+        def spawn(request):
+            captured.append((request, Path(request.brief).read_text()))
+            return worker_stub(request)
+        def worker_stub(request):
+            directory = self.registry.create(request)
+            return directory.name
+        args = {'brief': self.brief.read_text(), 'harness': 'codex', 'model': 'explicit', 'effort': 'low', 'title': 'my title'}
+        with patch('delegate.worker.spawn', side_effect=spawn):
+            result = self.server.call('run', args)
+        self.assertFalse(result['isError'])
+        request, brief = captured[0]
+        self.assertEqual((request.model, request.effort, brief), ('explicit', 'low', args['brief']))
+        self.assertFalse(Path(request.brief).exists())
+        for invalid in ({'harness': 'codex'}, dict(args, unknown='value'), dict(args, role='review')):
+            with patch('delegate.worker.spawn') as spawn:
+                self.assertTrue(self.server.call('run', invalid)['isError'])
+                spawn.assert_not_called()
+
+    def test_resume_retains_reference_and_rejects_active_duplicate(self):
+        _, directory = self.create('parent_b', 'interrupted')
+        with patch.object(self.server, 'launch', return_value='new-session') as launch:
+            result = self.server.call('resume', {'session': directory.name, 'brief': 'continue here'})
+        self.assertFalse(result['isError'])
+        request, text = launch.call_args.args
+        self.assertEqual((request.resume, text), ('vendor-1', 'continue here'))
+        _, active = self.create(state='running')
+        with patch.object(self.server, 'launch') as launch:
+            self.assertTrue(self.server.call('resume', {'session': active.name})['isError'])
+            launch.assert_not_called()
+
+    def test_resume_admission_serializes_duplicate_requests(self):
+        _, original = self.create(state='interrupted')
+        def launch(request, text):
+            directory = self.registry.create(request.__class__(**(request.__dict__ | {'brief': str(self.brief)})))
+            return directory.name
+        with patch.object(self.server, 'launch', side_effect=launch) as launching:
+            first = self.server.call('resume', {'session': original.name})
+            second = self.server.call('resume', {'session': original.name})
+        self.assertFalse(first['isError'])
+        self.assertTrue(second['isError'])
+        self.assertEqual(launching.call_count, 1)
+        new_id = first['_meta']['delegate/files'][0]['session']
+        self.assertEqual(self.registry.read(self.registry.path(new_id), 'state.json')['vendor_ref'], 'vendor-1')
+
+    def test_resume_is_forwarded_to_real_harness_launch_spec(self):
+        request = Request('claude', 'model', 'high', str(self.home), str(self.brief), resume='saved-vendor')
+        directory = self.registry.create(request)
+        real = agent.ClaudeHarness(env=dict(os.environ))
+        original = real.launch_spec
+        seen = []
+        def spec(inputs):
+            seen.append(original(inputs))
+            self.assertEqual(inputs.resume, 'saved-vendor')
+            return seen[-1]
+        with patch('delegate.harnesses.ready', return_value=(True, '', '/fake/claude')), patch('delegate.worker.identity', return_value=NATIVE), patch('delegate.worker.agent.ClaudeHarness', return_value=real), patch.object(real, 'launch_spec', side_effect=spec), patch('delegate.worker.agent.run', return_value=agent.RunOutcome(rc=0, summary=agent.Summary(rc=0))):
+            worker.execute(directory)
+        self.assertIn('saved-vendor', seen[0].argv)
+        self.assertIn('--resume', seen[0].argv)
+
+    def test_role_run_and_transcript_result_include_parent(self):
+        captured = []
+        def spawn(request):
+            captured.append(request)
+            return self.registry.create(request).name
+        with patch('delegate.routing.select', return_value=('codex', 'claude')), patch('delegate.worker.spawn', side_effect=spawn):
+            result = self.server.call('run', {'role': 'review', 'brief': 'review this'})
+        self.assertFalse(result['isError'])
+        self.assertEqual(captured[0].model, 'gpt-6.1-sol')
+        self.assertEqual(captured[0].effort, 'high')
+        self.assertEqual(captured[0].fallback, ('claude',))
+        files = result['_meta']['delegate/files']
+        self.assertEqual(files[0]['parent_id'], 'parent_a')
+        self.assertIn('parent_a', result['content'][0]['text'])
+        directory = self.registry.path(files[0]['session'])
+        transcript = directory / 'transcript.jsonl'
+        transcript.write_text('vendor transcript')
+        self.registry.finish(directory, {'state': 'done', 'transcript': {'path': str(transcript), 'unavailable': None}})
+        result = self.server.call('sessions', {})
+        self.assertIn(str(transcript), result['content'][0]['text'])
+        self.assertEqual(result['_meta']['delegate/files'][0]['transcript']['path'], str(transcript))
+
+    def test_scripted_stdio_without_listener_or_native_identity(self):
+        # Explicit fixtures for this transport test; process custody uses no such patches.
+        bootstrap = '''import sys
+from unittest.mock import patch
+from delegate.server import main
+from delegate.registry import Registry
+from delegate import worker
+real=worker.spawn
+def fake(request):
+ return Registry().create(request).name
+with patch('delegate.registry.identity',return_value=%r), patch('delegate.registry.observation',return_value='matching'), patch('delegate.web.Manage.start',return_value=''), patch('delegate.worker.spawn',side_effect=fake):
+ main()
+''' % NATIVE
+        proc = subprocess.Popen([sys.executable, '-B', '-c', bootstrap], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        def call(method, params=None):
+            proc.stdin.write(json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params or {}}) + '\n')
+            proc.stdin.flush()
+            return json.loads(proc.stdout.readline())['result']
+        self.assertIn('serverInfo', call('initialize'))
+        self.assertEqual(len(call('tools/list')['tools']), 4)
+        result = call('tools/call', {'name': 'run', 'arguments': {'brief': 'do work', 'harness': 'claude', 'model': 'fake', 'effort': 'low'}})
+        session = result['_meta']['delegate/files'][0]['session']
+        for scope in ('all', 'this'):
+            self.assertIn(session, call('tools/call', {'name': 'sessions', 'arguments': {'scope': scope}})['content'][0]['text'])
+        self.assertFalse(call('tools/call', {'name': 'stop', 'arguments': {'session': session}})['isError'])
+        proc.stdin.close()
+        self.assertEqual(proc.wait(timeout=5), 0, proc.stderr.read())
+        proc.stdout.close()
+        proc.stderr.close()
+
+    def test_panel_js_syntax_and_bridge_shapes(self):
+        try:
+            version = subprocess.run([self.node, '--version'], env=self.node_env,
+                                     capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            self.skipTest(f'node --version failed under preserved environment: {error}')
+        if version.returncode:
+            self.skipTest(f'node --version failed under preserved environment: {version.stderr}')
+        html = panel.page(panel.snapshot(self.registry))
+        scripts = re.findall(r'<script>(.*?)</script>', html, re.S)
+        file = self.home / 'panel.js'
+        file.write_text('\n'.join(scripts))
+        run = subprocess.run([self.node, '--check', str(file)], env=self.node_env,
+                             capture_output=True, text=True, timeout=10)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn('wrapper.offsetHeight', html)
+        self.assertNotIn('scrollHeight', html)
+        self.assertIn("content:[{type:'text',text:'delegate: stop '+selected}]", html)
+        self.assertIn("if(LOCAL){const timer=setInterval(poll,2000)", html)
+
+    def test_large_snapshot_is_bounded(self):
+        for n in range(30):
+            _, directory = self.create(title='x' * 1000)
+            (directory / 'activity.jsonl').write_text(('x' * 400 + '\n') * 12)
+        result = self.server.call('sessions', {'scope': 'all'})
+        self.assertLess(len(json.dumps(result).encode()), 100000)
+        self.assertIn('size limit', result['_meta'][panel.META])

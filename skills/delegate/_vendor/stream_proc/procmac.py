@@ -12,10 +12,12 @@ cannot load, :func:`has_table` is False and everything here answers "unavailable
 
 from __future__ import annotations
 
-import contextlib
 import ctypes
+import errno
 import functools
 import sys
+from typing import Literal
+from uuid import UUID
 
 from stream_proc.procfs import Proc, signal0
 
@@ -91,8 +93,12 @@ def _lib() -> ctypes.CDLL | None:
     """libproc (re-exported by libSystem), or None off macOS or when it will not load. Touched only here."""
     if sys.platform != "darwin":
         return None
-    for name in ("libproc.dylib", "/usr/lib/libSystem.B.dylib"):
-        with contextlib.suppress(OSError, AttributeError):
+    return _load_libs(("libproc.dylib", "/usr/lib/libSystem.B.dylib"))
+
+
+def _load_libs(names: tuple[str, ...]) -> ctypes.CDLL | None:
+    for name in names:
+        try:
             lib = ctypes.CDLL(name, use_errno=True)
             lib.proc_listpids.argtypes = (ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_int)
             lib.proc_listpids.restype = ctypes.c_int
@@ -102,6 +108,9 @@ def _lib() -> ctypes.CDLL | None:
             lib.proc_pidinfo.restype = ctypes.c_int
             lib.mach_timebase_info.argtypes = (ctypes.POINTER(TimebaseInfo),)
             lib.mach_timebase_info.restype = ctypes.c_int
+        except (OSError, AttributeError):
+            continue
+        else:
             return lib
     return None
 
@@ -120,39 +129,72 @@ def has_table() -> bool:
     return _lib() is not None
 
 
-def _bsdinfo(pid: int) -> ProcBsdInfo | None:
+def _inspect_bsdinfo(pid: int) -> ProcBsdInfo | Literal["gone", "unknown"]:
     lib = _lib()
     if lib is None or pid <= 0:
-        return None
+        return "unknown"
     info = ProcBsdInfo()
+    ctypes.set_errno(0)
     got = lib.proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, ctypes.byref(info), ctypes.sizeof(info))
-    return info if got == ctypes.sizeof(info) and info.pbi_pid == pid else None
+    if got == ctypes.sizeof(info) and info.pbi_pid == pid:
+        return info
+    return "gone" if ctypes.get_errno() == errno.ESRCH else "unknown"
 
 
-def _cpu_s(pid: int) -> float:
-    """User + system CPU seconds so far; 0.0 where macOS refuses the task info (another user's process)."""
+def _bsdinfo(pid: int) -> ProcBsdInfo | None:
+    info = _inspect_bsdinfo(pid)
+    return info if isinstance(info, ProcBsdInfo) else None
+
+
+def _task(pid: int) -> tuple[float, int]:
+    """(user + system CPU seconds so far, resident bytes); zeros where macOS refuses the task info (another user's process)."""
     lib = _lib()
     if lib is None:
-        return 0.0
+        return 0.0, 0
     task = ProcTaskInfo()
     if lib.proc_pidinfo(pid, PROC_PIDTASKINFO, 0, ctypes.byref(task), ctypes.sizeof(task)) != ctypes.sizeof(task):
-        return 0.0
+        return 0.0, 0
     mul, div = _timebase()
-    return (task.pti_total_user + task.pti_total_system) * mul / div / 1e9
+    ticks: int = task.pti_total_user + task.pti_total_system
+    return ticks * mul / div / 1e9, int(task.pti_resident_size)
 
 
 def _token(info: ProcBsdInfo) -> str:
     return f"{info.pbi_start_tvsec}.{info.pbi_start_tvusec:06d}"
 
 
-def read(pid: int) -> Proc | None:
-    """One process as a ``Proc``, or None when it is gone or unreadable. ``sid`` is 0 (libproc does not give it)."""
-    info = _bsdinfo(pid)
-    if info is None:
-        return None
+def inspect(pid: int) -> Proc | Literal["gone", "unknown"]:
+    """One libproc read, preserving absence versus failed observation."""
+    info = _inspect_bsdinfo(pid)
+    if isinstance(info, str):
+        return info
     state = "Z" if info.pbi_status == SZOMB else "R"
-    cmd = (info.pbi_comm or info.pbi_name).decode("utf-8", errors="replace")
-    return Proc(pid, info.pbi_ppid, info.pbi_pgid, 0, _token(info), state, _cpu_s(pid), cmd)
+    cmd = (info.pbi_comm or info.pbi_name).decode("utf-8", errors="replace")  # lossy-ok: display: a process name for a row
+    cpu_s, rss = _task(pid)
+    return Proc(pid, info.pbi_ppid, info.pbi_pgid, 0, _token(info), state, cpu_s, cmd, info.pbi_uid, rss)
+
+
+def boot_id() -> str | None:
+    """The boot session UUID (``kern.bootsessionuuid``), or None off macOS or when the sysctl fails."""
+    if _lib() is None:
+        return None
+    try:
+        query = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True).sysctlbyname
+        query.argtypes = (ctypes.c_char_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t), ctypes.c_void_p, ctypes.c_size_t)
+        query.restype = ctypes.c_int
+        buf = ctypes.create_string_buffer(37)
+        size = ctypes.c_size_t(len(buf))
+        if query(b"kern.bootsessionuuid", buf, ctypes.byref(size), None, 0) != 0 or size.value != len(buf):
+            return None
+        return str(UUID(buf.value.decode("ascii")))
+    except (OSError, ValueError, UnicodeError, AttributeError):
+        return None
+
+
+def read(pid: int) -> Proc | None:
+    """One row, or None for absent/unavailable table consumers."""
+    row = inspect(pid)
+    return row if isinstance(row, Proc) else None
 
 
 def all_pids() -> list[int]:

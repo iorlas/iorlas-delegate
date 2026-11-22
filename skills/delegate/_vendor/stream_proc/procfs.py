@@ -14,8 +14,11 @@ import contextlib
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
+from uuid import UUID
 
 PROC = Path("/proc")
+PAGE = os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") and "SC_PAGE_SIZE" in os.sysconf_names else 4096
 CLK_TCK = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") and "SC_CLK_TCK" in os.sysconf_names else 100
 
 
@@ -31,23 +34,54 @@ class Proc:
     state: str
     cpu_s: float = 0.0
     cmd: str = ""
+    uid: int = -1
+    rss: int = 0  # resident memory, bytes
 
 
 def has_proc() -> bool:
     return (PROC / "self" / "stat").is_file()
 
 
-def read(pid: int) -> Proc | None:
-    """``/proc/<pid>/stat`` as a ``Proc``, or None when it is gone or unreadable.
-
-    The command name may hold spaces and parentheses, so the fields are split after the last ``)``.
-    """
-    with contextlib.suppress(OSError, ValueError, IndexError):
-        head, _, tail = (PROC / str(int(pid)) / "stat").read_text(encoding="utf-8", errors="replace").rpartition(")")
-        rest = tail.split()
+def inspect(pid: int) -> Proc | Literal["gone", "unknown"]:
+    """One native read, preserving absent versus inaccessible/malformed."""
+    try:
+        head, _, tail = (PROC / str(pid) / "stat").read_bytes().rpartition(b")")
+        prefix, _, command = head.partition(b"(")
+        rest = tail.decode("ascii").split()
         cpu = (int(rest[11]) + int(rest[12])) / CLK_TCK
-        return Proc(int(pid), int(rest[1]), int(rest[2]), int(rest[3]), rest[19], rest[0], cpu, head.partition("(")[2])
-    return None
+        if int(prefix.strip()) != pid:
+            return "unknown"
+        uid = (PROC / str(pid)).stat().st_uid
+        return Proc(
+            pid,
+            int(rest[1]),
+            int(rest[2]),
+            int(rest[3]),
+            str(int(rest[19])),
+            rest[0],
+            cpu,
+            command.decode("utf-8", errors="replace"),  # lossy-ok: display: a process name for a row
+            uid,
+            int(rest[21]) * PAGE,
+        )
+    except (FileNotFoundError, ProcessLookupError):
+        return "gone"
+    except (OSError, ValueError, IndexError, UnicodeError):
+        return "unknown"
+
+
+def boot_id() -> str | None:
+    """The kernel's boot UUID, or None when ``/proc`` has none. Never substitute wall time or PID."""
+    try:
+        return str(UUID((PROC / "sys" / "kernel" / "random" / "boot_id").read_text(encoding="ascii").strip()))
+    except (OSError, ValueError, UnicodeError):
+        return None
+
+
+def read(pid: int) -> Proc | None:
+    """One row, or None for absent/unavailable table consumers."""
+    row = inspect(pid)
+    return row if isinstance(row, Proc) else None
 
 
 def table() -> dict[int, Proc]:
