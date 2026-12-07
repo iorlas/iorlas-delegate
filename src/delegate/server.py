@@ -8,6 +8,7 @@ import os
 import signal
 import sys
 import tempfile
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -75,7 +76,8 @@ def describe(row):
 
 
 class Server:
-    def __init__(self):
+    def __init__(self, first_activity_wait=10.0):
+        self.first_activity_wait = first_activity_wait
         self.registry = Registry()
         self.web = Manage(self.registry)
         self.fragment = ""
@@ -109,14 +111,30 @@ class Server:
             scoped.put(directory, "state.json", current)
         return selected
 
+    def await_first_activity(self, session):
+        """The panel is a static snapshot, so give a new worker time to write its first line before painting."""
+        deadline = time.monotonic() + self.first_activity_wait
+        while time.monotonic() < deadline:
+            row = next((r for r in self.registry.list_all() if r["session_id"] == session), None)
+            if row is None or row["state"] in {"done", "failed", "stopped", "interrupted"}:
+                return
+            path = Path(row["session_dir"]) / "activity.jsonl"
+            if path.exists() and path.stat().st_size:
+                return
+            time.sleep(0.25)
+
     def perform(self, name, args):
         if name == "run":
             cwd = str(Path(args.get("cwd", os.getcwd())).resolve())
             if not Path(cwd).is_dir():
                 raise ValueError("cwd must be a directory")
-            return self.launch(run_request(args, cwd), args["brief"]), "Started"
+            selected = self.launch(run_request(args, cwd), args["brief"])
+            self.await_first_activity(selected)
+            return selected, "Started"
         if name == "resume":
-            return self.resume(args), "Resumed"
+            selected = self.resume(args)
+            self.await_first_activity(selected)
+            return selected, "Resumed"
         if name == "stop":
             report = worker.stop(args["session"])
             return args["session"], f"Stop requested; survivors={report['survivors']}; uncertain={report['uncertain']}"

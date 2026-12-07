@@ -41,7 +41,7 @@ class MCP(unittest.TestCase):
         self.brief = self.home / 'brief'
         self.brief.write_text('hostile </script><img src=x onerror=alert(1)> & "')
         self.registry = Registry()
-        self.server = Server()
+        self.server = Server(first_activity_wait=0)
         mock = patch.object(self.server.web, 'start', return_value='')
         mock.start()
         self.addCleanup(mock.stop)

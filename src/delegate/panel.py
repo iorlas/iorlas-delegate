@@ -18,6 +18,14 @@ def esc(value):
     return html.escape(str(value), quote=True)
 
 
+def line_text(raw):
+    try:
+        item = json.loads(raw)
+        return f"{item['k']} {item['s']}: {item['t']}"
+    except (ValueError, KeyError, TypeError):
+        return raw
+
+
 def tail(row):
     scoped = Registry(row["parent_id"])
     path = scoped.file(scoped.path(row["session_id"]), "activity.jsonl")
@@ -30,7 +38,9 @@ def tail(row):
         lines = data.splitlines(keepends=True)
         if length > 8192:
             lines = lines[1:]
-        return "\n".join(line.decode("utf-8", "replace").rstrip()[:400] for line in [line for line in lines if line.endswith(b"\n")][-12:])
+        return "\n".join(
+            line_text(line.decode("utf-8", "replace").rstrip())[:400] for line in [line for line in lines if line.endswith(b"\n")][-12:]
+        )
     except FileNotFoundError:
         return ""
 

@@ -35,7 +35,7 @@ function show(){
       const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=key;
       dd.textContent=typeof value==='object'?JSON.stringify(value):String(value);dl.append(dt,dd);
     }
-  }else text('pre',row.activity||'No activity recorded.');
+  }else text('pre',row.activity||(['launching','running'].includes(row.state)?'Starting, no activity yet.':'Finished with no activity log.'));
 }
 // The generic bridge paints metadata; rendering remains application-specific.
 new MutationObserver(()=>{if(document.getElementById('snapshot')?.textContent!==lastSnapshot){lastSnapshot=document.getElementById('snapshot')?.textContent;show();}}).observe(root,{childList:true});
