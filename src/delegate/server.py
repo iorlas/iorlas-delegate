@@ -76,7 +76,7 @@ def describe(row):
 
 
 class Server:
-    def __init__(self, first_activity_wait=10.0):
+    def __init__(self, first_activity_wait=20.0):
         self.first_activity_wait = first_activity_wait
         self.registry = Registry()
         self.web = Manage(self.registry)
