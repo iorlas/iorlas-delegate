@@ -11,10 +11,12 @@ import time
 import uuid
 from dataclasses import asdict, replace
 from pathlib import Path
+from typing import override
 
 import any_agent as agent
 from any_agent.activity import Timeline, encode
 from any_agent.events import HarnessEvent
+from any_agent.procs import Worker
 from child_env import scrub
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
@@ -63,11 +65,12 @@ class ActivitySink(agent.NullSink):
         self.mutex = threading.Lock()
         self.path.touch(mode=0o600)
 
-    def feed(self, event: HarnessEvent) -> None:
+    @override
+    def feed(self, e: HarnessEvent) -> None:
         # Pump callbacks must never raise. Persistence trouble is carried in the result.
         with self.mutex:
             try:
-                for item in self.timeline.add(event, time.time()):
+                for item in self.timeline.add(e, time.time()):
                     line = (encode(item) + "\n").encode()
                     if self.size + len(line) > self.cap:
                         self.capped = True
@@ -103,7 +106,7 @@ def transcript(harness: agent.Harness, env: dict[str, str], ref: str | None) -> 
         return {"path": None, "unavailable": f"export: {exc}"}
 
 
-def launch_spec(harness, request, state, env, exe, brief):
+def launch_spec(harness: agent.Harness, request: Request, state: Record, env: dict[str, str], exe: str, brief: str) -> agent.LaunchSpec:
     spec = harness.launch_spec(
         agent.LaunchInputs(
             exe=exe,
@@ -127,13 +130,13 @@ def launch_spec(harness, request, state, env, exe, brief):
     return spec
 
 
-def run_attempt(registry, directory, request, state, sink, brief):
+def run_attempt(registry: Registry, directory: Path, request: Request, state: Record, sink: ActivitySink, brief: str) -> Record:
     """Run exactly one candidate; preserve its outcome before any fallback."""
     env = scrub(dict(os.environ))
     harness = harnesses.make(request.harness, env, registry.safe(Path(request.harness_root)))
-    errors = []
+    errors: list[str] = []
     hooks = agent.RunHooks(unattended=False)
-    result = {
+    result: Record = {
         "attempt_id": state["attempt_id"],
         "harness": request.harness,
         "model": request.model,
@@ -142,7 +145,7 @@ def run_attempt(registry, directory, request, state, sink, brief):
         "transcript": {"path": None, "unavailable": "run did not finish"},
     }
 
-    def started(worker):
+    def started(worker: Worker) -> None:
         with _MUTEX, registry.lock(directory):
             current = registry.read(directory, "state.json")
             if current.get("stop_requested"):
@@ -152,7 +155,7 @@ def run_attempt(registry, directory, request, state, sink, brief):
             )
             registry.put(directory, "state.json", current)
 
-    def ref(value):
+    def ref(value: str) -> None:
         registry.update(directory, vendor_ref=value)
 
     hooks.started, hooks.ref = started, ref
@@ -166,6 +169,8 @@ def run_attempt(registry, directory, request, state, sink, brief):
         raw = agent.run(harness, spec, request.timeout, hooks, live=sink, policy=policy.stream_policy)
         summary = raw.summary
         why = outcome(raw)
+        ref_value = summary.res.get("ref")
+        vendor_ref = ref_value if isinstance(ref_value, str) else None
         result.update(
             state="failed" if why else "done",
             outcome=why._asdict() if why else None,
@@ -176,8 +181,8 @@ def run_attempt(registry, directory, request, state, sink, brief):
             raw_rc=raw.rc,
             stop=raw.stop,
             timed_out=raw.timed_out,
-            vendor_ref=summary.res.get("ref"),
-            transcript=transcript(harness, spec.env, summary.res.get("ref") or harness.evidence.ref),
+            vendor_ref=vendor_ref,
+            transcript=transcript(harness, spec.env, vendor_ref or harness.evidence.ref),
         )
     except BaseException as exc:
         result.update(error=f"{type(exc).__name__}: {exc}")
@@ -197,7 +202,7 @@ def execute(directory: Path) -> None:
     if directory != registry.path(directory.name):
         raise ValueError("session outside parent scope")
     with _MUTEX, registry.lock(directory):
-        state = registry.read(directory, "state.json")
+        state: Record = registry.read(directory, "state.json")
         if state["state"] != "launching" or state.get("stop_requested"):
             return
         state.update(supervisor=identity(os.getpid()), started_at=time.time())

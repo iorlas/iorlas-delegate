@@ -1,23 +1,28 @@
 """Hermetic process integration; no installed CLIs, accounts, git or network."""
-import json
+
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from dataclasses import replace
+from pathlib import Path
 from unittest.mock import patch
 
-from delegate import git
-from delegate.registry import Registry, Request, identity
-from delegate.worker import ActivitySink, execute, outcome, spawn, stop
+import delegate  # noqa: F401  (puts the vendored shelf packages on sys.path)
+
+# isort: split
+
 import any_agent as agent
 from any_agent import events
 from any_agent.procs import Worker
 from any_agent.testing import FakeRun
-from stream_proc import ProcessObservation, inspect_process, stop_pid
+from stream_proc import ProcessObservation, inspect_process
+
+from delegate import git
+from delegate.registry import Registry, Request, identity
+from delegate.worker import ActivitySink, execute, outcome, spawn, stop
 
 ROOT = Path(__file__).resolve().parents[2]
 FAKE = ROOT / "tests/fakes/fake_agent.py"
@@ -29,7 +34,7 @@ def wait_for(fn, seconds=15):
         value = fn()
         if value:
             return value
-        time.sleep(.03)
+        time.sleep(0.03)
     raise AssertionError("condition not reached")
 
 
@@ -38,12 +43,20 @@ class Core(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.home = Path(self.temp.name)
-        self.env = patch.dict(os.environ, {
-            "HOME": str(self.home), "DELEGATE_DATA_DIR": str(self.home / "data"),
-            "CLAUDE_CODE_SESSION_ID": "parent_a", "PATH": str(self.home / "bin"),
-            "XDG_CONFIG_HOME": str(self.home / "config"), "XDG_DATA_HOME": str(self.home / "share"),
-            "CODEX_HOME": str(self.home / "codex"), "PYTHONPATH": str(ROOT / "src"),
-        }, clear=True)
+        self.env = patch.dict(
+            os.environ,
+            {
+                "HOME": str(self.home),
+                "DELEGATE_DATA_DIR": str(self.home / "data"),
+                "CLAUDE_CODE_SESSION_ID": "parent_a",
+                "PATH": str(self.home / "bin"),
+                "XDG_CONFIG_HOME": str(self.home / "config"),
+                "XDG_DATA_HOME": str(self.home / "share"),
+                "CODEX_HOME": str(self.home / "codex"),
+                "PYTHONPATH": str(ROOT / "src"),
+            },
+            clear=True,
+        )
         self.env.start()
         self.addCleanup(self.env.stop)
         (self.home / "bin").mkdir()
@@ -57,7 +70,10 @@ class Core(unittest.TestCase):
         self.addCleanup(self.clean_workers)
 
     def cli(self, scenario):
-        self.exe.write_text(f"#!{sys.executable}\nimport runpy,sys\nsys.argv = [{str(FAKE)!r}, {scenario!r}]\nrunpy.run_path({str(FAKE)!r}, run_name='__main__')\n")
+        self.exe.write_text(
+            f"#!{sys.executable}\nimport runpy,sys\nsys.argv = [{str(FAKE)!r}, {scenario!r}]\n"
+            f"runpy.run_path({str(FAKE)!r}, run_name='__main__')\n"
+        )
         self.exe.chmod(0o700)
 
     def clean_workers(self):
@@ -136,19 +152,26 @@ class Core(unittest.TestCase):
         self.assertFalse((directory / "result.json").exists())
 
     def test_spawn_failure_is_unknown(self):
-        with patch("delegate.worker.subprocess.Popen", side_effect=OSError("spawn refused")):
-            with self.assertRaises(OSError):
-                spawn(self.request)
+        with patch("delegate.worker.subprocess.Popen", side_effect=OSError("spawn refused")), self.assertRaises(OSError):
+            spawn(self.request)
         self.assertEqual(self.registry.list()[0]["state"], "unknown")
 
     def test_supervisor_crash_is_unknown_and_worker_can_be_stopped(self):
         self.cli("stall")
         directory = self.registry.create(self.request)
         self.sessions.append(directory.name)
-        code = ("from pathlib import Path; import os; from delegate.worker import execute, ActivitySink; "
-                "ActivitySink.feed = lambda self,event: os._exit(19); execute(Path(" + repr(str(directory)) + "))")
-        proc = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                start_new_session=True, env=dict(os.environ))
+        code = (
+            "from pathlib import Path; import os; from delegate.worker import execute, ActivitySink; "
+            "ActivitySink.feed = lambda self,event: os._exit(19); execute(Path(" + repr(str(directory)) + "))"
+        )
+        proc = subprocess.Popen(
+            [sys.executable, "-c", code],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            env=dict(os.environ),
+        )
         self.assertEqual(proc.wait(timeout=15), 19)
         self.assertFalse((directory / "result.json").exists())
         state = self.registry.status(directory.name)
@@ -161,10 +184,19 @@ class Core(unittest.TestCase):
 
     def test_detached_survives_launcher_exit(self):
         self.cli("slow")
-        code = ("from delegate.registry import Request; from delegate.worker import spawn; "
-                "print(spawn(Request(**" + repr(self.request.__dict__) + ")), flush=True)")
-        proc = subprocess.run([sys.executable, "-c", code], env=dict(os.environ), stdin=subprocess.DEVNULL,
-                              capture_output=True, text=True, timeout=3)
+        code = (
+            "from delegate.registry import Request; from delegate.worker import spawn; "
+            "print(spawn(Request(**" + repr(self.request.__dict__) + ")), flush=True)"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            env=dict(os.environ),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         session = proc.stdout.strip()
         self.sessions.append(session)
@@ -184,7 +216,10 @@ class Core(unittest.TestCase):
             with self.subTest(kind=kind):
                 directory = self.registry.create(self.request)
                 self.registry.update(directory, supervisor=identity(os.getpid()))
-                with patch("delegate.worker.observe_owned", return_value=ProcessObservation(kind)), patch("delegate.worker.stop_pid") as signal:
+                with (
+                    patch("delegate.worker.observe_owned", return_value=ProcessObservation(kind)),
+                    patch("delegate.worker.stop_pid") as signal,
+                ):
                     report = stop(directory.name)
                     signal.assert_not_called()
                 self.assertEqual(report["uncertain"], kind == "unknown")
@@ -214,20 +249,25 @@ class Core(unittest.TestCase):
             sink.feed(events.Msg(text="another", final=True))
         self.assertEqual(sink.errors, ["disk full"])
 
+    def reason(self, raw):
+        why = outcome(raw)
+        assert why is not None
+        return why.reason
+
     def test_summary_stands_and_check_are_respected(self):
         summary = agent.Summary(rc=-15, text="answer", stands=True)
         raw = agent.RunOutcome(rc=-15, summary=summary, stop="answer")
         self.assertIsNone(outcome(raw))
         raw.stop = None
-        self.assertEqual(outcome(raw).reason, "killed")
+        self.assertEqual(self.reason(raw), "killed")
         summary.check = False
         self.assertIsNone(outcome(raw))
         summary.check = True
         raw.stop, raw.timed_out = "answer", True
-        self.assertEqual(outcome(raw).reason, "timeout")
+        self.assertEqual(self.reason(raw), "timeout")
         summary.vendor = "rate limit exceeded"
         raw.timed_out = False
-        self.assertEqual(outcome(raw).reason, "rate_limited")
+        self.assertEqual(self.reason(raw), "rate_limited")
 
     def test_git_metadata_without_git_process(self):
         dot = self.home / ".git"
@@ -248,7 +288,11 @@ class Core(unittest.TestCase):
         summary = agent.Summary(rc=0, text="answer", model="resolved", effort="low", harness_version="v1")
         fake = FakeRun(agent.RunOutcome(summary=summary, worker=Worker(**current)))
         real = agent.ClaudeHarness(env=dict(os.environ))
-        with patch("delegate.worker.agent.ClaudeHarness", return_value=real), patch("delegate.worker.agent.run", side_effect=lambda h,s,t,k,**kw: fake(h,s,t,k)), patch.object(real, "cleanup") as cleanup:
+        with (
+            patch("delegate.worker.agent.ClaudeHarness", return_value=real),
+            patch("delegate.worker.agent.run", side_effect=lambda h, s, t, k, **kw: fake(h, s, t, k)),
+            patch.object(real, "cleanup") as cleanup,
+        ):
             execute(directory)
             cleanup.assert_called_once()
         result = self.result(directory)

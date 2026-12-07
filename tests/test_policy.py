@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 import hermetic  # noqa: F401
+from any_agent import CodexAccess
 
 from delegate import policy
 from delegate.matchers import secret_hit
@@ -52,12 +53,15 @@ class Policy(unittest.TestCase):
     def test_codex_fixed_access_and_claude_hook(self):
         read = Request("codex", "", "", ".", "")
         access = policy.inputs(read)["access_policy"]
+        assert isinstance(access, CodexAccess)
         self.assertEqual(access.sandbox, "read-only")
         self.assertEqual(access.approval, "never")
         self.assertTrue(access.ignore_rules)
         self.assertTrue(access.ignore_user_config)
         write = Request("codex", "", "", ".", "", write=True)
-        self.assertFalse(policy.inputs(write)["access_policy"].network)
+        write_access = policy.inputs(write)["access_policy"]
+        assert isinstance(write_access, CodexAccess)
+        self.assertFalse(write_access.network)
         claude = Request("claude", "", "", ".", "")
         self.assertIn("PreToolUse", json.loads(policy.inputs(claude)["settings"])["hooks"])
 
@@ -71,4 +75,4 @@ class Policy(unittest.TestCase):
         folder.mkdir()
         (folder / ".git").mkdir()
         (folder / "AGENTS.md").write_text("project rule")
-        self.assertIn("project rule", policy.instructions(folder))
+        self.assertIn("project rule", policy.instructions(str(folder)))

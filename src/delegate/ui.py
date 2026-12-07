@@ -1,6 +1,7 @@
 """Generic MCP Apps bridge. No application data, routing, or network polling."""
 
 import json
+from typing import Any
 
 MIME = "text/html;profile=mcp-app"
 BRIDGE = r"""<script>
@@ -36,11 +37,11 @@ if(!LOCAL)rpc('ui/initialize',{protocolVersion:'2026-01-26',appInfo:{name:APP_NA
 </script>"""
 
 
-def script_value(value):
+def script_value(value: Any) -> str:
     return json.dumps(value, ensure_ascii=True).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
 
-def shell(template, fragment, *, local=False, meta_key, app_name):
+def shell(template: str, fragment: str, *, local: bool = False, meta_key: str, app_name: str) -> str:
     config = (
         "<script>const LOCAL="
         + script_value(local)

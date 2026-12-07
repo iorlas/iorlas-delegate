@@ -1,5 +1,9 @@
 """Provider profiles and fail-closed readiness, using only any-agent probes."""
 
+from collections.abc import Mapping
+from pathlib import Path
+from typing import cast
+
 import any_agent as agent
 from any_agent.harnesses.opencode_sandbox import preflight
 from child_env import NotFound, find
@@ -14,7 +18,9 @@ PROFILES = {
 }
 
 
-def make(name, env, root=None):
+def make(
+    name: str, env: Mapping[str, str], root: Path | None = None
+) -> agent.OpenCodeHarness | agent.CodexHarness | agent.ClaudeHarness:
     if name in PROFILES:
         return agent.OpenCodeHarness(PROFILES[name], root=root, env=env)
     if name == "codex":
@@ -24,22 +30,26 @@ def make(name, env, root=None):
     raise ValueError("unknown harness: " + name)
 
 
-def ready(name, model, env):
+def ready(name: str, model: str, env: dict[str, str]) -> tuple[bool, str, str]:
     harness = make(name, env)
     try:
-        exe = harness.find_exe() if name in PROFILES else str(find(name, env).path)
         if name in PROFILES:
-            if not harness.supported():
+            opencode = cast(agent.OpenCodeHarness, harness)  # make() builds an OpenCodeHarness for every PROFILES name
+            exe = opencode.find_exe()
+            if not opencode.supported():
                 return False, "command sandbox unavailable", ""
             problem = preflight()
             if problem:
                 return False, problem, ""
+        else:
+            exe = str(find(name, env).path)
         ok, why = harness.login_probe(5)
         if ok is not True:
             return False, why, ""
         if name == "deepseek":
-            harness.exe = exe
-            if not harness.free_model_ok(model, env):
+            opencode = cast(agent.OpenCodeHarness, harness)
+            opencode.exe = exe
+            if not opencode.free_model_ok(model, env):
                 return False, "exact free model unavailable or no longer free", ""
         return True, "", exe
     except (OSError, NotFound, ValueError, RuntimeError) as exc:

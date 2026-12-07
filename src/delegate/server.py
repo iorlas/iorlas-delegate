@@ -11,13 +11,14 @@ import tempfile
 import time
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 # Direct script registration works without PYTHONPATH or an installed package.
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from delegate import harnesses, panel, routing, ui, worker
-from delegate.registry import _MUTEX, Registry, Request
+from delegate.registry import _MUTEX, Record, Records, Registry, Request
 from delegate.web import Manage
 
 PROPERTIES = {
@@ -34,7 +35,7 @@ PROPERTIES = {
     "stop": {"session": {"type": "string"}},
     "resume": {"session": {"type": "string"}, "brief": {"type": "string", "minLength": 1}},
 }
-REQUIRED = {"run": ["brief"], "sessions": [], "stop": ["session"], "resume": ["session"]}
+REQUIRED: dict[str, list[str]] = {"run": ["brief"], "sessions": [], "stop": ["session"], "resume": ["session"]}
 DESCRIPTIONS = {
     "run": "Start a detached delegate by role, or explicit harness/model/effort. Empty model uses the native default.",
     "sessions": "Snapshot delegate sessions; scope this parent (default) or all machine sessions.",
@@ -43,7 +44,7 @@ DESCRIPTIONS = {
 }
 
 
-def run_request(args, cwd):
+def run_request(args: Record, cwd: str) -> Request:
     explicit = {"harness", "model", "effort"}
     request = Request("", "", "", cwd, "", title=args.get("title", ""))
     if "role" in args:
@@ -56,7 +57,7 @@ def run_request(args, cwd):
     return replace(request, harness=args["harness"], model=args["model"], effort=args["effort"], write=True)
 
 
-def validate(name, args):
+def validate(name: Any, args: Any) -> None:
     if not isinstance(name, str) or name not in PROPERTIES or not isinstance(args, dict):
         raise ValueError("unknown tool or invalid arguments")
     if set(args) - set(PROPERTIES[name]) or set(REQUIRED[name]) - set(args):
@@ -67,7 +68,7 @@ def validate(name, args):
         raise ValueError("argument too long")
 
 
-def describe(row):
+def describe(row: Record) -> str:
     transcript = row["transcript"].get("path") or row["transcript"].get("unavailable")
     return (
         f"{row['session_id']} {row['state']} {row['harness']}/{row['model']}. "
@@ -76,20 +77,20 @@ def describe(row):
 
 
 class Server:
-    def __init__(self, first_activity_wait=20.0):
+    def __init__(self, first_activity_wait: float = 20.0) -> None:
         self.first_activity_wait = first_activity_wait
         self.registry = Registry()
         self.web = Manage(self.registry)
         self.fragment = ""
 
-    def launch(self, request, text):
+    def launch(self, request: Request, text: str) -> str:
         self.registry.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         with tempfile.NamedTemporaryFile(mode="w+", encoding="utf-8", dir=self.registry.root) as brief:
             brief.write(text)
             brief.flush()
             return worker.spawn(replace(request, brief=brief.name))
 
-    def resume(self, args):
+    def resume(self, args: Record) -> str:
         scoped, directory = self.registry.locate(args["session"])
         row = scoped.status(directory.name)
         if row["state"] not in {"interrupted", "done", "failed", "stopped"}:
@@ -111,7 +112,7 @@ class Server:
             scoped.put(directory, "state.json", current)
         return selected
 
-    def await_first_activity(self, session):
+    def await_first_activity(self, session: str) -> None:
         """The panel is a static snapshot, so give a new worker time to write its first line before painting."""
         deadline = time.monotonic() + self.first_activity_wait
         while time.monotonic() < deadline:
@@ -123,7 +124,7 @@ class Server:
                 return
             time.sleep(0.25)
 
-    def perform(self, name, args):
+    def perform(self, name: str, args: Record) -> tuple[str | None, str]:
         if name == "run":
             cwd = str(Path(args.get("cwd", os.getcwd())).resolve())
             if not Path(cwd).is_dir():
@@ -143,7 +144,7 @@ class Server:
         rows = self.registry.list_all() if args.get("scope") == "all" else self.registry.list()
         return None, ("Sessions: " + "; ".join(describe(row) for row in rows))[:3000] if rows else "No sessions"
 
-    def call(self, name, args):
+    def call(self, name: Any, args: Any) -> Record:
         selected, error = None, False
         scope = args.get("scope") if isinstance(args, dict) else None
         try:
@@ -160,7 +161,7 @@ class Server:
             rows = self.registry.list_all()
         except (OSError, ValueError, RuntimeError) as exc:
             self.fragment = "<p>Snapshot unavailable. Ask the agent to inspect delegate sessions.</p>"
-            rows = []
+            rows: Records = []
             print(f"snapshot: {exc}", file=sys.stderr)
         files = [
             {
@@ -186,7 +187,7 @@ class Server:
             },
         }
 
-    def handle(self, message):
+    def handle(self, message: Record) -> Record:
         method, params = message.get("method"), message.get("params", {})
         if method == "initialize":
             return {
@@ -234,7 +235,7 @@ class Server:
         raise LookupError("method not found")
 
 
-def main():
+def main() -> None:
     server = Server()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:

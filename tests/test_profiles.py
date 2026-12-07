@@ -4,6 +4,7 @@ import os
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import hermetic  # noqa: F401
@@ -27,13 +28,19 @@ class Profiles(unittest.TestCase):
         ):
             registry = Registry()
             request = Request("deepseek", "opencode/deepseek-v4.1-flash-free", "medium", str(Path.home()), str(brief))
-            seen, exports, roots = [], [], []
+            seen: list[Any] = []
+            exports: list[dict[str, str]] = []
+            roots: list[Any] = []
             real_make = harnesses.make
 
             def make(name, env, root):
                 roots.append(root)
                 harness = real_make(name, env, root)
-                harness.export = exports.append
+
+                def record(env: dict[str, str]) -> None:
+                    exports.append(env)
+
+                harness.export = record
                 return harness
 
             def run(harness, spec, timeout, hooks, **kwargs):

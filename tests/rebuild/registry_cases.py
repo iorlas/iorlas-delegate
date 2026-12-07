@@ -1,23 +1,29 @@
 """Machine-wide discovery and reboot controls, with explicit native identity fixtures."""
+
 import contextlib
 import io
 import json
 import os
 import runpy
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from delegate.__main__ import main
-from delegate.registry import Registry, Request
-from delegate.worker import execute, stop
+import delegate  # noqa: F401  (puts the vendored shelf packages on sys.path)
+
+# isort: split
+
 import any_agent as agent
 from any_agent import events
 from any_agent.procs import Worker
 from stream_proc import ProcessObservation
+
+from delegate.__main__ import main
+from delegate.registry import Registry, Request
+from delegate.worker import execute, stop
 
 ROOT = Path(__file__).resolve().parents[2]
 IDENTITY = {"pid": 7654321, "pgid": 7654321, "start": "123.456", "boot": "previous-boot"}
@@ -28,13 +34,21 @@ class MachineRegistry(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.home = Path(self.temp.name)
-        self.env = patch.dict(os.environ, {
-            "HOME": str(self.home), "DELEGATE_DATA_DIR": str(self.home / "data"),
-            "CLAUDE_CODE_SESSION_ID": "parent_a", "CLAUDE_CODE_HOST_SESSION_ID": "local_host",
-            "PATH": str(self.home / "bin"), "XDG_CONFIG_HOME": str(self.home / "config"),
-            "XDG_DATA_HOME": str(self.home / "share"), "CODEX_HOME": str(self.home / "codex"),
-            "PYTHONPATH": str(ROOT / "src"),
-        }, clear=True)
+        self.env = patch.dict(
+            os.environ,
+            {
+                "HOME": str(self.home),
+                "DELEGATE_DATA_DIR": str(self.home / "data"),
+                "CLAUDE_CODE_SESSION_ID": "parent_a",
+                "CLAUDE_CODE_HOST_SESSION_ID": "local_host",
+                "PATH": str(self.home / "bin"),
+                "XDG_CONFIG_HOME": str(self.home / "config"),
+                "XDG_DATA_HOME": str(self.home / "share"),
+                "CODEX_HOME": str(self.home / "codex"),
+                "PYTHONPATH": str(ROOT / "src"),
+            },
+            clear=True,
+        )
         self.env.start()
         self.addCleanup(self.env.stop)
         self.identities = patch("delegate.registry.identity", return_value=IDENTITY.copy())
@@ -48,8 +62,7 @@ class MachineRegistry(unittest.TestCase):
     def create(self, parent="parent_a", state="running"):
         registry = Registry(parent)
         directory = registry.create(self.request)
-        registry.update(directory, state=state, supervisor=IDENTITY.copy(), worker=IDENTITY.copy(),
-                        started_at=10.0, vendor_ref="resume-me")
+        registry.update(directory, state=state, supervisor=IDENTITY.copy(), worker=IDENTITY.copy(), started_at=10.0, vendor_ref="resume-me")
         return registry, directory
 
     def test_list_all_and_parent_filter_same_cwd(self):
@@ -83,7 +96,7 @@ class MachineRegistry(unittest.TestCase):
                 self.assertEqual(registry.status(directory.name)["state"], "interrupted")
 
     def test_unreadable_boot_is_unknown_and_rechecked_on_list(self):
-        registry, directory = self.create()
+        registry, _directory = self.create()
         with patch("stream_proc.owned.proctable.boot_id", return_value=None):
             self.assertEqual(registry.list()[0]["state"], "unknown")
         with patch("stream_proc.owned.proctable.boot_id", return_value="new-boot"):
@@ -107,10 +120,22 @@ class MachineRegistry(unittest.TestCase):
         transcript = {"path": str(directory / "transcript.txt"), "unavailable": None}
         registry.finish(directory, {"state": "done", "actual_model": "resolved", "actual_effort": "low", "transcript": transcript})
         info = registry.list_all()[0]
-        expected = {"parent_id": "parent_a", "host_session_id": "local_host", "cwd": str(self.home.resolve()),
-                    "harness": "claude", "model": "requested", "effort": "high", "actual_model": "resolved",
-                    "actual_effort": "low", "brief": str(directory / "brief.txt"), "session_dir": str(directory),
-                    "started_at": 10.0, "supervisor": IDENTITY, "worker": IDENTITY, "transcript": transcript}
+        expected = {
+            "parent_id": "parent_a",
+            "host_session_id": "local_host",
+            "cwd": str(self.home.resolve()),
+            "harness": "claude",
+            "model": "requested",
+            "effort": "high",
+            "actual_model": "resolved",
+            "actual_effort": "low",
+            "brief": str(directory / "brief.txt"),
+            "session_dir": str(directory),
+            "started_at": 10.0,
+            "supervisor": IDENTITY,
+            "worker": IDENTITY,
+            "transcript": transcript,
+        }
         for key, value in expected.items():
             self.assertEqual(info[key], value, key)
         self.assertIsInstance(info["ended_at"], float)
@@ -120,7 +145,10 @@ class MachineRegistry(unittest.TestCase):
 
     def test_cross_parent_stop_validates_both_identities(self):
         registry, directory = self.create("parent_b")
-        with patch("delegate.worker.observe_owned", return_value=ProcessObservation("matching")) as observe, patch("delegate.worker.stop_pid", return_value=()) as stopping:
+        with (
+            patch("delegate.worker.observe_owned", return_value=ProcessObservation("matching")) as observe,
+            patch("delegate.worker.stop_pid", return_value=()) as stopping,
+        ):
             report = stop(directory.name)
         self.assertEqual(observe.call_count, 2)
         self.assertEqual(stopping.call_count, 2)
@@ -130,14 +158,14 @@ class MachineRegistry(unittest.TestCase):
         self.assertEqual(Registry().list(), [])
 
     def test_cross_parent_stop_after_reboot_never_signals(self):
-        registry, directory = self.create("parent_b")
+        _registry, directory = self.create("parent_b")
         with patch("stream_proc.owned.proctable.boot_id", return_value="new-boot"), patch("delegate.worker.stop_pid") as stopping:
             report = stop(directory.name)
         stopping.assert_not_called()
         self.assertTrue(all(p["observation"] == "different_process" for p in report["processes"]))
 
     def test_ambiguous_id_refused_and_symlink_escape_refused(self):
-        registry, directory = self.create()
+        _registry, directory = self.create()
         b = Registry("parent_b")
         duplicate = b.path(directory.name)
         duplicate.mkdir(parents=True)
@@ -153,7 +181,7 @@ class MachineRegistry(unittest.TestCase):
             registry, directory = self.create(parent)
             registry.finish(directory, {"state": "done"})
         command = [sys.executable, "-m", "delegate", "sessions"]
-        run = subprocess.run(command + ["--all", "--json"], capture_output=True, text=True, env=dict(os.environ), timeout=5)
+        run = subprocess.run([*command, "--all", "--json"], capture_output=True, text=True, env=dict(os.environ), timeout=5, check=False)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual({r["parent_id"] for r in json.loads(run.stdout)}, {"parent_a", "parent_b"})
         output = io.StringIO()
@@ -183,7 +211,11 @@ class MachineRegistry(unittest.TestCase):
             self.assertEqual(summary.res["ref"], "fake-1")
             return agent.RunOutcome(rc=0, summary=summary)
 
-        with patch("delegate.worker.identity", return_value=IDENTITY.copy()), patch("delegate.harnesses.ready", return_value=(True, "", "/fake/claude")), patch("delegate.worker.agent.run", side_effect=run):
+        with (
+            patch("delegate.worker.identity", return_value=IDENTITY.copy()),
+            patch("delegate.harnesses.ready", return_value=(True, "", "/fake/claude")),
+            patch("delegate.worker.agent.run", side_effect=run),
+        ):
             execute(directory)
         self.assertEqual(self.registry.read(directory, "state.json")["vendor_ref"], "fake-1")
         self.assertEqual(self.registry.read(directory, "result.json")["vendor_ref"], "fake-1")
@@ -197,6 +229,10 @@ class MachineRegistry(unittest.TestCase):
             self.assertEqual(self.registry.read(directory, "state.json")["vendor_ref"], "live-ref")
             return agent.RunOutcome(rc=0, summary=agent.Summary(rc=0))
 
-        with patch("delegate.worker.identity", return_value=IDENTITY.copy()), patch("delegate.harnesses.ready", return_value=(True, "", "/fake/claude")), patch("delegate.worker.agent.run", side_effect=run):
+        with (
+            patch("delegate.worker.identity", return_value=IDENTITY.copy()),
+            patch("delegate.harnesses.ready", return_value=(True, "", "/fake/claude")),
+            patch("delegate.worker.agent.run", side_effect=run),
+        ):
             execute(directory)
         self.assertEqual(self.registry.read(directory, "state.json")["vendor_ref"], "live-ref")

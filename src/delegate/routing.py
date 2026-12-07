@@ -2,11 +2,13 @@
 
 import json
 import os
+from collections.abc import Mapping
 from dataclasses import replace
 
 from app_dirs import config_dir
 
 from . import harnesses
+from .registry import Request
 
 LIMITS = {"rate_limited", "credit_exhausted"}
 DEFAULT_ORDER = ("codex", "deepseek", "grok", "claude")
@@ -26,7 +28,7 @@ PROVIDER_MODELS = {
 }
 
 
-def order(env=None):
+def order(env: Mapping[str, str] | None = None) -> tuple[str, ...]:
     path = config_dir("delegate", env=env) / "preferences.json"
     try:
         value = json.loads(path.read_text())
@@ -42,7 +44,7 @@ def order(env=None):
     return tuple(names)
 
 
-def suggestion(role, name):
+def suggestion(role: str, name: str) -> tuple[str, str, str]:
     if role not in MODELS:
         raise ValueError("unknown role: " + role)
     codex, claude = MODELS[role]
@@ -50,11 +52,11 @@ def suggestion(role, name):
     return name, model, EFFORT[role]
 
 
-def select(role, env=None):
+def select(role: str, env: dict[str, str] | None = None) -> tuple[str, ...]:
     env = dict(os.environ) if env is None else env
     names = order(env)
-    candidates = []
-    reasons = []
+    candidates: list[str] = []
+    reasons: list[str] = []
     for name in names:
         _, model, _ = suggestion(role, name)
         ready, detail, _exe = harnesses.ready(name, model, env)
@@ -67,7 +69,7 @@ def select(role, env=None):
     return tuple(candidates)
 
 
-def apply(request, name):
+def apply(request: Request, name: str) -> Request:
     harness, model, effort = suggestion(request.role, name)
     return replace(
         request,

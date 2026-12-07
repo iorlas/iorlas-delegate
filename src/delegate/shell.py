@@ -145,7 +145,7 @@ def piece_problem(t: list[str]) -> str | None:
     return git_problem(t) if name == "git" else None
 
 
-def git_problem(t):
+def git_problem(t: list[str]) -> str | None:
     args = git_args(t)
     sub = args[0] if args else ""
     if sub not in READ_GIT | {"stash", "tag", "worktree"}:  # also catches `git -c key=value ...`, which can run a program

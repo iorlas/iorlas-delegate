@@ -4,9 +4,10 @@ import html
 import json
 import time
 from pathlib import Path
+from typing import Any
 
 from . import ui
-from .registry import Registry
+from .registry import Record, Registry
 
 URI = "ui://delegate/panel.html"
 META = "delegate/html"
@@ -14,11 +15,11 @@ TEMPLATE = Path(__file__).with_name("panel.html").read_text()
 ACTIVE = {"running", "launching"}
 
 
-def esc(value):
+def esc(value: Any) -> str:
     return html.escape(str(value), quote=True)
 
 
-def line_text(raw):
+def line_text(raw: str) -> str:
     try:
         item = json.loads(raw)
         return f"{item['k']} {item['s']}: {item['t']}"
@@ -26,7 +27,7 @@ def line_text(raw):
         return raw
 
 
-def tail(row):
+def tail(row: Record) -> str:
     scoped = Registry(row["parent_id"])
     path = scoped.file(scoped.path(row["session_id"]), "activity.jsonl")
     try:
@@ -68,7 +69,7 @@ FIELDS = (
 )
 
 
-def button(row):
+def button(row: Record) -> str:
     return (
         '<button data-select="'
         + esc(row["session_id"])
@@ -82,11 +83,11 @@ def button(row):
     )
 
 
-def snapshot(registry, selected=None, url="", bounded=True):
+def snapshot(registry: Registry, selected: str | None = None, url: str = "", bounded: bool = True) -> str:
     rows = sorted(registry.list_all(), key=lambda r: (r["state"] not in ACTIVE, -r["created_at"]))
 
     tabs = "".join(button(r) for r in rows if r["parent_id"] == registry.parent)
-    groups = []
+    groups: list[str] = []
     for parent in dict.fromkeys(r["parent_id"] for r in rows):
         group = [r for r in rows if r["parent_id"] == parent]
         opened = " open" if any(r["state"] in ACTIVE for r in group) else ""
@@ -102,7 +103,7 @@ def snapshot(registry, selected=None, url="", bounded=True):
             + "</details>"
         )
     # Full records live in inert JSON; textContent renders every worker-controlled string.
-    data = []
+    data: list[Record] = []
     for row in rows:
         entry = {k: (v[:800] if isinstance(v, str) else v) for k, v in row.items() if k in FIELDS}
         entry["activity_path"] = str(Path(row["session_dir"]) / "activity.jsonl")
@@ -131,6 +132,6 @@ def snapshot(registry, selected=None, url="", bounded=True):
     return fragment
 
 
-def page(fragment, url="", local=False):
+def page(fragment: str, url: str = "", local: bool = False) -> str:
     template = TEMPLATE.replace("<!--URL-->", esc(url))
     return ui.shell(template, fragment, local=local, meta_key=META, app_name="delegate")

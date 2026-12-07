@@ -1,27 +1,40 @@
 """One capability-protected loopback listener, owned by the stdio server."""
 
+from __future__ import annotations
+
 import http.server
 import json
 import secrets
 import threading
+from typing import Any, override
 
 from . import panel, worker
+from .registry import Registry
 
 
 class Loopback(http.server.ThreadingHTTPServer):
     daemon_threads = True
     block_on_close = False
+    owner: Manage
+    prefix: str
 
-    def server_bind(self):
+    @override
+    def server_bind(self) -> None:
         # HTTPServer's reverse-DNS lookup can stall on macOS.
         super(http.server.HTTPServer, self).server_bind()
-        self.server_name, self.server_port = self.server_address
+        host, port, *_ = self.server_address
+        self.server_name, self.server_port = str(host), port
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
     timeout = 2
+    @property
+    def loopback(self) -> Loopback:
+        if not isinstance(self.server, Loopback):
+            raise TypeError("handler outside Loopback")
+        return self.server
 
-    def reply(self, code, value, mime="application/json"):
+    def reply(self, code: int, value: Any, mime: str = "application/json") -> None:
         body = (json.dumps(value) if mime == "application/json" else value).encode()
         self.send_response(code)
         for key, val in {
@@ -41,8 +54,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def allowed(self):
         # Reject DNS rebinding as well as cross-origin browser API reads.
         return (
-            self.headers.get("Host") == self.server.owner.origin.removeprefix("http://")
-            and self.headers.get("Origin", self.server.owner.origin) == self.server.owner.origin
+            self.headers.get("Host") == self.loopback.owner.origin.removeprefix("http://")
+            and self.headers.get("Origin", self.loopback.owner.origin) == self.loopback.owner.origin
         )
 
     def do_GET(self):
@@ -50,26 +63,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.reply(403, {"error": "origin or host denied"})
             return
         try:
-            if self.path in (self.server.prefix, self.server.prefix + "/"):
+            owner = self.loopback.owner
+            if self.path in (self.loopback.prefix, self.loopback.prefix + "/"):
                 self.reply(
                     200,
-                    panel.page(
-                        panel.snapshot(self.server.owner.registry, url=self.server.owner.url, bounded=False), self.server.owner.url, True
-                    ),
+                    panel.page(panel.snapshot(owner.registry, url=owner.url, bounded=False), owner.url, True),
                     "text/html; charset=utf-8",
                 )
-            elif self.path == self.server.prefix + "/api/sessions":
-                self.reply(200, {"html": panel.snapshot(self.server.owner.registry, url=self.server.owner.url, bounded=False)})
+            elif self.path == self.loopback.prefix + "/api/sessions":
+                self.reply(200, {"html": panel.snapshot(self.loopback.owner.registry, url=self.loopback.owner.url, bounded=False)})
             else:
                 self.reply(404, {"error": "not found"})
         except (OSError, ValueError, RuntimeError) as exc:
             self.reply(500, {"error": str(exc)})
 
     def do_POST(self):
-        if self.path != self.server.prefix + "/api/stop":
+        if self.path != self.loopback.prefix + "/api/stop":
             self.reply(404, {"error": "not found"})
             return
-        if not self.allowed() or self.headers.get("Origin") != self.server.owner.origin:
+        if not self.allowed() or self.headers.get("Origin") != self.loopback.owner.origin:
             self.reply(403, {"error": "origin denied"})
             return
         try:
@@ -83,16 +95,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (OSError, ValueError, RuntimeError) as exc:
             self.reply(400, {"error": str(exc)})
 
-    def log_message(self, *_):
+    @override
+    def log_message(self, format: str, *args: Any) -> None:
         pass
 
 
 class Manage:
-    def __init__(self, registry):
+    def __init__(self, registry: Registry) -> None:
         self.registry = registry
-        self.httpd = None
-        self.thread = None
+        self.httpd: Loopback | None = None
+        self.thread: threading.Thread | None = None
         self.url = ""
+        self.origin = ""
 
     def start(self):
         if self.httpd:
@@ -111,5 +125,6 @@ class Manage:
         if self.httpd:
             self.httpd.shutdown()
             self.httpd.server_close()
-            self.thread.join(timeout=3)
+            if self.thread:
+                self.thread.join(timeout=3)
             self.httpd = None

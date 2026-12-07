@@ -19,6 +19,7 @@ from stream_proc import OwnedProcess, inspect_process, observe_owned
 
 State = Literal["launching", "running", "done", "failed", "stopped", "interrupted", "unknown"]
 Record = dict[str, Any]
+Records = list[Record]  # `Registry.list` shadows the builtin inside the class body
 _MUTEX = threading.RLock()
 
 
@@ -186,7 +187,7 @@ class Registry:
             if scoped.path(p.name).is_dir() and scoped.file(scoped.path(p.name), "state.json").is_file()
         ]
 
-    def list_all(self) -> list[Record]:
+    def list_all(self) -> Records:
         return [record for parent in self.parents() for record in self.list(parent=parent)]
 
     def locate(self, session: str) -> tuple[Registry, Path]:
@@ -204,12 +205,12 @@ class Registry:
             raise ValueError("ambiguous session id: " + session)
         return matches[0]
 
-    def activity(self, session: str) -> list[Record]:
+    def activity(self, session: str) -> Records:
         path = self.file(self.path(session), "activity.jsonl")
         if not path.exists():
             return []
         lines = path.read_bytes().splitlines(keepends=True)
-        found = []
+        found: Records = []
         for line in lines:
             if not line.endswith(b"\n"):
                 continue

@@ -4,6 +4,7 @@ import json
 import shlex
 import sys
 from pathlib import Path
+from typing import Any, TypedDict
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -12,6 +13,7 @@ if __package__ in (None, ""):
 import any_agent as agent
 
 from delegate.matchers import secret_hit
+from delegate.registry import Request
 from delegate.shell import foreign_process, git_write, read_only_problem
 
 RULES = (
@@ -21,7 +23,7 @@ RULES = (
 )
 
 
-def problem(tool, inputs, read_only):
+def problem(tool: str | None, inputs: dict[str, Any], read_only: bool) -> str | None:
     fields = ("command", "file_path", "path", "pattern", "glob")
     hit = secret_hit(" ".join(str(inputs.get(k) or "") for k in fields))
     if hit:
@@ -34,12 +36,12 @@ def problem(tool, inputs, read_only):
     return None
 
 
-def stream_policy(event):
+def stream_policy(event: Any) -> str | None:
     return secret_hit(getattr(event, "text", ""))
 
 
-def instructions(cwd):
-    parts = []
+def instructions(cwd: str) -> str:
+    parts: list[str] = []
     folder = Path(cwd).resolve()
     chain = [folder]
     while not (folder / ".git").exists() and folder != folder.parent:
@@ -54,7 +56,12 @@ def instructions(cwd):
     return "".join(parts)
 
 
-def inputs(request):
+class Extras(TypedDict, total=False):
+    access_policy: agent.AccessPolicy
+    settings: str
+
+
+def inputs(request: Request) -> Extras:
     if request.harness == "codex":
         return {
             "access_policy": agent.CodexAccess(
