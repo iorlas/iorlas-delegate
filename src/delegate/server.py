@@ -8,7 +8,6 @@ import os
 import signal
 import sys
 import tempfile
-import time
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -17,8 +16,8 @@ from typing import Any
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from delegate import harnesses, panel, routing, ui, worker
-from delegate.registry import _MUTEX, Record, Records, Registry, Request
+from delegate import harnesses, routing, worker
+from delegate.registry import _MUTEX, Record, Registry, Request
 from delegate.web import Manage
 
 PROPERTIES = {
@@ -77,11 +76,9 @@ def describe(row: Record) -> str:
 
 
 class Server:
-    def __init__(self, first_activity_wait: float = 20.0) -> None:
-        self.first_activity_wait = first_activity_wait
+    def __init__(self) -> None:
         self.registry = Registry()
         self.web = Manage(self.registry)
-        self.fragment = ""
 
     def launch(self, request: Request, text: str) -> str:
         self.registry.root.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -112,29 +109,15 @@ class Server:
             scoped.put(directory, "state.json", current)
         return selected
 
-    def await_first_activity(self, session: str) -> None:
-        """The panel is a static snapshot, so give a new worker time to write its first line before painting."""
-        deadline = time.monotonic() + self.first_activity_wait
-        while time.monotonic() < deadline:
-            row = next((r for r in self.registry.list_all() if r["session_id"] == session), None)
-            if row is None or row["state"] in {"done", "failed", "stopped", "interrupted"}:
-                return
-            path = Path(row["session_dir"]) / "activity.jsonl"
-            if path.exists() and path.stat().st_size:
-                return
-            time.sleep(0.25)
-
     def perform(self, name: str, args: Record) -> tuple[str | None, str]:
         if name == "run":
             cwd = str(Path(args.get("cwd", os.getcwd())).resolve())
             if not Path(cwd).is_dir():
                 raise ValueError("cwd must be a directory")
             selected = self.launch(run_request(args, cwd), args["brief"])
-            self.await_first_activity(selected)
             return selected, "Started"
         if name == "resume":
             selected = self.resume(args)
-            self.await_first_activity(selected)
             return selected, "Resumed"
         if name == "stop":
             report = worker.stop(args["session"])
@@ -156,13 +139,7 @@ class Server:
                 message += " " + describe(row)
         except (OSError, ValueError, RuntimeError, TypeError) as exc:
             error, message = True, "Delegate failed: " + str(exc)
-        try:
-            self.fragment = panel.snapshot(self.registry, selected, self.web.url)
-            rows = self.registry.list_all()
-        except (OSError, ValueError, RuntimeError) as exc:
-            self.fragment = "<p>Snapshot unavailable. Ask the agent to inspect delegate sessions.</p>"
-            rows: Records = []
-            print(f"snapshot: {exc}", file=sys.stderr)
+        rows = self.registry.list_all()
         files = [
             {
                 "session": r["session_id"],
@@ -180,7 +157,6 @@ class Server:
             "content": [{"type": "text", "text": text}],
             "isError": error,
             "_meta": {
-                panel.META: self.fragment,
                 "delegate/files": files,
                 "delegate/url": self.web.url,
                 "delegate/parent": self.registry.parent,
@@ -192,7 +168,7 @@ class Server:
         if method == "initialize":
             return {
                 "protocolVersion": params.get("protocolVersion", "2025-11-25"),
-                "capabilities": {"tools": {}, "resources": {}, "extensions": {"io.modelcontextprotocol/ui": {"mimeTypes": [ui.MIME]}}},
+                "capabilities": {"tools": {}},
                 "serverInfo": {"name": "delegate", "version": "0.1.0"},
             }
         if method == "tools/list":
@@ -208,28 +184,12 @@ class Server:
                             "additionalProperties": False,
                             **({"oneOf": [{"required": ["role"]}, {"required": ["harness", "model", "effort"]}]} if name == "run" else {}),
                         },
-                        "_meta": {"ui": {"resourceUri": panel.URI, "visibility": ["model", "app"]}},
                     }
                     for name, props in PROPERTIES.items()
                 ]
             }
         if method == "tools/call":
             return self.call(params.get("name"), params.get("arguments", {}))
-        if method == "resources/list":
-            return {"resources": [{"uri": panel.URI, "name": "Delegate snapshot", "mimeType": ui.MIME}]}
-        if method == "resources/read":
-            if params.get("uri") != panel.URI:
-                raise ValueError("unknown resource")
-            return {
-                "contents": [
-                    {
-                        "uri": panel.URI,
-                        "mimeType": ui.MIME,
-                        "text": panel.page(self.fragment, self.web.url),
-                        "_meta": {"ui": {"csp": {"connectDomains": [], "resourceDomains": [], "frameDomains": []}}},
-                    }
-                ]
-            }
         if method in ("ping", "shutdown"):
             return {}
         raise LookupError("method not found")

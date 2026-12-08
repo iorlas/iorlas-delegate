@@ -1,4 +1,4 @@
-"""Bounded, escaped session snapshots shared by MCP and localhost."""
+"""Escaped session snapshots for the live page."""
 
 import html
 import json
@@ -6,17 +6,18 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import ui
 from .registry import Record, Registry
 
-URI = "ui://delegate/panel.html"
-META = "delegate/html"
 TEMPLATE = Path(__file__).with_name("panel.html").read_text()
 ACTIVE = {"running", "launching"}
 
 
 def esc(value: Any) -> str:
     return html.escape(str(value), quote=True)
+
+
+def script_value(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=True).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
 
 def line_text(raw: str) -> str:
@@ -83,7 +84,7 @@ def button(row: Record) -> str:
     )
 
 
-def snapshot(registry: Registry, selected: str | None = None, url: str = "", bounded: bool = True) -> str:
+def snapshot(registry: Registry) -> str:
     rows = sorted(registry.list_all(), key=lambda r: (r["state"] not in ACTIVE, -r["created_at"]))
 
     tabs = "".join(button(r) for r in rows if r["parent_id"] == registry.parent)
@@ -109,7 +110,7 @@ def snapshot(registry: Registry, selected: str | None = None, url: str = "", bou
         entry["activity_path"] = str(Path(row["session_dir"]) / "activity.jsonl")
         entry["activity"] = tail(row)
         data.append(entry)
-    payload = ui.script_value({"rows": data, "parent": registry.parent, "selected": selected, "at": time.time(), "url": url})
+    payload = script_value({"rows": data, "parent": registry.parent, "at": time.time()})
     fragment = (
         '<nav aria-label="This parent">'
         + tabs
@@ -119,19 +120,8 @@ def snapshot(registry: Registry, selected: str | None = None, url: str = "", bou
         + payload
         + "</script>"
     )
-    if bounded and len(json.dumps(fragment).encode()) > 70000:
-        # No silent missing sessions: keep a compact directory, point to the live page.
-        compact = [{k: r[k] for k in ("session_id", "parent_id", "state")} for r in rows]
-        fragment = (
-            "<p>Snapshot exceeds size limit. Open manage page for full session details.</p><pre>" + esc(json.dumps(compact)) + "</pre>"
-        )
-        if bounded and len(json.dumps(fragment).encode()) > 70000:
-            fragment = "<p>Snapshot exceeds size limit. Open manage page to list all sessions.</p>"
-    if 'id="snapshot"' not in fragment and url:
-        fragment += '<button data-action="manage" data-url="' + esc(url) + '">Open manage page</button>'
     return fragment
 
 
-def page(fragment: str, url: str = "", local: bool = False) -> str:
-    template = TEMPLATE.replace("<!--URL-->", esc(url))
-    return ui.shell(template, fragment, local=local, meta_key=META, app_name="delegate")
+def page(fragment: str) -> str:
+    return TEMPLATE.replace("<!--SNAPSHOT-->", fragment)

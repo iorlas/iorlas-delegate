@@ -18,7 +18,7 @@ import delegate  # noqa: F401  (puts the vendored shelf packages on sys.path)
 import any_agent as agent
 from stream_proc import ProcessObservation
 
-from delegate import panel, ui, worker
+from delegate import panel, worker
 from delegate.registry import Registry, Request
 from delegate.server import Server
 
@@ -55,7 +55,7 @@ class MCP(unittest.TestCase):
         self.brief = self.home / "brief"
         self.brief.write_text('hostile </script><img src=x onerror=alert(1)> & "')
         self.registry = Registry()
-        self.server = Server(first_activity_wait=0)
+        self.server = Server()
         mock = patch.object(self.server.web, "start", return_value="")
         mock.start()
         self.addCleanup(mock.stop)
@@ -70,23 +70,16 @@ class MCP(unittest.TestCase):
             registry.update(directory, state=state)
         return registry, directory
 
-    def test_listing_visibility_and_resource(self):
+    def test_listing_and_result_shape(self):
         init = self.server.handle({"method": "initialize", "params": {"protocolVersion": "2025-11-25"}})
-        self.assertIn("io.modelcontextprotocol/ui", init["capabilities"]["extensions"])
+        self.assertEqual(init["capabilities"], {"tools": {}})
         tools = self.server.handle({"method": "tools/list"})["tools"]
         self.assertEqual({t["name"] for t in tools}, {"run", "sessions", "stop", "resume"})
-        for tool in tools:
-            self.assertEqual(tool["_meta"]["ui"], {"resourceUri": panel.URI, "visibility": ["model", "app"]})
         self.create()
         result = self.server.call("sessions", {})
         self.assertNotIn("structuredContent", result)
         self.assertEqual(len(result["content"]), 1)
-        self.assertNotIn("<nav", result["content"][0]["text"])
-        self.assertIn("<nav", result["_meta"][panel.META])
-        resource = self.server.handle({"method": "resources/read", "params": {"uri": panel.URI}})["contents"][0]
-        self.assertEqual(resource["mimeType"], ui.MIME)
-        self.assertIn(result["_meta"][panel.META], resource["text"])
-        self.assertIn("Snapshot lost?", resource["text"])
+        self.assertIn("Live view: ", result["content"][0]["text"])
         self.assertLess(len(json.dumps(result).encode()), 100000)
 
     def test_scoping_and_cross_parent_stop(self):
@@ -98,7 +91,7 @@ class MCP(unittest.TestCase):
             text = result["content"][0]["text"]
             self.assertIn(a.name, text)
             self.assertEqual(b.name in text, scope == "all")
-            self.assertIn(b.name, result["_meta"][panel.META])  # machine drawer
+            self.assertIn(b.name, panel.snapshot(Registry("parent_a")))  # machine drawer
         with (
             patch("delegate.worker.observe_owned", return_value=ProcessObservation("different_process")),
             patch("delegate.worker.stop_pid") as signal,
@@ -269,7 +262,7 @@ with patch('delegate.registry.identity',return_value={NATIVE!r}), patch('delegat
         stdout.close()
         stderr.close()
 
-    def test_panel_js_syntax_and_bridge_shapes(self):
+    def test_live_page_js_syntax(self):
         try:
             version = subprocess.run([self.node, "--version"], env=self.node_env, capture_output=True, text=True, timeout=10, check=False)
         except (OSError, subprocess.TimeoutExpired) as error:
@@ -282,15 +275,4 @@ with patch('delegate.registry.identity',return_value={NATIVE!r}), patch('delegat
         file.write_text("\n".join(scripts))
         run = subprocess.run([self.node, "--check", str(file)], env=self.node_env, capture_output=True, text=True, timeout=10, check=False)
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertIn("wrapper.offsetHeight", html)
-        self.assertNotIn("scrollHeight", html)
-        self.assertIn("content:[{type:'text',text:'delegate: stop '+selected}]", html)
-        self.assertIn("if(LOCAL){const timer=setInterval(poll,2000)", html)
-
-    def test_large_snapshot_is_bounded(self):
-        for _n in range(30):
-            _, directory = self.create(title="x" * 1000)
-            (directory / "activity.jsonl").write_text(("x" * 400 + "\n") * 12)
-        result = self.server.call("sessions", {"scope": "all"})
-        self.assertLess(len(json.dumps(result).encode()), 100000)
-        self.assertIn("size limit", result["_meta"][panel.META])
+        self.assertIn("setInterval(poll,2000)", html)

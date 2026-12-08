@@ -3,20 +3,18 @@
 body{margin:0;font:14px system-ui;color:#243443;background:#f6f7f9}#wrapper{padding:12px;display:flow-root}
 header{display:flex;gap:6px;align-items:center;flex-wrap:wrap}header strong{margin-right:auto}button{background:white;border:1px solid #b9c5cf;border-radius:6px;padding:6px 9px;margin:3px;cursor:pointer}button[aria-selected=true]{background:#d9eaf9}button[data-state=running],button[data-state=launching]{border-left:4px solid #16855c}button[data-state=failed],button[data-state=interrupted]{border-left:4px solid #c56c25}nav{display:flex;overflow-x:auto}aside{border:1px solid #b9c5cf;padding:10px;max-height:250px;overflow:auto}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#e9edf1;padding:9px;max-height:260px;overflow:auto}#notice,small{color:#526575}h3{margin:10px 0}dt{font-weight:bold}dd{margin:0 0 6px;overflow-wrap:anywhere}dl{max-height:300px;overflow:auto}
 </style></head><body><div id="wrapper">
-<header><button data-action="drawer" aria-label="All sessions">☰</button><strong>Delegate</strong><button data-action="expand">Expand</button><button data-action="manage" data-url="<!--URL-->">Open manage page</button><button data-action="refresh">Refresh hint</button></header>
-<p id="notice">Snapshot lost? Ask the agent to call delegate sessions.</p>
+<header><button data-action="drawer" aria-label="All sessions">☰</button><strong>Delegate</strong></header>
+<p id="notice"></p>
 <main id="root"><!--SNAPSHOT--></main></div>
-<!--BRIDGE-->
 <script>
-let selected=null,info=false,drawer=false,rows=[],polling=false;
-const notice=document.getElementById('notice');
+let selected=null,info=false,drawer=false,rows=[],polling=false,lastSnapshot=null;
+const root=document.getElementById('root'),notice=document.getElementById('notice');
 function show(){
   const raw=document.getElementById('snapshot');if(!raw)return;
   const data=JSON.parse(raw.textContent);rows=data.rows;
-  if(data.url)document.querySelector('[data-action=manage]').dataset.url=data.url;
-  if(!rows.some(r=>r.session_id===selected))selected=data.selected||rows.find(r=>r.parent_id===data.parent)?.session_id;
+  if(!rows.some(r=>r.session_id===selected))selected=rows.find(r=>r.parent_id===data.parent)?.session_id;
   const row=rows.find(r=>r.session_id===selected),view=document.getElementById('session');view.replaceChildren();
-  notice.textContent=(LOCAL?'Live manage page':'Snapshot')+' · '+new Date(data.at*1000).toLocaleTimeString();
+  notice.textContent='Live · '+new Date(data.at*1000).toLocaleTimeString();
   root.querySelectorAll('[data-select]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.select===selected)));
   const aside=root.querySelector('aside');if(aside)aside.hidden=!drawer;
   if(!row){view.textContent='No sessions for this parent.';return;}
@@ -27,7 +25,7 @@ function show(){
   if(row.state==='interrupted')text('p','Interrupted (for example after reboot). Ask the agent to resume '+row.session_id+'.');
   if(row.state==='unknown')text('p','Process identity or completion is unknown. Ask the agent to inspect before resuming.');
   const toggle=text('button',info?'Activity':'Info');toggle.dataset.action='info';
-  const stop=text('button',LOCAL?'Stop':'Ask agent to stop');stop.dataset.action='stop';
+  const stop=text('button','Stop');stop.dataset.action='stop';
   if(info){
     const dl=text('dl','');
     for(const [key,value] of Object.entries(row)){
@@ -37,36 +35,26 @@ function show(){
     }
   }else text('pre',row.activity||(['launching','running'].includes(row.state)?'Starting, no activity yet.':'Finished with no activity log.'));
 }
-// The generic bridge paints metadata; rendering remains application-specific.
-new MutationObserver(()=>{if(document.getElementById('snapshot')?.textContent!==lastSnapshot){lastSnapshot=document.getElementById('snapshot')?.textContent;show();}}).observe(root,{childList:true});
-let lastSnapshot=null;
-async function action(method,params){
-  try{const result=await rpc(method,params);notice.textContent=result?.isError?'Cancelled by user.':'Request sent.';}
-  catch(e){notice.textContent=e.message;}
-}
 document.getElementById('wrapper').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.select){selected=b.dataset.select;info=false;show();return;}
   switch(b.dataset.action){
     case 'drawer':drawer=!drawer;show();break;
     case 'info':info=!info;show();break;
-    case 'expand':if(LOCAL)notice.textContent='Use your browser window to expand.';else action('ui/request-display-mode',{mode:'fullscreen'});break;
-    case 'manage':if(LOCAL)notice.textContent='You are on the manage page.';else if(b.dataset.url)action('ui/open-link',{url:b.dataset.url});else notice.textContent='Ask the agent to call delegate sessions to start the manage page.';break;
-    case 'refresh':notice.textContent='Ask the agent to call delegate sessions.';break;
-    case 'stop':if(LOCAL)stopLocal();else action('ui/message',{role:'user',content:[{type:'text',text:'delegate: stop '+selected}]});break;
+    case 'stop':stop();break;
   }
 });
-const base=LOCAL?location.pathname.replace(/\/$/,''):'';
+const base=location.pathname.replace(/\/$/,'');
 async function poll(){
   if(polling)return;polling=true;
-  try{const r=await fetch(base+'/api/sessions',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);paint((await r.json()).html);}
-  catch(e){notice.textContent='Disconnected: manage server ended. Use python3 -m delegate sessions / stop.';}
+  try{const r=await fetch(base+'/api/sessions',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);root.innerHTML=(await r.json()).html;show();}
+  catch(e){notice.textContent='Disconnected: the delegate server ended.';}
   finally{polling=false;}
 }
-async function stopLocal(){
+async function stop(){
   try{const r=await fetch(base+'/api/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session:selected})});
     const result=await r.json();if(!r.ok)throw Error(result.error||'Stop failed');notice.textContent='Stop report: '+JSON.stringify(result);await poll();
   }catch(e){notice.textContent=e.message;}
 }
-show();if(LOCAL){const timer=setInterval(poll,2000);addEventListener('pagehide',()=>clearInterval(timer));}
+show();const timer=setInterval(poll,2000);addEventListener('pagehide',()=>clearInterval(timer));
 </script></body></html>

@@ -28,6 +28,7 @@ class Loopback(http.server.ThreadingHTTPServer):
 
 class Handler(http.server.BaseHTTPRequestHandler):
     timeout = 2
+
     @property
     def loopback(self) -> Loopback:
         if not isinstance(self.server, Loopback):
@@ -67,11 +68,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self.path in (self.loopback.prefix, self.loopback.prefix + "/"):
                 self.reply(
                     200,
-                    panel.page(panel.snapshot(owner.registry, url=owner.url, bounded=False), owner.url, True),
+                    panel.page(panel.snapshot(owner.registry)),
                     "text/html; charset=utf-8",
                 )
             elif self.path == self.loopback.prefix + "/api/sessions":
-                self.reply(200, {"html": panel.snapshot(self.loopback.owner.registry, url=self.loopback.owner.url, bounded=False)})
+                self.reply(200, {"html": panel.snapshot(self.loopback.owner.registry)})
             else:
                 self.reply(404, {"error": "not found"})
         except (OSError, ValueError, RuntimeError) as exc:
