@@ -21,30 +21,40 @@ def script_value(value: Any) -> str:
     return json.dumps(value, ensure_ascii=True).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
 
-def line_text(raw: str) -> str:
-    try:
-        item = json.loads(raw)
-        return f"{item['k']} {item['s']}: {item['t']}"
-    except (ValueError, KeyError, TypeError):
-        return raw
+LINES = 40
+WINDOW = 16384
 
 
-def tail(row: Record) -> str:
+def tail(row: Record) -> list[Record]:
+    """The last LINES complete activity lines, parsed; an unparseable line keeps its raw text."""
     scoped = Registry(row["parent_id"])
     path = scoped.file(scoped.path(row["session_id"]), "activity.jsonl")
     try:
         with path.open("rb") as stream:
             stream.seek(0, 2)
             length = stream.tell()
-            stream.seek(max(0, length - 8192))
-            data = stream.read(8192)
-        lines = data.splitlines(keepends=True)
-        if length > 8192:
-            lines = lines[1:]
-        return "\n".join(
-            line_text(line.decode("utf-8", "replace").rstrip())[:400] for line in [line for line in lines if line.endswith(b"\n")][-12:]
-        )
+            stream.seek(max(0, length - WINDOW))
+            data = stream.read(WINDOW)
     except FileNotFoundError:
+        return []
+    lines = data.splitlines(keepends=True)
+    if length > WINDOW:
+        lines = lines[1:]
+    found: list[Record] = []
+    for line in [line for line in lines if line.endswith(b"\n")][-LINES:]:
+        raw = line.decode("utf-8", "replace").rstrip()
+        try:
+            item = json.loads(raw)
+            found.append({k: v for k, v in item.items() if k in ("k", "s", "t", "at", "d", "x", "id")} | {"t": str(item["t"])[:1500]})
+        except (ValueError, KeyError, TypeError, AttributeError):
+            found.append({"k": "raw", "s": "", "t": raw[:1500]})
+    return found
+
+
+def brief_text(row: Record) -> str:
+    try:
+        return Path(row["session_dir"], "brief.txt").read_text()[:2000]
+    except OSError:
         return ""
 
 
@@ -96,7 +106,7 @@ def snapshot(registry: Registry) -> str:
     for parent in dict.fromkeys(r["parent_id"] for r in rows):
         group = [r for r in rows if r["parent_id"] == parent]
         groups.append(
-            "<details open><summary>"
+            '<details class="owner" open><summary>'
             + esc(owner_label(next((r for r in group if r.get("owner")), group[0])))
             + "</summary>"
             + "".join(button(r) for r in group)
@@ -108,10 +118,11 @@ def snapshot(registry: Registry) -> str:
         entry = {k: (v[:800] if isinstance(v, str) else v) for k, v in row.items() if k in FIELDS}
         entry["activity_path"] = str(Path(row["session_dir"]) / "activity.jsonl")
         entry["activity"] = tail(row)
+        entry["brief_text"] = brief_text(row)
         data.append(entry)
     payload = script_value({"rows": data, "at": time.time()})
     fragment = (
-        "<aside>"
+        '<aside><div class="brand"><i>✻</i>Delegate</div><div id="notice"></div>'
         + "".join(groups)
         + '</aside><section id="session"></section><script type="application/json" id="snapshot">'
         + payload

@@ -123,15 +123,15 @@ class MCP(unittest.TestCase):
         assert found is not None
         data = json.loads(found.group(1))
         self.assertEqual(data["rows"][0]["title"], hostile)
-        self.assertEqual(json.loads(data["rows"][0]["activity"])["text"], hostile)
+        self.assertEqual(json.loads(data["rows"][0]["activity"][0]["t"])["text"], hostile)
         # User brief is never interpolated as markup (only its path appears).
         self.assertNotIn(self.brief.read_text(), fragment)
 
     def test_bounded_tail_and_torn_line(self):
         registry, directory = self.create()
-        (directory / "activity.jsonl").write_bytes(b"old\n" * 9000 + b"last\n" * 15 + b"torn")
-        lines = panel.tail(registry.status(directory.name)).splitlines()
-        self.assertEqual(lines, ["last"] * 12)
+        (directory / "activity.jsonl").write_bytes(b"old\n" * 9000 + b"last\n" * 50 + b"torn")
+        lines = [item["t"] for item in panel.tail(registry.status(directory.name))]
+        self.assertEqual(lines, ["last"] * 40)
 
     def test_run_explicit_inputs_and_temporary_brief(self):
         captured = []
