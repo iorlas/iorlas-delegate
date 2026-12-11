@@ -37,7 +37,10 @@ PROPERTIES = {
 }
 REQUIRED: dict[str, list[str]] = {"run": ["brief"], "sessions": [], "stop": ["session"], "resume": ["session"]}
 DESCRIPTIONS = {
-    "run": "Start a detached delegate by role, or explicit harness/model/effort. Empty model uses the native default. Always pass cwd: the project directory the work is in.",
+    "run": (
+        "Start a detached delegate by role, or explicit harness/model/effort. Empty model uses the native default. "
+        "Always pass cwd: the project directory the work is in."
+    ),
     "sessions": "Snapshot delegate sessions; scope this parent (default) or all machine sessions.",
     "stop": "Request identity-validated stop of a delegate from any parent.",
     "resume": "Resume an inactive delegate vendor session as a new run, optionally with a new brief.",
