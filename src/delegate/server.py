@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import signal
@@ -173,7 +174,7 @@ class Server:
         if method == "initialize":
             return {
                 "protocolVersion": params.get("protocolVersion", "2025-11-25"),
-                "capabilities": {"tools": {}},
+                "capabilities": {"tools": {"listChanged": True}},
                 "serverInfo": {"name": "delegate", "version": "0.1.0"},
             }
         if method == "tools/list":
@@ -206,6 +207,10 @@ def main() -> None:
     for line in sys.stdin:
         ident = None
         try:
+            fresh = importlib.import_module("delegate.upgrade").fresh(server)
+            if fresh is not server:
+                server = fresh
+                print(json.dumps({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}), flush=True)
             message = json.loads(line)
             if not isinstance(message, dict) or message.get("jsonrpc") != "2.0" or not isinstance(message.get("method"), str):
                 raise ValueError("invalid JSON-RPC request")
