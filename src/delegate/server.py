@@ -156,7 +156,8 @@ class Server:
         ]
         while len(json.dumps(files).encode()) > 12000:
             files.pop()
-        text = f"Parent: {self.registry.parent}. " + " ".join(message.split())[:3500] + ". Live view: " + self.web.url + ("#" + selected if selected else "")
+        link = self.web.url + ("#" + selected if selected else "")
+        text = f"Parent: {self.registry.parent}. " + " ".join(message.split())[:3500] + ". Live view: " + link
         return {
             "content": [{"type": "text", "text": text}],
             "isError": error,
