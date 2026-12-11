@@ -58,6 +58,7 @@ def instructions(cwd: str) -> str:
 
 class Extras(TypedDict, total=False):
     access_policy: agent.AccessPolicy
+    access: list[str]
     settings: str
 
 
@@ -70,7 +71,9 @@ def inputs(request: Request) -> Extras:
                 ignore_user_config=True,
                 ignore_rules=True,
                 network=False if request.write else None,
-            )
+            ),
+            # A detached worker runs in whatever directory the caller names; git trust is delegate's own snapshot, not Codex's.
+            "access": ["--skip-git-repo-check"],
         }
     if request.harness == "claude":
         command = shlex.join([sys.executable, str(Path(__file__).resolve()), *([] if request.write else ["--read-only"])])
