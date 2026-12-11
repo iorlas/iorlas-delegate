@@ -3,7 +3,8 @@
 Detached worker sessions through a small stdio MCP server backed by any-agent.
 Python 3.12+, POSIX. Dependencies ship in `skills/delegate/_vendor/`.
 
-Start with `python3 -B src/delegate/server.py` in your MCP host.
+Install: `/plugin install iorlas-delegate --marketplace iorlas/iorlas-marketplace` (the plugin registers its MCP server).
+Other hosts: run `python3 -B src/delegate/server.py` as a stdio MCP server.
 The tools are `run`, `sessions`, `stop`, and `resume`; `run` takes a brief and role
 (`scout`, `implement`, `review`, `design`) or an explicit harness/model/effort.
 The role table selects ready harnesses in codex, deepseek, grok, claude order and falls back on quota failures.
