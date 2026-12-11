@@ -10,6 +10,7 @@ from .registry import Record, Registry, owner_label
 
 TEMPLATE = Path(__file__).with_name("panel.html").read_text()
 ACTIVE = {"running", "launching"}
+EMOJI = {"launching": "🚀", "running": "🟢", "done": "✅", "failed": "❌", "stopped": "⏹️", "interrupted": "⚠️", "unknown": "❓"}
 
 
 def esc(value: Any) -> str:
@@ -78,11 +79,13 @@ def button(row: Record) -> str:
         + esc(row["session_id"])
         + '" data-state="'
         + esc(row["state"])
-        + '">● '
+        + '">'
+        + EMOJI.get(row["state"], "•")
+        + " "
         + esc((row.get("title") or row["session_id"][:8])[:160])
-        + " · "
+        + " <small>"
         + esc(row["state"])
-        + "</button>"
+        + "</small></button>"
     )
 
 

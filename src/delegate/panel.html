@@ -1,59 +1,95 @@
-<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Delegate sessions</title>
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Delegate</title>
 <style>
-body{margin:0;font:14px system-ui;color:#243443;background:#f6f7f9}#wrapper{padding:12px;display:flow-root}
-header{display:flex;gap:6px;align-items:center;flex-wrap:wrap}header strong{margin-right:auto}button{background:white;border:1px solid #b9c5cf;border-radius:6px;padding:6px 9px;margin:3px;cursor:pointer}button[aria-selected=true]{background:#d9eaf9}button[data-state=running],button[data-state=launching]{border-left:4px solid #16855c}button[data-state=failed],button[data-state=interrupted]{border-left:4px solid #c56c25}aside{border:1px solid #b9c5cf;padding:10px;max-height:250px;overflow:auto}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#e9edf1;padding:9px;max-height:260px;overflow:auto}#notice,small{color:#526575}h3{margin:10px 0}dt{font-weight:bold}dd{margin:0 0 6px;overflow-wrap:anywhere}dl{max-height:300px;overflow:auto}
+:root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--fg:#c9d1d9;--dim:#6e7681;--green:#3fb950;--red:#f85149;--amber:#d29922;--blue:#58a6ff;--violet:#bc8cff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+#wrapper{display:flex;flex-direction:column;height:100vh}
+header{display:flex;gap:10px;align-items:center;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+.dots span{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:5px}.dots span:nth-child(1){background:#ff5f56}.dots span:nth-child(2){background:#ffbd2e}.dots span:nth-child(3){background:#27c93f}
+header strong{font-weight:600}#notice{margin-left:auto;color:var(--dim);font-size:12px}
+main#root{display:flex;flex:1;min-height:0}
+aside{width:300px;flex:none;overflow:auto;border-right:1px solid var(--line);padding:10px;background:var(--panel)}
+details{margin-bottom:10px}summary{cursor:pointer;color:var(--violet);padding:4px 2px;overflow-wrap:anywhere}
+aside button{display:block;width:100%;text-align:left;background:none;border:1px solid transparent;border-radius:6px;color:var(--fg);font:inherit;padding:5px 8px;margin:2px 0;cursor:pointer;overflow-wrap:anywhere}
+aside button:hover{background:#21262d}aside button[aria-selected=true]{background:#1f2a3a;border-color:var(--blue)}aside button small{color:var(--dim);margin-left:4px}
+section#session{flex:1;min-width:0;display:flex;flex-direction:column;padding:14px;overflow:hidden}
+.head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}.head h3{margin:0;font-size:16px;margin-right:6px}
+.chip{border:1px solid var(--line);border-radius:999px;padding:1px 10px;color:var(--dim);font-size:12px}
+.chip.run{color:var(--green);border-color:var(--green)}.chip.bad{color:var(--red);border-color:var(--red)}.chip.warn{color:var(--amber);border-color:var(--amber)}
+.actions{margin-left:auto}.actions button{background:none;border:1px solid var(--line);border-radius:6px;color:var(--fg);font:inherit;padding:3px 12px;margin-left:6px;cursor:pointer}
+.actions button.stop{color:var(--red);border-color:var(--red)}.actions button:hover{background:#21262d}
+.term{flex:1;min-height:0;overflow:auto;background:#010409;border:1px solid var(--line);border-radius:8px;padding:12px}
+.term div{white-space:pre-wrap;overflow-wrap:anywhere;margin:1px 0}
+.k-message{color:var(--fg)}.k-command{color:var(--blue)}.fin{color:var(--dim)}
+.cursor{display:inline-block;width:8px;height:15px;background:var(--green);vertical-align:text-bottom;animation:b 1s steps(2) infinite}@keyframes b{50%{opacity:0}}
+.note{color:var(--amber);margin:0 0 8px}small{color:var(--dim)}
+dl{margin:0;overflow:auto;flex:1}dt{color:var(--violet);font-weight:600}dd{margin:0 0 8px;overflow-wrap:anywhere}
+@media(max-width:720px){main#root{flex-direction:column}aside{width:auto;max-height:35vh;border-right:0;border-bottom:1px solid var(--line)}}
 </style></head><body><div id="wrapper">
-<header><strong>Delegate</strong></header>
-<p id="notice"></p>
+<header><span class="dots"><span></span><span></span><span></span></span><strong>🛰️ delegate</strong><span id="notice"></span></header>
 <main id="root"><!--SNAPSHOT--></main></div>
 <script>
-let selected=null,info=false,rows=[],polling=false,lastSnapshot=null;
+let selected=null,info=false,rows=[],polling=false,stick=true;
 const root=document.getElementById('root'),notice=document.getElementById('notice');
+const EMOJI={launching:'🚀',running:'🟢',done:'✅',failed:'❌',stopped:'⏹️',interrupted:'⚠️',unknown:'❓'},LIVE=['launching','running'];
 function show(){
   const raw=document.getElementById('snapshot');if(!raw)return;
   const data=JSON.parse(raw.textContent);rows=data.rows;
   if(!rows.some(r=>r.session_id===selected))selected=rows[0]?.session_id;
-  const live=rows.filter(r=>['launching','running'].includes(r.state)).length;document.title=(live?'('+live+' running) ':'')+'Delegate';
-  const row=rows.find(r=>r.session_id===selected),view=document.getElementById('session');view.replaceChildren();
-  notice.textContent='Live · '+new Date(data.at*1000).toLocaleTimeString();
+  const live=rows.filter(r=>LIVE.includes(r.state)).length;document.title=(live?'('+live+' running) ':'')+'Delegate';
+  const row=rows.find(r=>r.session_id===selected),view=document.getElementById('session');
+  const old=view.querySelector('.term');if(old)stick=old.scrollTop+old.clientHeight>=old.scrollHeight-24;
+  view.replaceChildren();
+  notice.textContent=live+' running · '+rows.length+' total · '+new Date(data.at*1000).toLocaleTimeString();
   root.querySelectorAll('[data-select]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.select===selected)));
-  if(!row){view.textContent='No sessions yet.';return;}
-  function text(tag,value){const el=document.createElement(tag);el.textContent=value;view.append(el);return el;}
-  text('h3',row.title||row.session_id);text('small',row.session_id);
-  const elapsed=Math.max(0,Math.floor(((row.ended_at||data.at)-(row.started_at||row.created_at))));
-  text('p',`${row.state} · ${row.harness}/${row.model} · ${row.effort} · ${elapsed}s`);
-  if(row.state==='interrupted')text('p','Interrupted (for example after reboot). Ask the agent to resume '+row.session_id+'.');
-  if(row.state==='unknown')text('p','Process identity or completion is unknown. Ask the agent to inspect before resuming.');
-  const toggle=text('button',info?'Activity':'Info');toggle.dataset.action='info';
-  const stop=text('button','Stop');stop.dataset.action='stop';
+  function add(parent,tag,text,cls){const el=document.createElement(tag);el.textContent=text;if(cls)el.className=cls;parent.append(el);return el;}
+  if(!row){add(view,'p','🫥 No sessions yet. Ask an agent to delegate something.');return;}
+  const head=add(view,'div','','head');
+  add(head,'h3',(EMOJI[row.state]||'•')+' '+(row.title||row.session_id));
+  const elapsed=Math.max(0,Math.floor((row.ended_at||data.at)-(row.started_at||row.created_at)));
+  add(head,'span',row.state,'chip '+(LIVE.includes(row.state)?'run':row.state==='failed'?'bad':row.state==='done'?'':'warn'));
+  add(head,'span','🤖 '+row.harness+'/'+(row.actual_model||row.model||'default'),'chip');
+  add(head,'span','🧠 '+row.effort,'chip');add(head,'span','⏱️ '+elapsed+'s','chip');
+  add(head,'span','👤 '+(row.owner||row.host||'unknown'),'chip');
+  const actions=add(head,'span','','actions');
+  add(actions,'button',info?'📜 Activity':'ℹ️ Info').dataset.action='info';
+  if(LIVE.includes(row.state))add(actions,'button','⏹️ Stop','stop').dataset.action='stop';
+  if(row.state==='interrupted')add(view,'p','⚠️ Interrupted (for example after a reboot). Ask the agent to resume '+row.session_id,'note');
+  if(row.state==='unknown')add(view,'p','❓ Process identity or completion is unknown. Ask the agent to inspect before resuming.','note');
   if(info){
-    const dl=text('dl','');
-    for(const [key,value] of Object.entries(row)){
-      if(key==='activity')continue;
-      const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=key;
-      dd.textContent=typeof value==='object'?JSON.stringify(value):String(value);dl.append(dt,dd);
-    }
-  }else text('pre',row.activity||(['launching','running'].includes(row.state)?'Starting, no activity yet.':'Finished with no activity log.'));
+    const dl=add(view,'dl','');
+    for(const [key,value] of Object.entries(row)){if(key==='activity')continue;add(dl,'dt',key);add(dl,'dd',typeof value==='object'?JSON.stringify(value):String(value));}
+    return;
+  }
+  const term=add(view,'div','','term');
+  const lines=(row.activity||'').split('\n').filter(Boolean);
+  if(!lines.length)add(term,'div',LIVE.includes(row.state)?'⏳ Starting, no activity yet…':'🫥 Finished with no activity log.');
+  for(const line of lines){
+    const m=line.match(/^(\w+) (\w+): ([\s\S]*)$/);
+    if(!m){add(term,'div',line);continue;}
+    const [,kind,st,text]=m;
+    if(kind==='command')add(term,'div',(st==='running'?'▶️ $ ':'✔️ $ ')+text,'k-command'+(st==='running'?'':' fin'));
+    else add(term,'div','💬 '+text,'k-'+kind);
+  }
+  if(LIVE.includes(row.state))add(add(term,'div',''),'span','','cursor');
+  if(stick)term.scrollTop=term.scrollHeight;
 }
 document.getElementById('wrapper').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.select){selected=b.dataset.select;info=false;show();return;}
-  switch(b.dataset.action){
-    case 'info':info=!info;show();break;
-    case 'stop':stop();break;
-  }
+  if(b.dataset.select){selected=b.dataset.select;info=false;stick=true;show();return;}
+  if(b.dataset.action==='info'){info=!info;show();}
+  if(b.dataset.action==='stop')stop();
 });
 const base=location.pathname.replace(/\/$/,'');
 async function poll(){
   if(polling)return;polling=true;
-  try{const r=await fetch(base+'/api/sessions',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);root.innerHTML=(await r.json()).html;show();}
-  catch(e){notice.textContent='Disconnected: the delegate server ended.';}
+  try{const r=await fetch(base+'/api/sessions',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const side=root.querySelector('aside')?.scrollTop||0;root.innerHTML=(await r.json()).html;const aside=root.querySelector('aside');if(aside)aside.scrollTop=side;show();}
+  catch(e){notice.textContent='🔌 Disconnected: the delegate server ended.';}
   finally{polling=false;}
 }
 async function stop(){
   try{const r=await fetch(base+'/api/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session:selected})});
-    const result=await r.json();if(!r.ok)throw Error(result.error||'Stop failed');notice.textContent='Stop report: '+JSON.stringify(result);await poll();
-  }catch(e){notice.textContent=e.message;}
+    const result=await r.json();if(!r.ok)throw Error(result.error||'Stop failed');notice.textContent='⏹️ Stop sent: '+(result.survivors.length?'survivors '+result.survivors:'clean');await poll();
+  }catch(e){notice.textContent='❌ '+e.message;}
 }
 show();const timer=setInterval(poll,2000);addEventListener('pagehide',()=>clearInterval(timer));
 </script></body></html>
