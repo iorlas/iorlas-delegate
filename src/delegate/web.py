@@ -1,21 +1,32 @@
-"""One capability-protected loopback listener, owned by the stdio server."""
+"""One shared, capability-protected loopback server for every session: lazily started, detached, same URL each time."""
 
 from __future__ import annotations
 
 import http.server
 import json
+import os
 import secrets
+import subprocess
+import sys
 import threading
+import time
+import urllib.request
+from pathlib import Path
 from typing import Any, override
 
+from atomic_io import atomic_write_json
+
 from . import panel, worker
-from .registry import Registry
+from .registry import Registry, identity
+
+PORT = 47853
+IDLE_SECONDS = 3600.0
 
 
 class Loopback(http.server.ThreadingHTTPServer):
     daemon_threads = True
     block_on_close = False
-    owner: Manage
+    owner: Hub
     prefix: str
 
     @override
@@ -60,6 +71,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         )
 
     def do_GET(self):
+        self.loopback.owner.touched = time.monotonic()
         if not self.allowed():
             self.reply(403, {"error": "origin or host denied"})
             return
@@ -101,22 +113,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
-class Manage:
-    def __init__(self, registry: Registry) -> None:
+class Hub:
+    """The listener itself; lives in the detached server process."""
+
+    def __init__(self, registry: Registry, port: int = 0, token: str = "") -> None:
         self.registry = registry
+        self.port = port
+        self.token = token or secrets.token_urlsafe(32)
         self.httpd: Loopback | None = None
         self.thread: threading.Thread | None = None
         self.url = ""
         self.origin = ""
+        self.touched = time.monotonic()
 
     def start(self):
         if self.httpd:
             return self.url
-        prefix = "/" + secrets.token_urlsafe(32)
-
-        self.httpd = Loopback(("127.0.0.1", 0), Handler)
+        prefix = "/" + self.token
+        self.httpd = Loopback(("127.0.0.1", self.port), Handler)
         self.httpd.owner, self.httpd.prefix = self, prefix
-        self.origin = f"http://127.0.0.1:{self.httpd.server_port}"
+        self.port = self.httpd.server_port
+        self.origin = f"http://127.0.0.1:{self.port}"
         self.url = self.origin + prefix
         self.thread = threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         self.thread.start()
@@ -129,3 +146,81 @@ class Manage:
             if self.thread:
                 self.thread.join(timeout=3)
             self.httpd = None
+
+
+def state_file(registry: Registry) -> Path:
+    return registry.root / "web.json"
+
+
+def reachable(url: str) -> bool:
+    try:
+        with urllib.request.urlopen(url + "/api/sessions", timeout=1) as reply:
+            return reply.status == 200
+    except (OSError, ValueError):
+        return False
+
+
+def saved_url(registry: Registry) -> str:
+    try:
+        saved = json.loads(state_file(registry).read_text())
+        return f"http://127.0.0.1:{saved['port']}/{saved['token']}"
+    except (OSError, ValueError, KeyError):
+        return ""
+
+
+class Manage:
+    """What an MCP server holds: finds the shared server, starting it detached when it is not running."""
+
+    def __init__(self, registry: Registry) -> None:
+        self.registry = registry
+        self.url = ""
+
+    def start(self) -> str:
+        url = saved_url(self.registry)
+        if not (url and reachable(url)):
+            env = dict(os.environ, DELEGATE_DATA_DIR=str(self.registry.root), PYTHONPATH=str(Path(__file__).resolve().parents[1]))
+            subprocess.Popen(
+                [sys.executable, "-B", "-m", "delegate.web"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                env=env,
+                start_new_session=True,
+                close_fds=True,
+            )
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                url = saved_url(self.registry)
+                if url and reachable(url):
+                    break
+                time.sleep(0.1)
+            else:
+                raise RuntimeError("live page server did not start (port busy?)")
+        self.url = url
+        return url
+
+
+def serve() -> int:
+    """Detached entry point: keep one fixed port and token; leave when idle and no worker is active."""
+    os.umask(0o077)
+    registry = Registry()
+    try:
+        token = json.loads(state_file(registry).read_text())["token"]
+    except (OSError, ValueError, KeyError):
+        token = ""
+    hub = Hub(registry, int(os.environ.get("DELEGATE_WEB_PORT", PORT)), token)
+    try:
+        hub.start()
+    except OSError:
+        return 1  # the port is held: another live page server already owns it
+    atomic_write_json(state_file(registry), {"port": hub.port, "token": hub.token, "identity": identity(os.getpid())})
+    while True:
+        time.sleep(30)
+        busy = any(row["state"] in panel.ACTIVE for row in registry.list_all())
+        if not busy and time.monotonic() - hub.touched > IDLE_SECONDS:
+            hub.close()
+            return 0
+
+
+if __name__ == "__main__":
+    sys.exit(serve())

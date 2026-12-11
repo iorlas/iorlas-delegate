@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .registry import Record, Registry
+from .registry import Record, Registry, owner_label
 
 TEMPLATE = Path(__file__).with_name("panel.html").read_text()
 ACTIVE = {"running", "launching"}
@@ -52,6 +52,8 @@ FIELDS = (
     "parent_id",
     "host_session_id",
     "title",
+    "owner",
+    "host",
     "state",
     "cwd",
     "harness",
@@ -87,18 +89,12 @@ def button(row: Record) -> str:
 def snapshot(registry: Registry) -> str:
     rows = sorted(registry.list_all(), key=lambda r: (r["state"] not in ACTIVE, -r["created_at"]))
 
-    tabs = "".join(button(r) for r in rows if r["parent_id"] == registry.parent)
     groups: list[str] = []
     for parent in dict.fromkeys(r["parent_id"] for r in rows):
         group = [r for r in rows if r["parent_id"] == parent]
-        opened = " open" if any(r["state"] in ACTIVE for r in group) else ""
         groups.append(
-            "<details"
-            + opened
-            + "><summary>Parent "
-            + esc(parent)
-            + " · host "
-            + esc(group[0].get("host_session_id"))
+            "<details open><summary>"
+            + esc(owner_label(next((r for r in group if r.get("owner")), group[0])))
             + "</summary>"
             + "".join(button(r) for r in group)
             + "</details>"
@@ -110,11 +106,9 @@ def snapshot(registry: Registry) -> str:
         entry["activity_path"] = str(Path(row["session_dir"]) / "activity.jsonl")
         entry["activity"] = tail(row)
         data.append(entry)
-    payload = script_value({"rows": data, "parent": registry.parent, "at": time.time()})
+    payload = script_value({"rows": data, "at": time.time()})
     fragment = (
-        '<nav aria-label="This parent">'
-        + tabs
-        + "</nav><aside hidden><h3>All machine sessions</h3>"
+        "<aside>"
         + "".join(groups)
         + '</aside><section id="session"></section><script type="application/json" id="snapshot">'
         + payload

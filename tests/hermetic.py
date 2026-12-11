@@ -34,7 +34,7 @@ def home(base):
         (h / sub).mkdir(parents=True, exist_ok=True)
     for k in ("XDG_CONFIG_HOME", "XDG_DATA_HOME"):      # unset: every path derives from HOME, which tests re-point
         os.environ.pop(k, None)
-    os.environ.update(HOME=str(h), USERPROFILE=str(h), CODEX_HOME=str(h / ".codex"), DELEGATE_CONFIG_DIR=str(h / "cfg"), TMPDIR=str(h / "tmp"))
+    os.environ.update(HOME=str(h), USERPROFILE=str(h), CODEX_HOME=str(h / ".codex"), DELEGATE_CONFIG_DIR=str(h / "cfg"), TMPDIR=str(h / "tmp"), DELEGATE_NOTIFY="0")
     return h
 
 

@@ -24,7 +24,17 @@ _MUTEX = threading.RLock()
 
 
 def parent_id() -> str:
-    return os.environ.get("CLAUDE_CODE_SESSION_ID") or "unscoped"
+    # CODEX_THREAD_ID is Codex's session id; unverified inside a Codex-launched MCP server.
+    return os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID") or "unscoped"
+
+
+def host_kind() -> str:
+    return "Claude" if os.environ.get("CLAUDE_CODE_SESSION_ID") else "Codex" if os.environ.get("CODEX_THREAD_ID") else "Unknown"
+
+
+def owner_label(row: Record) -> str:
+    """The owning session as a person reads it: the name the caller gave, else host, folder and short id."""
+    return row.get("owner") or f"{row.get('host') or 'Unknown'} · {Path(row.get('cwd') or '.').name} · {str(row['parent_id'])[:6]}"
 
 
 def component(value: str) -> str:
@@ -47,6 +57,7 @@ class Request:
     sandbox: str = "workspace-write"
     resume: str | None = None
     title: str = ""
+    owner: str = ""
     role: str = ""
     fallback: tuple[str, ...] = ()
     harness_root: str = ""
@@ -113,6 +124,7 @@ class Registry:
                 "attempt_id": uuid.uuid4().hex,
                 "parent_id": self.parent,
                 "host_session_id": os.environ.get("CLAUDE_CODE_HOST_SESSION_ID"),
+                "host": host_kind(),
                 "state": "launching",
                 "created_at": time.time(),
                 "started_at": None,

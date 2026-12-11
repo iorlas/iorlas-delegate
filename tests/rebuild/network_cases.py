@@ -23,10 +23,10 @@ import delegate  # noqa: F401  (puts the vendored shelf packages on sys.path)
 
 # isort: split
 
-from stream_proc import OwnedProcess, observe_owned
+from stream_proc import OwnedProcess, observe_owned, stop_pid
 
 from delegate.registry import Registry, identity
-from delegate.web import Manage
+from delegate.web import Hub, reachable, saved_url
 from delegate.worker import stop
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -78,6 +78,8 @@ class LoopbackTests(unittest.TestCase):
                 "HOME": str(self.home),
                 "DELEGATE_DATA_DIR": str(self.home / "data"),
                 "CLAUDE_CODE_SESSION_ID": "parent_a",
+                "DELEGATE_WEB_PORT": "0",
+                "DELEGATE_NOTIFY": "0",
                 "PATH": str(self.home / "bin"),
                 "XDG_CONFIG_HOME": str(self.home / "config"),
                 "XDG_DATA_HOME": str(self.home / "share"),
@@ -90,7 +92,7 @@ class LoopbackTests(unittest.TestCase):
         self.addCleanup(env.stop)
 
     def test_token_origin_host_and_no_file_route(self):
-        manage = Manage(Registry())
+        manage = Hub(Registry())
         self.addCleanup(manage.close)
         self.assertIsNone(manage.httpd)
         url = urlsplit(manage.start())
@@ -159,6 +161,8 @@ class LoopbackTests(unittest.TestCase):
         self.assertFalse(result["isError"], result)
         session = result["_meta"]["delegate/files"][0]["session"]
         self.addCleanup(lambda: stop(session))
+        shared = json.loads((Registry().root / "web.json").read_text())["identity"]
+        self.addCleanup(lambda: stop_pid(shared["pid"], shared["start"]))
         registry = Registry()
         wait_for(lambda: registry.read(registry.path(session), "state.json").get("worker"))
         return proc, call, session, result["_meta"]["delegate/url"]
@@ -187,16 +191,15 @@ class LoopbackTests(unittest.TestCase):
             proc.stdin.close()
         self.assertEqual(proc.wait(timeout=5), 0)
         self.assertEqual(observe_owned(OwnedProcess(**owned)).kind, "matching")
-        endpoint = urlsplit(url)
-        with socket.socket() as probe:
-            probe.settimeout(2)
-            self.assertNotEqual(probe.connect_ex((endpoint.hostname, endpoint.port)), 0)
+        # The shared live page outlives the MCP server that started it, at the same URL.
+        self.assertEqual(saved_url(scoped), url)
+        self.assertTrue(reachable(url))
         report = stop(session)
         self.assertEqual(report["survivors"], [])
         self.assertFalse(report["uncertain"])
 
-    def test_eof_closes_http_leaves_worker_running(self):
+    def test_eof_leaves_page_and_worker_running(self):
         self.check_exit(False)
 
-    def test_sigterm_closes_http_leaves_worker_running(self):
+    def test_sigterm_leaves_page_and_worker_running(self):
         self.check_exit(True)

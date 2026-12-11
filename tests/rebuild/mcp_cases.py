@@ -19,7 +19,7 @@ import any_agent as agent
 from stream_proc import ProcessObservation
 
 from delegate import panel, worker
-from delegate.registry import Registry, Request
+from delegate.registry import Registry, Request, owner_label
 from delegate.server import Server
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -81,6 +81,15 @@ class MCP(unittest.TestCase):
         self.assertEqual(len(result["content"]), 1)
         self.assertIn("Live view: ", result["content"][0]["text"])
         self.assertLess(len(json.dumps(result).encode()), 100000)
+
+    def test_owner_label_and_notice(self):
+        row = {"owner": "", "host": "Codex", "cwd": "/x/repo", "parent_id": "abcdef123"}
+        self.assertEqual(owner_label(row), "Codex · repo · abcdef")
+        self.assertEqual(owner_label(row | {"owner": "My session"}), "My session")
+        env = patch.dict("os.environ", {"DELEGATE_NOTIFY": "1"})
+        with patch("delegate.worker.subprocess.run") as run, env, patch("sys.platform", "darwin"):
+            worker.notify(row | {"state": "done", "session_id": "s" * 32, "title": 'a"b'})
+        self.assertIn("done · Codex · repo · abcdef", run.call_args.args[0][2])
 
     def test_scoping_and_cross_parent_stop(self):
         _, a = self.create()

@@ -17,7 +17,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from delegate import harnesses, routing, worker
-from delegate.registry import _MUTEX, Record, Registry, Request
+from delegate.registry import _MUTEX, Record, Registry, Request, owner_label
 from delegate.web import Manage
 
 PROPERTIES = {
@@ -29,6 +29,7 @@ PROPERTIES = {
         "role": {"type": "string", "enum": list(routing.MODELS)},
         "cwd": {"type": "string"},
         "title": {"type": "string"},
+        "owner": {"type": "string"},
     },
     "sessions": {"scope": {"type": "string", "enum": ["this", "all"], "default": "this"}},
     "stop": {"session": {"type": "string"}},
@@ -45,7 +46,7 @@ DESCRIPTIONS = {
 
 def run_request(args: Record, cwd: str) -> Request:
     explicit = {"harness", "model", "effort"}
-    request = Request("", "", "", cwd, "", title=args.get("title", ""))
+    request = Request("", "", "", cwd, "", title=args.get("title", ""), owner=args.get("owner", ""))
     if "role" in args:
         if explicit & set(args):
             raise ValueError("use role OR explicit harness/model/effort")
@@ -71,7 +72,7 @@ def describe(row: Record) -> str:
     transcript = row["transcript"].get("path") or row["transcript"].get("unavailable")
     return (
         f"{row['session_id']} {row['state']} {row['harness']}/{row['model']}. "
-        f"Parent: {row['parent_id']}. Transcript: {transcript}. Activity: {row['session_dir']}/activity.jsonl"
+        f"Owner: {owner_label(row)}. Transcript: {transcript}. Activity: {row['session_dir']}/activity.jsonl"
     )
 
 
@@ -198,30 +199,27 @@ class Server:
 def main() -> None:
     server = Server()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    try:
-        for line in sys.stdin:
-            ident = None
-            try:
-                message = json.loads(line)
-                if not isinstance(message, dict) or message.get("jsonrpc") != "2.0" or not isinstance(message.get("method"), str):
-                    raise ValueError("invalid JSON-RPC request")
-                if "id" not in message:
-                    continue
-                ident = message["id"]
-                result = server.handle(message)
-                reply = {"result": result}
-            except json.JSONDecodeError:
-                reply = {"error": {"code": -32700, "message": "invalid JSON"}}
-            except (ValueError, TypeError, AttributeError) as exc:
-                reply = {"error": {"code": -32602, "message": str(exc)}}
-            except LookupError as exc:
-                reply = {"error": {"code": -32601, "message": str(exc)}}
-            except Exception as exc:
-                print(f"delegate server: {exc}", file=sys.stderr)
-                reply = {"error": {"code": -32603, "message": "internal error"}}
-            print(json.dumps({"jsonrpc": "2.0", "id": ident, **reply}), flush=True)
-    finally:
-        server.web.close()
+    for line in sys.stdin:
+        ident = None
+        try:
+            message = json.loads(line)
+            if not isinstance(message, dict) or message.get("jsonrpc") != "2.0" or not isinstance(message.get("method"), str):
+                raise ValueError("invalid JSON-RPC request")
+            if "id" not in message:
+                continue
+            ident = message["id"]
+            result = server.handle(message)
+            reply = {"result": result}
+        except json.JSONDecodeError:
+            reply = {"error": {"code": -32700, "message": "invalid JSON"}}
+        except (ValueError, TypeError, AttributeError) as exc:
+            reply = {"error": {"code": -32602, "message": str(exc)}}
+        except LookupError as exc:
+            reply = {"error": {"code": -32601, "message": str(exc)}}
+        except Exception as exc:
+            print(f"delegate server: {exc}", file=sys.stderr)
+            reply = {"error": {"code": -32603, "message": "internal error"}}
+        print(json.dumps({"jsonrpc": "2.0", "id": ident, **reply}), flush=True)
 
 
 if __name__ == "__main__":

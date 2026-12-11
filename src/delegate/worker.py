@@ -21,7 +21,7 @@ from child_env import scrub
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
 from . import git, harnesses, policy, routing
-from .registry import _MUTEX, Record, Registry, Request, identity
+from .registry import _MUTEX, Record, Registry, Request, identity, owner_label
 
 
 def spawn(request: Request) -> str:
@@ -259,6 +259,20 @@ def execute(directory: Path) -> None:
         persistence_errors=result["persistence_errors"] + sink.errors,
     )
     registry.finish(directory, result)
+    notify(registry.status(directory.name))
+
+
+def notify(row: Record) -> None:
+    """Best effort desktop notice; a failure never changes the session."""
+    if sys.platform != "darwin" or os.environ.get("DELEGATE_NOTIFY") == "0":
+        return
+    text = f"{row['state']} · {owner_label(row)}".replace("\\", "").replace('"', "'")
+    title = (row.get("title") or row["session_id"][:8]).replace("\\", "").replace('"', "'")
+    try:
+        script = f'display notification "{text}" with title "Delegate: {title}"'
+        subprocess.run(["osascript", "-e", script], capture_output=True, timeout=5, check=False)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def stop(session: str) -> Record:
