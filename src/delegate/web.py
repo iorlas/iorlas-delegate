@@ -5,7 +5,6 @@ from __future__ import annotations
 import http.server
 import json
 import os
-import secrets
 import subprocess
 import sys
 import threading
@@ -28,7 +27,6 @@ class Loopback(http.server.ThreadingHTTPServer):
     daemon_threads = True
     block_on_close = False
     owner: Hub
-    prefix: str
 
     @override
     def server_bind(self) -> None:
@@ -78,13 +76,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         try:
             owner = self.loopback.owner
-            if self.path in (self.loopback.prefix, self.loopback.prefix + "/"):
+            if self.path == "/":
                 self.reply(
                     200,
                     panel.page(panel.snapshot(owner.registry)),
                     "text/html; charset=utf-8",
                 )
-            elif self.path == self.loopback.prefix + "/api/sessions":
+            elif self.path == "/api/sessions":
                 self.reply(200, {"html": panel.snapshot(self.loopback.owner.registry)})
             else:
                 self.reply(404, {"error": "not found"})
@@ -92,7 +90,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.reply(500, {"error": str(exc)})
 
     def do_POST(self):
-        if self.path != self.loopback.prefix + "/api/stop":
+        if self.path != "/api/stop":
             self.reply(404, {"error": "not found"})
             return
         if not self.allowed() or self.headers.get("Origin") != self.loopback.owner.origin:
@@ -117,10 +115,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 class Hub:
     """The listener itself; lives in the detached server process."""
 
-    def __init__(self, registry: Registry, port: int = 0, token: str = "") -> None:
+    def __init__(self, registry: Registry, port: int = 0) -> None:
         self.registry = registry
         self.port = port
-        self.token = token or secrets.token_urlsafe(32)
         self.httpd: Loopback | None = None
         self.thread: threading.Thread | None = None
         self.url = ""
@@ -130,12 +127,11 @@ class Hub:
     def start(self):
         if self.httpd:
             return self.url
-        prefix = "/" + self.token
         self.httpd = Loopback(("127.0.0.1", self.port), Handler)
-        self.httpd.owner, self.httpd.prefix = self, prefix
+        self.httpd.owner = self
         self.port = self.httpd.server_port
         self.origin = f"http://127.0.0.1:{self.port}"
-        self.url = self.origin + prefix
+        self.url = self.origin + "/"
         self.thread = threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         self.thread.start()
         return self.url
@@ -169,8 +165,8 @@ def saved(registry: Registry) -> dict[str, Any]:
 
 
 def saved_url(registry: Registry) -> str:
-    record = saved(registry)
-    return f"http://127.0.0.1:{record['port']}/{record['token']}" if "port" in record and "token" in record else ""
+    port = saved(registry).get("port")
+    return f"http://127.0.0.1:{port}/" if port else ""
 
 
 class Manage:
@@ -182,12 +178,12 @@ class Manage:
 
     def start(self) -> str:
         url = saved_url(self.registry)
-        live = bool(url) and reachable(url)
-        if live and tuple(saved(self.registry).get("version") or ()) < upgrade.version():
-            who = saved(self.registry).get("identity")
-            if who:
-                stop_pid(who["pid"], who["start"])  # an older page server: replace it, keeping port and token
+        record = saved(self.registry)
+        if tuple(record.get("version") or ()) < upgrade.version() and record.get("identity"):
+            stop_pid(record["identity"]["pid"], record["identity"]["start"])  # an older page server: replace it on the same port
             live = False
+        else:
+            live = bool(url) and reachable(url)
         if not live:
             env = dict(os.environ, DELEGATE_DATA_DIR=str(self.registry.root), PYTHONPATH=str(Path(__file__).resolve().parents[1]))
             subprocess.Popen(
@@ -212,19 +208,15 @@ class Manage:
 
 
 def serve() -> int:
-    """Detached entry point: keep one fixed port and token; leave when idle and no worker is active."""
+    """Detached entry point: keep one fixed port; leave when idle and no worker is active."""
     os.umask(0o077)
     registry = Registry()
-    try:
-        token = json.loads(state_file(registry).read_text())["token"]
-    except (OSError, ValueError, KeyError):
-        token = ""
-    hub = Hub(registry, int(os.environ.get("DELEGATE_WEB_PORT", PORT)), token)
+    hub = Hub(registry, int(os.environ.get("DELEGATE_WEB_PORT", PORT)))
     try:
         hub.start()
     except OSError:
         return 1  # the port is held: another live page server already owns it
-    record = {"port": hub.port, "token": hub.token, "version": list(upgrade.version()), "identity": identity(os.getpid())}
+    record = {"port": hub.port, "version": list(upgrade.version()), "identity": identity(os.getpid())}
     atomic_write_json(state_file(registry), record)
     while True:
         time.sleep(30)

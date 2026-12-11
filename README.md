@@ -25,10 +25,12 @@ a failed import keeps the old code and logs to stderr) and announces `tools/list
 replaced when older. Only the stdin/JSON-RPC loop in `server.py` needs a reconnect to change.
 
 Live page: one shared, detached loopback server (`python -m delegate.web`, started lazily by the first tool call)
-keeps one fixed port (47853, `DELEGATE_WEB_PORT` overrides) and one token in `<data>/web.json`, so the link is stable
+keeps one fixed port (47853, `DELEGATE_WEB_PORT` overrides; `<data>/web.json`), so the link `http://127.0.0.1:47853/` is stable
 across sessions and restarts. It lists every session by owner, shows activity as it happens, can stop a run,
 and exits after an hour idle with no active worker. A finished worker also fires a macOS notification
-(`DELEGATE_NOTIFY=0` turns it off). The MCP app panel was dropped: Claude Desktop gives panels no way to call tools.
+(`DELEGATE_NOTIFY=0` turns it off).
+No token: the page binds 127.0.0.1 only and refuses a foreign Host or Origin (that is what stops a web page in your browser from
+calling it). Anything beyond one local user belongs in a reverse proxy. The MCP app panel was dropped: Claude Desktop gives panels no way to call tools.
 `PYTHONPATH=src python3 -m delegate sessions --all --json` and `stop SESSION` also work without a server.
 Workers leave git changes uncommitted. Resume retains the last selected harness, model, cwd and vendor reference.
 
