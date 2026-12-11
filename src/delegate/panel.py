@@ -93,7 +93,11 @@ def button(row: Record) -> str:
         + EMOJI.get(row["state"], "•")
         + " "
         + esc((row.get("title") or row["session_id"][:8])[:160])
-        + " <small>"
+        + ' <small data-at="'
+        + esc(row["created_at"])
+        + '" data-h="'
+        + esc(f"{row['harness']}/{row.get('actual_model') or row['model'] or 'default'}")
+        + '">'
         + esc(row["state"])
         + "</small></button>"
     )
