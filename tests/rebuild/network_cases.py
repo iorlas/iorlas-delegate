@@ -8,6 +8,7 @@ import http.client
 import json
 import os
 import select
+import shutil
 import signal
 import socket
 import subprocess
@@ -26,7 +27,7 @@ import delegate  # noqa: F401  (puts the vendored shelf packages on sys.path)
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
 from delegate.registry import Registry, identity
-from delegate.web import Hub, reachable, saved_url
+from delegate.web import Hub, Manage, reachable, saved_url
 from delegate.worker import stop
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -128,6 +129,25 @@ class LoopbackTests(unittest.TestCase):
         with socket.socket() as probe:
             self.assertNotEqual(probe.connect_ex((url.hostname, url.port)), 0)
 
+    def test_older_page_server_is_replaced(self):
+        manage = Manage(Registry())
+        url = manage.start()
+        shared = Registry().root / "web.json"
+        first = json.loads(shared.read_text())
+
+        def stop_shared():
+            who = json.loads(shared.read_text())["identity"]
+            stop_pid(who["pid"], who["start"])
+
+        self.addCleanup(stop_shared)
+        shared.write_text(json.dumps(first | {"version": [0]}))
+        again = manage.start()
+        second = json.loads(shared.read_text())
+        self.assertNotEqual(first["identity"]["pid"], second["identity"]["pid"])
+        self.assertEqual(second["token"], first["token"])
+        self.assertTrue(reachable(again))
+        self.assertTrue(url.endswith(first["token"]))
+
     def start_stdio(self):
         identity(os.getpid())  # Never fake native identity for process lifetime tests.
         install_fake_claude(self.home)
@@ -203,3 +223,55 @@ class LoopbackTests(unittest.TestCase):
 
     def test_sigterm_leaves_page_and_worker_running(self):
         self.check_exit(True)
+
+
+class HotUpgradeTests(unittest.TestCase):
+    """A running server moves to a newer installed version at its next request; a broken one is refused."""
+
+    def install(self, base: Path, version: str, marker: str, broken: bool = False) -> Path:
+        target = base / "iorlas-delegate" / version
+        shutil.copytree(ROOT / "src", target / "src", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(ROOT / "skills/delegate/_vendor", target / "skills/delegate/_vendor", ignore=shutil.ignore_patterns("__pycache__"))
+        (target / ".claude-plugin").mkdir()
+        (target / ".claude-plugin/plugin.json").write_text(json.dumps({"version": version}))
+        server = target / "src/delegate/server.py"
+        server.write_text(server.read_text().replace("Snapshot delegate sessions;", marker + " Snapshot delegate sessions;"))
+        if broken:
+            server.write_text("raise RuntimeError('broken release')\n")
+        return target
+
+    def test_swap_notify_and_refuse_broken(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            first = self.install(base, "1.0.0", "ONE")
+            proc = subprocess.Popen(
+                [sys.executable, "-B", str(first / "src/delegate/server.py")],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                env=dict(os.environ, DELEGATE_DATA_DIR=str(base / "data"), HOME=tmp),
+            )
+            assert proc.stdin and proc.stdout and proc.stderr
+            for closer in (proc.stderr.close, proc.stdout.close, proc.stdin.close, proc.kill):
+                self.addCleanup(closer)
+
+            def ask(number):
+                proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": number, "method": "tools/list"}) + "\n")
+                proc.stdin.flush()
+                frames = []
+                while True:
+                    frame = json.loads(proc.stdout.readline())
+                    frames.append(frame)
+                    if frame.get("id") == number:
+                        return frames
+
+            text = lambda frames: frames[-1]["result"]["tools"][1]["description"]  # noqa: E731
+            self.assertIn("ONE", text(ask(1)))
+            self.install(base, "1.0.1", "TWO", broken=True)
+            self.assertIn("ONE", text(ask(2)))  # broken release refused, old code answers
+            self.install(base, "1.0.2", "THREE")
+            frames = ask(3)
+            self.assertEqual(frames[0]["method"], "notifications/tools/list_changed")
+            self.assertIn("THREE", text(frames))
+            self.assertEqual(len(ask(4)), 1)  # a swap is announced once

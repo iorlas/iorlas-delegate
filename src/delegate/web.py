@@ -15,8 +15,9 @@ from pathlib import Path
 from typing import Any, override
 
 from atomic_io import atomic_write_json
+from stream_proc import stop_pid
 
-from . import panel, worker
+from . import panel, upgrade, worker
 from .registry import Registry, identity
 
 PORT = 47853
@@ -160,12 +161,16 @@ def reachable(url: str) -> bool:
         return False
 
 
-def saved_url(registry: Registry) -> str:
+def saved(registry: Registry) -> dict[str, Any]:
     try:
-        saved = json.loads(state_file(registry).read_text())
-        return f"http://127.0.0.1:{saved['port']}/{saved['token']}"
-    except (OSError, ValueError, KeyError):
-        return ""
+        return json.loads(state_file(registry).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def saved_url(registry: Registry) -> str:
+    record = saved(registry)
+    return f"http://127.0.0.1:{record['port']}/{record['token']}" if "port" in record and "token" in record else ""
 
 
 class Manage:
@@ -177,7 +182,13 @@ class Manage:
 
     def start(self) -> str:
         url = saved_url(self.registry)
-        if not (url and reachable(url)):
+        live = bool(url) and reachable(url)
+        if live and tuple(saved(self.registry).get("version") or ()) < upgrade.version():
+            who = saved(self.registry).get("identity")
+            if who:
+                stop_pid(who["pid"], who["start"])  # an older page server: replace it, keeping port and token
+            live = False
+        if not live:
             env = dict(os.environ, DELEGATE_DATA_DIR=str(self.registry.root), PYTHONPATH=str(Path(__file__).resolve().parents[1]))
             subprocess.Popen(
                 [sys.executable, "-B", "-m", "delegate.web"],
@@ -213,7 +224,8 @@ def serve() -> int:
         hub.start()
     except OSError:
         return 1  # the port is held: another live page server already owns it
-    atomic_write_json(state_file(registry), {"port": hub.port, "token": hub.token, "identity": identity(os.getpid())})
+    record = {"port": hub.port, "token": hub.token, "version": list(upgrade.version()), "identity": identity(os.getpid())}
+    atomic_write_json(state_file(registry), record)
     while True:
         time.sleep(30)
         busy = any(row["state"] in panel.ACTIVE for row in registry.list_all())

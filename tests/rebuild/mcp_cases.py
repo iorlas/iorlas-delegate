@@ -72,7 +72,7 @@ class MCP(unittest.TestCase):
 
     def test_listing_and_result_shape(self):
         init = self.server.handle({"method": "initialize", "params": {"protocolVersion": "2025-11-25"}})
-        self.assertEqual(init["capabilities"], {"tools": {}})
+        self.assertEqual(init["capabilities"], {"tools": {"listChanged": True}})
         tools = self.server.handle({"method": "tools/list"})["tools"]
         self.assertEqual({t["name"] for t in tools}, {"run", "sessions", "stop", "resume"})
         self.create()

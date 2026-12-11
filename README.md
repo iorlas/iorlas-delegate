@@ -20,6 +20,10 @@ The registry is durable under `~/.local/share/delegate` (XDG_DATA_HOME or DELEGA
 The owner is the calling session: `CLAUDE_CODE_SESSION_ID`, else `CODEX_THREAD_ID` (unverified), else `unscoped`;
 `run` takes an optional `owner` display name, otherwise the page shows host, folder and short id.
 
+Updates: a running session swaps to a newer installed version at its next request (all `delegate` modules are imported fresh;
+a failed import keeps the old code and logs to stderr) and announces `tools/list_changed`; the shared page server is
+replaced when older. Only the stdin/JSON-RPC loop in `server.py` needs a reconnect to change.
+
 Live page: one shared, detached loopback server (`python -m delegate.web`, started lazily by the first tool call)
 keeps one fixed port (47853, `DELEGATE_WEB_PORT` overrides) and one token in `<data>/web.json`, so the link is stable
 across sessions and restarts. It lists every session by owner, shows activity as it happens, can stop a run,
