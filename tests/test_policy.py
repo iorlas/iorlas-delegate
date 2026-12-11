@@ -9,7 +9,7 @@ from pathlib import Path
 import hermetic  # noqa: F401
 from any_agent import CodexAccess
 
-from delegate import policy
+from delegate import harnesses, policy, worker
 from delegate.matchers import secret_hit
 from delegate.registry import Request
 from delegate.shell import git_write
@@ -50,6 +50,11 @@ class Policy(unittest.TestCase):
         )
         self.assertEqual(run.returncode, 0, run.stderr)
 
+    def test_codex_command_line_skips_the_git_trust_check(self):
+        request = Request("codex", "gpt-6-luna", "low", str(Path(__file__).parent), "brief")
+        spec = worker.launch_spec(harnesses.make("codex", {}), request, {"attempt_id": "a"}, {}, "codex", "brief")
+        self.assertIn("--skip-git-repo-check", spec.argv)
+
     def test_codex_fixed_access_and_claude_hook(self):
         read = Request("codex", "", "", ".", "")
         access = policy.inputs(read)["access_policy"]
@@ -58,6 +63,7 @@ class Policy(unittest.TestCase):
         self.assertEqual(access.approval, "never")
         self.assertTrue(access.ignore_rules)
         self.assertTrue(access.ignore_user_config)
+        self.assertEqual(policy.inputs(read)["access"], ["--skip-git-repo-check"])  # a scout in a non-git cwd must start
         write = Request("codex", "", "", ".", "", write=True)
         write_access = policy.inputs(write)["access_policy"]
         assert isinstance(write_access, CodexAccess)

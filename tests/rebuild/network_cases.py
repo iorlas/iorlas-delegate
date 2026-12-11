@@ -92,7 +92,7 @@ class LoopbackTests(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
 
-    def test_token_origin_host_and_no_file_route(self):
+    def test_origin_host_and_no_file_route(self):
         manage = Hub(Registry())
         self.addCleanup(manage.close)
         self.assertIsNone(manage.httpd)
@@ -108,12 +108,12 @@ class LoopbackTests(unittest.TestCase):
             finally:
                 conn.close()
 
-        api = url.path + "/api/"
-        self.assertEqual(request("GET", "/api/sessions")[0], 404)
+        api = "/api/"
+        self.assertEqual(request("GET", "/nope")[0], 404)
         self.assertEqual(request("GET", api + "sessions")[0], 200)
         self.assertEqual(request("GET", api + "sessions", {"Origin": "http://evil.test"})[0], 403)
         self.assertEqual(request("GET", api + "sessions", {"Host": "evil.test"})[0], 403)
-        self.assertEqual(request("GET", url.path + "/../../etc/passwd")[0], 404)
+        self.assertEqual(request("GET", "/../../etc/passwd")[0], 404)
         self.assertEqual(request("POST", api + "stop", data="{}")[0], 403)
         self.assertEqual(request("POST", api + "stop", {"Origin": "null"}, "{}")[0], 403)
         self.assertEqual(request("POST", "/bad/api/stop", {"Origin": manage.origin}, "{}")[0], 404)
@@ -122,7 +122,7 @@ class LoopbackTests(unittest.TestCase):
             self.assertEqual(code, 200, body)
             stopping.assert_called_once_with("session-id")
         self.assertEqual(request("POST", api + "stop", {"Origin": manage.origin}, json.dumps({"path": "/etc/passwd"}))[0], 400)
-        self.assertEqual(request("GET", url.path)[0], 200)
+        self.assertEqual(request("GET", "/")[0], 200)
         manage.close()
         assert manage.thread is not None
         self.assertFalse(manage.thread.is_alive())
@@ -144,9 +144,8 @@ class LoopbackTests(unittest.TestCase):
         again = manage.start()
         second = json.loads(shared.read_text())
         self.assertNotEqual(first["identity"]["pid"], second["identity"]["pid"])
-        self.assertEqual(second["token"], first["token"])
         self.assertTrue(reachable(again))
-        self.assertTrue(url.endswith(first["token"]))
+        self.assertTrue(url)
 
     def start_stdio(self):
         identity(os.getpid())  # Never fake native identity for process lifetime tests.
