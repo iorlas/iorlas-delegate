@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, override
 
 from atomic_io import atomic_write_json
+from process_lock import LockHeldError, ProcessLock
 from stream_proc import stop_pid
 
 from . import panel, upgrade, worker
@@ -83,7 +84,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     "text/html; charset=utf-8",
                 )
             elif self.path == "/api/sessions":
-                self.reply(200, {"html": panel.snapshot(self.loopback.owner.registry)})
+                self.reply(200, {"html": panel.snapshot(self.loopback.owner.registry), "root": str(self.loopback.owner.registry.root)})
             else:
                 self.reply(404, {"error": "not found"})
         except (OSError, ValueError, RuntimeError) as exc:
@@ -127,7 +128,10 @@ class Hub:
     def start(self):
         if self.httpd:
             return self.url
-        self.httpd = Loopback(("127.0.0.1", self.port), Handler)
+        try:
+            self.httpd = Loopback(("127.0.0.1", self.port), Handler)
+        except OSError:  # the preferred port is taken (another tool, or a VM's forwarded port): any free one will do
+            self.httpd = Loopback(("127.0.0.1", 0), Handler)
         self.httpd.owner = self
         self.port = self.httpd.server_port
         self.origin = f"http://127.0.0.1:{self.port}"
@@ -149,11 +153,12 @@ def state_file(registry: Registry) -> Path:
     return registry.root / "web.json"
 
 
-def reachable(url: str) -> bool:
+def reachable(url: str, registry: Registry) -> bool:
+    """Our own page server answers: a stranger on the same port (a VM's forwarded server, another tool) does not count."""
     try:
-        with urllib.request.urlopen(url + "/api/sessions", timeout=1) as reply:
-            return reply.status == 200
-    except (OSError, ValueError):
+        with urllib.request.urlopen(url + "api/sessions", timeout=1) as reply:
+            return reply.status == 200 and json.load(reply).get("root") == str(registry.root)
+    except (OSError, ValueError, AttributeError):
         return False
 
 
@@ -183,7 +188,7 @@ class Manage:
             stop_pid(record["identity"]["pid"], record["identity"]["start"])  # an older page server: replace it on the same port
             live = False
         else:
-            live = bool(url) and reachable(url)
+            live = bool(url) and reachable(url, self.registry)
         if not live:
             env = dict(os.environ, DELEGATE_DATA_DIR=str(self.registry.root), PYTHONPATH=str(Path(__file__).resolve().parents[1]))
             subprocess.Popen(
@@ -198,7 +203,7 @@ class Manage:
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
                 url = saved_url(self.registry)
-                if url and reachable(url):
+                if url and reachable(url, self.registry):
                     break
                 time.sleep(0.1)
             else:
@@ -211,11 +216,12 @@ def serve() -> int:
     """Detached entry point: keep one fixed port; leave when idle and no worker is active."""
     os.umask(0o077)
     registry = Registry()
-    hub = Hub(registry, int(os.environ.get("DELEGATE_WEB_PORT", PORT)))
     try:
-        hub.start()
-    except OSError:
-        return 1  # the port is held: another live page server already owns it
+        lock = ProcessLock.acquire_exclusive(registry.root / "web.lock", timeout=0)
+    except LockHeldError:
+        return 0  # another page server of this data directory is already running
+    hub = Hub(registry, int(os.environ.get("DELEGATE_WEB_PORT", PORT)))
+    hub.start()
     record = {"port": hub.port, "version": list(upgrade.version()), "identity": identity(os.getpid())}
     atomic_write_json(state_file(registry), record)
     while True:
@@ -223,6 +229,7 @@ def serve() -> int:
         busy = any(row["state"] in panel.ACTIVE for row in registry.list_all())
         if not busy and time.monotonic() - hub.touched > IDLE_SECONDS:
             hub.close()
+            lock.release()
             return 0
 
 
