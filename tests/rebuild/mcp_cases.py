@@ -222,7 +222,8 @@ class MCP(unittest.TestCase):
         self.assertEqual(captured[0].fallback, ("claude",))
         files = result["_meta"]["delegate/files"]
         self.assertEqual(files[0]["parent_id"], "parent_a")
-        self.assertIn("parent_a", result["content"][0]["text"])
+        self.assertIn(files[0]["session"], result["content"][0]["text"])
+        self.assertNotIn("Parent:", result["content"][0]["text"])
         directory = self.registry.path(files[0]["session"])
         transcript = directory / "transcript.jsonl"
         transcript.write_text("vendor transcript")

@@ -1,28 +1,10 @@
 {
-  "description": {
-    "chars": {
-      "max": 67
-    },
-    "tokens_estimate": {
-      "max": 16.75,
-      "note": "Characters / 4; estimate, not tokenizer tokens."
-    }
-  },
-  "body": {
-    "chars": {
-      "max": 766
-    },
-    "tokens_estimate": {
-      "max": 191.5,
-      "note": "Characters / 4; estimate, not tokenizer tokens."
-    }
-  },
   "tools": {
     "chars": {
-      "max": 1752
+      "max": 1630
     },
     "tokens_estimate": {
-      "max": 438.0,
+      "max": 407.5,
       "note": "Characters / 4; estimate, not tokenizer tokens."
     }
   }
