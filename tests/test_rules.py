@@ -17,7 +17,7 @@ import vendor  # noqa: E402
 
 import delegate  # noqa: E402  (puts the vendored packages on sys.path)
 
-EXEMPT_DIRS = ("skills/delegate/_vendor",)      # the one place the caps skip: the vendored shelf copy, byte-identical to its tag (dev/vendor.py)
+EXEMPT_DIRS = ("skills/delegate/_vendor",)      # the one place the caps skip: the vendored shelf copy, byte-identical snapshot (dev/vendor.py)
 FILE_CAP, TEST_FILE_CAP, FUNCTION_CAP = 400, 800, 80
 KNOWN_OVERSIZE: dict[str, int] = {}          # "path" or "path:function" -> the size it may not grow past; delete the line when it is fixed
 

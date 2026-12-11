@@ -1,0 +1,94 @@
+"""Quota fallback persists every attempt; transport and native custody use separate tests."""
+
+import os
+import unittest
+from dataclasses import replace
+from pathlib import Path
+from unittest.mock import patch
+
+import hermetic  # noqa: F401
+
+from delegate import worker
+from delegate.registry import Registry, Request
+from delegate.worker import agent
+
+NATIVE = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "fixture"}
+
+
+class Fallback(unittest.TestCase):
+    def setUp(self):
+        self.env = patch.dict(os.environ, {"DELEGATE_DATA_DIR": str(Path.home() / "data"), "CLAUDE_CODE_SESSION_ID": "parent"})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        for target in ("delegate.registry.identity", "delegate.worker.identity"):
+            mock = patch(target, return_value=NATIVE.copy())
+            mock.start()
+            self.addCleanup(mock.stop)
+        self.registry = Registry()
+        self.brief = Path.home() / "brief"
+        self.brief.write_text("implement the task")
+        self.request = Request(
+            "codex", "gpt-6.1-sol", "medium", str(Path.home()), str(self.brief), role="implement", fallback=("grok", "claude"), write=True
+        )
+        self.real_harness = agent.ClaudeHarness
+
+    def execute(self, summaries, request=None):
+        directory = self.registry.create(request or self.request)
+        seen = []
+
+        def run(harness, spec, timeout, hooks, **kwargs):
+            seen.append((spec, kwargs))
+            hooks.started(agent.procs.Worker(**NATIVE))
+            return agent.RunOutcome(rc=summaries[0].rc, summary=summaries.pop(0))
+
+        with (
+            patch(
+                "delegate.harnesses.make",
+                side_effect=lambda name, env, root: (agent.CodexHarness if name == "codex" else self.real_harness)(env=env),
+            ),
+            patch("delegate.harnesses.ready", return_value=(True, "", "/fake/cli")),
+            patch("delegate.worker.agent.run", side_effect=run),
+        ):
+            worker.execute(directory)
+        return directory, self.registry.read(directory, "result.json"), seen
+
+    def test_limits_with_partial_work_fall_back_and_preserve_attempts(self):
+        first = agent.Summary(rc=1, vendor="rate limit exceeded", work=True, text="edited a file", res={"ref": "old-ref"})
+        second = agent.Summary(rc=1, vendor="insufficient credits", res={"ref": "second-ref"})
+        final = agent.Summary(rc=0, text="done", model="actual", res={"ref": "final-ref"})
+        directory, result, seen = self.execute([first, second, final])
+        self.assertEqual(result["state"], "done")
+        self.assertEqual(result["parent_id"], "parent")
+        self.assertEqual([a["harness"] for a in result["attempts"]], ["codex", "grok", "claude"])
+        self.assertEqual(len({a["attempt_id"] for a in result["attempts"]}), 3)
+        self.assertEqual(len(list(directory.glob("attempt-*.json"))), 3)
+        self.assertIn("inspect existing work", seen[1][0].stdin)
+        self.assertIn("edited a file", seen[1][0].stdin)
+        self.assertIn("policy", seen[0][1])
+        request = self.registry.read(directory, "request.json")
+        self.assertEqual(request["harness"], "claude")
+        self.assertEqual(self.registry.status(directory.name)["vendor_ref"], "final-ref")
+
+    def test_other_failures_and_model_prose_do_not_trigger_fallback(self):
+        for summary, expected in [
+            (agent.Summary(rc=1, vendor="invalid request"), "failed"),
+            (agent.Summary(rc=0, text="rate limit exceeded"), "done"),
+        ]:
+            with self.subTest(summary=summary):
+                _, result, seen = self.execute([summary])
+                self.assertEqual(result["state"], expected)
+                self.assertEqual(len(seen), 1)
+
+    def test_explicit_request_stays_pinned_on_limit(self):
+        request = replace(self.request, role="", fallback=())
+        _, result, seen = self.execute([agent.Summary(rc=1, vendor="rate limit exceeded")], request)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(result["outcome"]["reason"], "rate_limited")
+
+    def test_empty_model_uses_native_default(self):
+        request = replace(self.request, harness="opencode", model="", effort="", role="", fallback=())
+        _, result, seen = self.execute([agent.Summary(rc=0)], request)
+        self.assertEqual(result["state"], "done")
+        self.assertNotIn("-m", seen[0][0].argv)
+        self.assertNotIn("--model", seen[0][0].argv)
+        self.assertNotIn("--effort", seen[0][0].argv)

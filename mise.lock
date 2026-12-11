@@ -42,6 +42,11 @@ checksum = "sha256:759f16fb7aa17c5c8b9594b6d4a8c1a6630dfd042cf2b3ff84841454d3d18
 url = "https://github.com/casey/just/releases/download/1.58.0/just-1.58.0-x86_64-pc-windows-msvc.zip"
 url_api = "https://api.github.com/repos/casey/just/releases/assets/500511374"
 
+[[tools."pipx:import-linter"]]
+version = "2.15"
+backend = "pipx:import-linter"
+specifiers = ["2.15"]
+
 [[tools."pipx:pyrefly"]]
 version = "1.4.0"
 backend = "pipx:pyrefly"

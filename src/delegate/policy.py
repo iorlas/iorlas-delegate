@@ -1,0 +1,94 @@
+"""Delegate-owned accident filters and fixed sandbox choices; no host grants."""
+
+import json
+import shlex
+import sys
+from pathlib import Path
+from typing import Any, TypedDict
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    __import__("delegate")
+
+import any_agent as agent
+
+from delegate.matchers import secret_hit
+from delegate.registry import Request
+from delegate.shell import foreign_process, git_write, read_only_problem
+
+RULES = (
+    "Git belongs to the coordinator: no commits, branches, worktrees, merges, resets, stashes, tags or pushes. "
+    "Never read credential files (.env except examples, ~/.ssh, ~/.aws, tokens, keychains). "
+    "Do not delegate recursively. A sandbox denial must be reported, never worked around. "
+)
+
+
+def problem(tool: str | None, inputs: dict[str, Any], read_only: bool) -> str | None:
+    fields = ("command", "file_path", "path", "pattern", "glob")
+    hit = secret_hit(" ".join(str(inputs.get(k) or "") for k in fields))
+    if hit:
+        return "secret path: " + hit
+    if tool == "Bash":
+        cmd = str(inputs.get("command") or "")
+        return git_write(cmd) or (read_only_problem(cmd) if read_only else foreign_process(cmd))
+    if read_only and tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
+        return "read-only step"
+    return None
+
+
+def stream_policy(event: Any) -> str | None:
+    return secret_hit(getattr(event, "text", ""))
+
+
+def instructions(cwd: str) -> str:
+    parts: list[str] = []
+    folder = Path(cwd).resolve()
+    chain = [folder]
+    while not (folder / ".git").exists() and folder != folder.parent:
+        folder = folder.parent
+        chain.append(folder)
+    for folder in reversed(chain):
+        for name in ("AGENTS.md", "CLAUDE.md"):
+            path = folder / name
+            if path.is_file():
+                parts.append(f"\n{path}:\n" + path.read_text())
+                break
+    return "".join(parts)
+
+
+class Extras(TypedDict, total=False):
+    access_policy: agent.AccessPolicy
+    settings: str
+
+
+def inputs(request: Request) -> Extras:
+    if request.harness == "codex":
+        return {
+            "access_policy": agent.CodexAccess(
+                sandbox=agent.CodexSandbox.WORKSPACE_WRITE if request.write else agent.CodexSandbox.READ_ONLY,
+                approval=agent.CodexApproval.NEVER,
+                ignore_user_config=True,
+                ignore_rules=True,
+                network=False if request.write else None,
+            )
+        }
+    if request.harness == "claude":
+        command = shlex.join([sys.executable, str(Path(__file__).resolve()), *([] if request.write else ["--read-only"])])
+        settings = json.dumps({"hooks": {"PreToolUse": [{"matcher": "", "hooks": [{"type": "command", "command": command}]}]}})
+        return {"settings": settings}
+    return {}
+
+
+def main():
+    try:
+        data = json.load(sys.stdin)
+        why = problem(data.get("tool_name"), data.get("tool_input") or {}, "--read-only" in sys.argv)
+    except (ValueError, TypeError, AttributeError):
+        why = "invalid hook input"
+    if why:
+        print("blocked by delegate: " + why, file=sys.stderr)
+    return 2 if why else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

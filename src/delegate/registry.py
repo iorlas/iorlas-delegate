@@ -1,0 +1,247 @@
+"""Machine-wide records with parent filters; only a result establishes completion."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import threading
+import time
+import uuid
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any, Literal
+
+from app_dirs import data_dir
+from atomic_io import atomic_write_json, atomic_write_text
+from process_lock import ProcessLock
+from stream_proc import OwnedProcess, inspect_process, observe_owned
+
+State = Literal["launching", "running", "done", "failed", "stopped", "interrupted", "unknown"]
+Record = dict[str, Any]
+Records = list[Record]  # `Registry.list` shadows the builtin inside the class body
+_MUTEX = threading.RLock()
+
+
+def parent_id() -> str:
+    # CODEX_THREAD_ID is Codex's session id; unverified inside a Codex-launched MCP server.
+    return os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID") or "unscoped"
+
+
+def host_kind() -> str:
+    return "Claude" if os.environ.get("CLAUDE_CODE_SESSION_ID") else "Codex" if os.environ.get("CODEX_THREAD_ID") else "Unknown"
+
+
+def owner_label(row: Record) -> str:
+    """The owning session as a person reads it: the name the caller gave, else host, folder and short id."""
+    return row.get("owner") or f"{row.get('host') or 'Unknown'} · {Path(row.get('cwd') or '.').name} · {str(row['parent_id'])[:6]}"
+
+
+def component(value: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,160}", value):
+        raise ValueError("invalid registry id")
+    return value
+
+
+@dataclass(frozen=True)
+class Request:
+    harness: str
+    model: str
+    effort: str
+    cwd: str
+    brief: str
+    exe: str = ""
+    timeout: float = 0
+    activity_cap: int = 1 << 20
+    write: bool = False
+    sandbox: str = "workspace-write"
+    resume: str | None = None
+    title: str = ""
+    owner: str = ""
+    role: str = ""
+    fallback: tuple[str, ...] = ()
+    harness_root: str = ""
+
+
+def identity(pid: int) -> Record:
+    observed = inspect_process(pid)
+    if observed.kind != "matching" or observed.identity is None:
+        raise RuntimeError("process identity unavailable")
+    return asdict(observed.identity)
+
+
+def observation(raw: Record | None) -> str:
+    if not raw:
+        return "unknown"
+    return observe_owned(OwnedProcess(**raw)).kind
+
+
+class Registry:
+    def __init__(self, parent: str | None = None) -> None:
+        self.root = Path(os.environ.get("DELEGATE_DATA_DIR") or data_dir("delegate")).resolve()
+        self.parent = component(parent if parent is not None else parent_id())
+        self.base = self.root / "sessions" / self.parent
+
+    def safe(self, path: Path) -> Path:
+        path = path.absolute()
+        if not path.resolve().is_relative_to(self.root):
+            raise ValueError("path outside data directory")
+        return path
+
+    def path(self, session: str) -> Path:
+        return self.safe(self.base / component(session))
+
+    def file(self, directory: Path, name: str) -> Path:
+        if directory.parent != self.base or directory != self.path(directory.name):
+            raise ValueError("session outside parent scope")
+        return self.safe(directory / name)
+
+    def read(self, directory: Path, name: str) -> Record:
+        return json.loads(self.file(directory, name).read_text())
+
+    def put(self, directory: Path, name: str, value: Record) -> None:
+        atomic_write_json(self.file(directory, name), value)
+
+    def lock(self, directory: Path) -> ProcessLock:
+        return ProcessLock.acquire_exclusive(self.file(directory, "state.lock"), timeout=5)
+
+    def create(self, request: Request) -> Path:
+        if request.harness not in ("claude", "codex", "opencode", "deepseek", "grok", "zai"):
+            raise ValueError("unknown harness")
+        if request.timeout < 0 or request.activity_cap < 0:
+            raise ValueError("negative limit")
+        directory = self.path(uuid.uuid4().hex)
+        directory.mkdir(parents=True, mode=0o700)
+        brief = self.file(directory, "brief.txt")
+        atomic_write_text(brief, Path(request.brief).read_text())
+        raw = asdict(request) | {"cwd": str(Path(request.cwd).resolve()), "brief": str(brief)}
+        self.put(directory, "request.json", raw)
+        self.put(
+            directory,
+            "state.json",
+            {
+                "session_id": directory.name,
+                "attempt_id": uuid.uuid4().hex,
+                "parent_id": self.parent,
+                "host_session_id": os.environ.get("CLAUDE_CODE_HOST_SESSION_ID"),
+                "host": host_kind(),
+                "state": "launching",
+                "created_at": time.time(),
+                "started_at": None,
+                "ended_at": None,
+                "updated_at": time.time(),
+                "requested_model": request.model,
+                "requested_effort": request.effort,
+                "actual_model": "",
+                "actual_effort": "",
+                "vendor_ref": request.resume,
+                "launcher": identity(os.getpid()),
+            },
+        )
+        return directory
+
+    def update(self, directory: Path, **fields: Any) -> Record:
+        with _MUTEX, self.lock(directory):
+            state = self.read(directory, "state.json")
+            state.update(fields, updated_at=time.time())
+            self.put(directory, "state.json", state)
+            return state
+
+    def status(self, session: str) -> Record:
+        directory = self.path(session)
+        with _MUTEX, self.lock(directory):
+            state = self.read(directory, "state.json")
+            result_path = self.file(directory, "result.json")
+            result = self.read(directory, "result.json") if result_path.exists() else {}
+            if result:
+                state["state"] = result["state"]
+            else:
+                self.reconcile(directory, state)
+            request = self.read(directory, "request.json")
+            return (
+                request
+                | state
+                | {
+                    "session_dir": str(directory),
+                    "transcript": result.get("transcript", {"path": None, "unavailable": "no result recorded"}),
+                }
+            )
+
+    def reconcile(self, directory: Path, state: Record) -> None:
+        """Called under the state lock. Absence differs from an unreadable identity."""
+        if state["state"] == "interrupted":
+            return
+        identities = [state.get("supervisor") or state.get("launcher")]
+        if state.get("worker"):
+            identities.append(state["worker"])
+        seen = [observation(raw) for raw in identities]
+        if any(kind in ("gone", "different_process") for kind in seen):
+            state.update(state="interrupted", interrupted_at=time.time())
+        elif "unknown" in seen or state["state"] in ("done", "failed", "stopped"):
+            state["state"] = "unknown"
+        state["updated_at"] = time.time()
+        self.put(directory, "state.json", state)
+
+    def parents(self) -> list[str]:
+        root = self.safe(self.root / "sessions")
+        if not root.exists():
+            return []
+        return [component(p.name) for p in sorted(root.iterdir()) if self.safe(p).is_dir()]
+
+    def list(self, parent: str | None = None) -> list[Record]:
+        scoped = self if parent is None or parent == self.parent else Registry(parent)
+        scoped.safe(scoped.base)
+        if not scoped.base.exists():
+            return []
+        return [
+            scoped.status(p.name)
+            for p in sorted(scoped.base.iterdir())
+            if scoped.path(p.name).is_dir() and scoped.file(scoped.path(p.name), "state.json").is_file()
+        ]
+
+    def list_all(self) -> Records:
+        return [record for parent in self.parents() for record in self.list(parent=parent)]
+
+    def locate(self, session: str) -> tuple[Registry, Path]:
+        """Resolve a machine-wide id; refuse ambiguous ids rather than stopping either."""
+        component(session)
+        matches = []
+        for parent in self.parents():
+            scoped = Registry(parent)
+            directory = scoped.path(session)
+            if scoped.file(directory, "state.json").is_file():
+                matches.append((scoped, directory))
+        if not matches:
+            raise FileNotFoundError("session not found: " + session)
+        if len(matches) != 1:
+            raise ValueError("ambiguous session id: " + session)
+        return matches[0]
+
+    def activity(self, session: str) -> Records:
+        path = self.file(self.path(session), "activity.jsonl")
+        if not path.exists():
+            return []
+        lines = path.read_bytes().splitlines(keepends=True)
+        found: Records = []
+        for line in lines:
+            if not line.endswith(b"\n"):
+                continue
+            try:
+                found.append(json.loads(line))
+            except ValueError:
+                continue
+        return found
+
+    def finish(self, directory: Path, result: Record) -> None:
+        with _MUTEX, self.lock(directory):
+            state = self.read(directory, "state.json")
+            state.update(
+                state=result["state"],
+                ended_at=time.time(),
+                updated_at=time.time(),
+                actual_model=result.get("actual_model", ""),
+                actual_effort=result.get("actual_effort", ""),
+                vendor_ref=result.get("vendor_ref") or state["vendor_ref"],
+            )
+            self.put(directory, "state.json", state)
+            self.put(directory, "result.json", result)  # commit marker, always last

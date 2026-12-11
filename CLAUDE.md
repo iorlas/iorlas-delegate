@@ -6,9 +6,10 @@ This file provides instructions and context for AI coding agents working on this
 
 Read `docs/dev/constitution.md` before changing anything: Denis's standing rules (no duplication, no backward compatibility, small, terse, script decides) and what we learned the hard way. Read `docs/dev/integrations.md` before changing how workers launch or limits are computed.
 
-All code lives in `src/delegate/` (contracts / domain / adapters / app / cli; `route.py` is a launcher that puts it on `sys.path`; caps in `tests/test_rules.py`); the answer is `contracts/wire.py` `RunResult`, and `contract.json`'s `answer_schema` is generated from it: `python3 dev/gen_contract.py` (a test fails on drift).
-
-Shelf packages (process-lock, stream-proc, child-env, atomic-io, jsonl-log, timefmt, app-dirs) are vendored byte-identical in `skills/delegate/_vendor/` (`python3 dev/vendor.py sync|check`; never edit them; `src/delegate/__init__.py` is the one bootstrap). Signals are sent only by stream_proc (tests/test_rules.py).
+Runtime code lives in the flat `src/delegate/` package; `src/delegate/server.py` launches stdio MCP.
+`skills/delegate/SKILL.md` describes run/sessions/stop/resume. Role suggestions and machine-local order live in routing.py.
+Shelf dependencies are vendored byte-identical in `skills/delegate/_vendor/`; use `python3 dev/vendor.py sync|check`.
+Signals are sent only by stream_proc. Caps and no-growth quality ratchets remain in `tests/test_rules.py`.
 
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:1105d646 -->
 ## Beads Issue Tracker
@@ -76,12 +77,11 @@ CI: Ubuntu, macOS x Python 3.12.
 
 ## Architecture Overview
 
-README.md (Layout). The skill (`skills/delegate/SKILL.md`) is the only file read on a normal call; `route.py` decides.
+README.md describes the runtime. The skill is terse; delegate selects the role's ready harness and model.
 
 ## Before changing how workers launch, how limits are computed, or what state is kept
 
-Read `docs/dev/integrations.md`: other tools (the iorlas-task-loop dashboard) rely on the agent-runs v1 records
-`src/delegate/adapters/agent_runs.py` writes, and on nothing else. It says what a rewrite must keep and what it may drop.
+Read `docs/dev/integrations.md` for MCP, registry, routing and worker lifecycle boundaries.
 
 ## Conventions & Patterns
 
