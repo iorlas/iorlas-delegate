@@ -13,10 +13,17 @@ Optional machine-local order: `~/.config/delegate/preferences.json` (XDG_CONFIG_
 `{"order":["codex","deepseek","grok","claude"]}`. No configuration is required.
 DeepSeek and Grok use OpenCode with pinned provider profiles; OpenCode requires its supported command sandbox.
 
-Runs survive the MCP session. Tool results include the parent session id, transcript location or a reason it is missing,
-and the activity file. The embedded snapshot and live localhost page share the durable registry under
-`~/.local/share/delegate` (XDG_DATA_HOME or DELEGATE_DATA_DIR supported).
-`CLAUDE_CODE_SESSION_ID` scopes the current parent; missing identity is `unscoped`.
+Runs survive the MCP session. Tool results include the owner, transcript location or a reason it is missing,
+the activity file and a live-view link (`#session-id` opens that session).
+The registry is durable under `~/.local/share/delegate` (XDG_DATA_HOME or DELEGATE_DATA_DIR supported).
+The owner is the calling session: `CLAUDE_CODE_SESSION_ID`, else `CODEX_THREAD_ID` (unverified), else `unscoped`;
+`run` takes an optional `owner` display name, otherwise the page shows host, folder and short id.
+
+Live page: one shared, detached loopback server (`python -m delegate.web`, started lazily by the first tool call)
+keeps one fixed port (47853, `DELEGATE_WEB_PORT` overrides) and one token in `<data>/web.json`, so the link is stable
+across sessions and restarts. It lists every session by owner, shows activity as it happens, can stop a run,
+and exits after an hour idle with no active worker. A finished worker also fires a macOS notification
+(`DELEGATE_NOTIFY=0` turns it off). The MCP app panel was dropped: Claude Desktop gives panels no way to call tools.
 `PYTHONPATH=src python3 -m delegate sessions --all --json` and `stop SESSION` also work without a server.
 Workers leave git changes uncommitted. Resume retains the last selected harness, model, cwd and vendor reference.
 
