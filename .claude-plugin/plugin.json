@@ -1,7 +1,7 @@
 {
   "name": "iorlas-delegate",
   "description": "Detached delegate sessions with role routing, quota fallback, transcripts, and MCP run/sessions/stop/resume tools.",
-  "version": "0.56.1",
+  "version": "0.57.0",
   "author": {
     "name": "iorlas"
   },
@@ -13,5 +13,14 @@
     "codex",
     "subagents",
     "skills"
-  ]
+  ],
+  "mcpServers": {
+    "delegate": {
+      "command": "python3",
+      "args": [
+        "-B",
+        "${CLAUDE_PLUGIN_ROOT}/src/delegate/server.py"
+      ]
+    }
+  }
 }

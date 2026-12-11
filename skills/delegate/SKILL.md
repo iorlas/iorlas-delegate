@@ -8,4 +8,4 @@ Runs outlive this session; `sessions` shows progress (scope `all` for machine-wi
 `stop` and `resume` take the session id.
 Report missing transcripts, failures, uncertain stops plainly.
 Workers leave changes uncommitted; git is the coordinator's.
-After `run`/`resume`, open the result's "Live view" URL with `mcp__Claude_Browser__` `preview_start`. If those tools are off or refuse it, give the URL as a link and say Browser tools is off.
+After `run`/`resume`, show the user the result's "Live view" URL as a link.
