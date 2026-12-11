@@ -144,7 +144,7 @@ class LoopbackTests(unittest.TestCase):
         again = manage.start()
         second = json.loads(shared.read_text())
         self.assertNotEqual(first["identity"]["pid"], second["identity"]["pid"])
-        self.assertTrue(reachable(again))
+        self.assertTrue(reachable(again, Registry()))
         self.assertTrue(url)
 
     def start_stdio(self):
@@ -212,7 +212,7 @@ class LoopbackTests(unittest.TestCase):
         self.assertEqual(observe_owned(OwnedProcess(**owned)).kind, "matching")
         # The shared live page outlives the MCP server that started it, at the same URL.
         self.assertEqual(saved_url(scoped), url)
-        self.assertTrue(reachable(url))
+        self.assertTrue(reachable(url, scoped))
         report = stop(session)
         self.assertEqual(report["survivors"], [])
         self.assertFalse(report["uncertain"])

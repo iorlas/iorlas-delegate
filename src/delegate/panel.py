@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from . import quota
 from .registry import Record, Registry, owner_label
 
 TEMPLATE = Path(__file__).with_name("panel.html").read_text()
@@ -124,9 +125,9 @@ def snapshot(registry: Registry) -> str:
         entry["activity"] = tail(row)
         entry["brief_text"] = brief_text(row)
         data.append(entry)
-    payload = script_value({"rows": data, "at": time.time()})
+    payload = script_value({"rows": data, "at": time.time(), "quota": quota.snapshot()})
     fragment = (
-        '<aside><div class="brand"><i>✻</i>Delegate</div><div id="notice"></div>'
+        '<aside><div class="brand"><i>✻</i>Delegate</div><div id="notice"></div><div id="quota"></div>'
         + "".join(groups)
         + '</aside><section id="session"></section><script type="application/json" id="snapshot">'
         + payload
