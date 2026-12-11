@@ -7,7 +7,7 @@ This file provides instructions and context for AI coding agents working on this
 Read `docs/dev/constitution.md` before changing anything: Denis's standing rules (no duplication, no backward compatibility, small, terse, script decides) and what we learned the hard way. Read `docs/dev/integrations.md` before changing how workers launch or limits are computed.
 
 Runtime code lives in the flat `src/delegate/` package; `src/delegate/server.py` launches stdio MCP.
-`skills/delegate/SKILL.md` describes run/sessions/stop/resume. Role suggestions and machine-local order live in routing.py.
+The MCP tool descriptions in `src/delegate/server.py` are the only instructions the orchestrator gets (no skill). Role suggestions and machine-local order live in routing.py.
 Shelf dependencies are vendored byte-identical in `skills/delegate/_vendor/`; use `python3 dev/vendor.py sync|check`.
 Signals are sent only by stream_proc. Caps and no-growth quality ratchets remain in `tests/test_rules.py`.
 

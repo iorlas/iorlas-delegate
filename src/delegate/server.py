@@ -39,8 +39,9 @@ PROPERTIES = {
 REQUIRED: dict[str, list[str]] = {"run": ["brief"], "sessions": [], "stop": ["session"], "resume": ["session"]}
 DESCRIPTIONS = {
     "run": (
-        "Start a detached delegate by role, or explicit harness/model/effort. Empty model uses the native default. "
-        "Always pass cwd: the project directory the work is in."
+        "Start a detached delegate by role. Never choose harness/model/effort unless the user names one (then pass all three; "
+        "empty model = native default). Always pass cwd (the project directory) and owner (your session title). "
+        "Show the user the result's Live view link. Workers leave git changes uncommitted."
     ),
     "sessions": "Snapshot delegate sessions; scope this parent (default) or all machine sessions.",
     "stop": "Request identity-validated stop of a delegate from any parent.",
@@ -73,11 +74,9 @@ def validate(name: Any, args: Any) -> None:
 
 
 def describe(row: Record) -> str:
-    transcript = row["transcript"].get("path") or row["transcript"].get("unavailable")
-    return (
-        f"{row['session_id']} {row['state']} {row['harness']}/{row['model']}. "
-        f"Owner: {owner_label(row)}. Transcript: {transcript}. Activity: {row['session_dir']}/activity.jsonl"
-    )
+    text = f"{row['session_id']} {row['state']} {row['harness']}/{row['model']} · {owner_label(row)}"
+    done = row["state"] in ("done", "failed", "stopped", "interrupted")
+    return text + (f" · transcript: {row['transcript'].get('path') or row['transcript'].get('unavailable')}" if done else "")
 
 
 class Server:
@@ -158,7 +157,7 @@ class Server:
         while len(json.dumps(files).encode()) > 12000:
             files.pop()
         link = self.web.url + ("#" + selected if selected else "")
-        text = f"Parent: {self.registry.parent}. " + " ".join(message.split())[:3500] + ". Live view: " + link
+        text = " ".join(message.split())[:3500] + ". Live view: " + link
         return {
             "content": [{"type": "text", "text": text}],
             "isError": error,
