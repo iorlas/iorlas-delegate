@@ -150,3 +150,36 @@ it('counts measured turns, starts at zero, and draws proportional speed bars', (
   expect([...container.querySelectorAll('.turn-bar')].map(bar => Number(bar.getAttribute('height')))).toEqual([15, 30, 60]);
   expect(container.querySelector('.turn-bar title')).toHaveTextContent('10.0 tokens/s');
 });
+
+it('loads command evidence only when an attention chip is expanded', async () => {
+  const { api } = await import('./api');
+  const fetch = vi.spyOn(api, 'session').mockResolvedValue(session);
+  const { container } = render(<Issues issues={[{ session: session.session_id, kind: 'denied', text: 'Sandbox denial' }]}/>);
+  expect(fetch).not.toHaveBeenCalled();
+  const detail = container.querySelector('.issue-detail') as HTMLDetailsElement;
+  detail.open = true; fireEvent(detail, new Event('toggle'));
+  expect(await screen.findByText(/Network access denied by sandbox/)).toHaveTextContent('curl https://example.invalid');
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fetch.mockRestore();
+});
+it('renders zero-duration commands as visible blocks and counts the actual evidence', async () => {
+  const { SessionStrip } = await import('./components');
+  const { container } = render(<SessionStrip session={session} now={data.now} onCommand={() => {}}/>);
+  expect(container.querySelectorAll('.command-block')).toHaveLength(6);
+  expect(container.querySelectorAll('.message-tick')).toHaveLength(3);
+  expect([...container.querySelectorAll('.command-block')].every(rect => Number(rect.getAttribute('width')) >= 4)).toBe(true);
+  expect(container.querySelector('.session-strip > .meta')).toHaveTextContent('6 commands, 2 failed, 3 messages');
+  expect(container.querySelectorAll('.failure-block')).toHaveLength(2);
+});
+it('keeps narrow state labels whole, outside bars, with complete accessible timing', () => {
+  const { container } = render(<Timeline row={{ ...session, started_at: 99, ended_at: 100 }} from={0} to={100}/>);
+  expect(container.querySelector('.span')).toHaveAttribute('width', '10');
+  expect(container.querySelector('.span-label')).toHaveAttribute('data-placement', 'left');
+  expect(container.querySelector('.span-label')).toHaveTextContent('done with problems');
+  expect(container.querySelector('.span')).toHaveAttribute('aria-label', expect.stringMatching(/done with problems · start .* · end .* · duration 1s/));
+});
+it('shows quiet sidebar status in amber and omits the redundant owner prefix', () => {
+  render(<SessionTree rows={[{ ...session, state: 'running', started_at: data.now - 180, last_activity_at: data.now - 120 }]} now={data.now} opened={[]} compact/>);
+  expect(screen.getByText('quiet 2m')).toHaveClass('warn');
+  expect(screen.getByText(/Console release/).closest('summary')).not.toHaveTextContent('Orchestrator ·');
+});

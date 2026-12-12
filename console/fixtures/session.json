@@ -27,7 +27,10 @@
   },
   "problems": [
     "Network command denied by sandbox",
-    "One verification command failed"
+    "One verification command failed",
+    "Inspect the failed first build",
+    "Verify the retry output",
+    "Review the final answer"
   ],
   "brief": "Build an evidence-first console. Keep worker text inert, preserve activity output, and report denied commands honestly.",
   "answer": "## Review complete\n\nThe console preserves worker text and command output.\n\n| Check | Result |\n| --- | --- |\n| TypeScript | Passed |\n| Static build | Passed after a local fix |\n| Network probe | Denied by sandbox |\n\nThe failed first build and denied probe remain in the activity record. No external requests are needed to use the console.\n\n```text\nLocal assets \u2192 same-origin API \u2192 inert React rendering\n```\n\nSee [the recorded evidence](https://example.com/evidence).",
@@ -109,7 +112,7 @@
       "s": "finished",
       "t": "inspect legacy output",
       "at": 1797068305,
-      "d": 500,
+      "d": 0,
       "x": null,
       "id": "unknown"
     },

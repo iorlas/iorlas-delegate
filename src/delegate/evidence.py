@@ -78,12 +78,22 @@ def finished_commands(activity: list[Record]) -> list[Record]:
     return [item for item in commands.values() if item.get("s") == "finished"]
 
 
-def problems(activity: list[Record]) -> list[str]:
-    """Summarize typed command failures (at most five strings)."""
+def unclassified_problems(words: list[str]) -> list[str]:
+    """One run-level diagnostic, retaining first-seen order and showing at most five command words."""
+    unique = list(dict.fromkeys(words))
+    if not unique:
+        return []
+    suffix = f" +{len(unique) - 5} more" if len(unique) > 5 else ""
+    return ["ran unclassified commands in read-only role: " + ", ".join(unique[:5]) + suffix]
+
+
+def problems(activity: list[Record], unclassified: list[str] | None = None) -> list[str]:
+    """Summarize typed failures (at most five strings) plus one unclassified-command diagnostic."""
+    extra = unclassified_problems(unclassified or [])
     finished = finished_commands(activity)
     failed = [item for item in finished if command_result(item) not in OK | {None}]
     if not failed:
-        return []
+        return extra
     found = [f"{len(failed)} of {len(finished)} commands failed"]
     for item in failed:
         reason = command_result(item)
@@ -95,7 +105,7 @@ def problems(activity: list[Record]) -> list[str]:
             label = "missing tool" + (": " + tool if tool else "")
         if label and label not in found:
             found.append(label)
-    return found[:5]
+    return found[:5] + extra
 
 
 def compact(value: int | None) -> str:

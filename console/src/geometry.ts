@@ -12,7 +12,7 @@ export function commandIntervals(items: Activity[], from: number, to: number) {
   return steps(items).filter(i => i.k === 'command' && Number.isFinite(i.at)).map(item => ({
     item, start: Math.max(from, item.at),
     end: Math.min(to, item.s === 'running' ? to : item.at + Math.max(0, item.d ?? 0) / 1000),
-  })).filter(i => i.end > i.start);
+  })).filter(i => i.end >= i.start && i.start <= to && i.end >= from);
 }
 export function union(intervals: Interval[]): Interval[] {
   const result: Interval[] = [];

@@ -16,7 +16,8 @@ EXCL_PATH_OPTS = {"-path", "-ipath", "-name", "-iname", "-wholename", "-iwholena
 HEREDOC_RE = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1[^\n]*\n.*?(?:\n[ \t]*\2\b|\Z)", re.S)
 QUIET_REDIRECT_RE = re.compile(r"\d?>&\d|&?\d?>\s*/dev/null")
 WRITES_RE = re.compile(r"`|\$\(|[<>]\(|>")
-LOOP_HEADS = {"for", "while", "until"}
+SHELL_KEYWORDS = {"in", "do", "done", "then", "fi", "if", "elif", "else", "while", "until", "time", "{", "}", "!"}
+ASSIGNMENT_RE = re.compile(r"[a-zA-Z_][a-zA-Z_0-9]*=")
 SHELL_C_RE = re.compile(r"-[a-z]*c[a-z]*")
 EXCLUDE_WORD_RE = re.compile(r"--exclude(?:-dir|-from)?=|(?:--i?glob=|-g)!")
 EXCLUDE_PATHSPEC_RE = re.compile(r":(?:!|\(exclude\))")
@@ -143,7 +144,7 @@ def search_paths(words: list[str]) -> list[str]:
     return paths
 
 
-def split_unquoted(text: str) -> list[str]:
+def split_unquoted(text: str, case_ends: bool = False) -> list[str]:
     """`text` cut at | || && ; and newlines that are not inside quotes or escaped: a separator in a quoted word stays in the word."""
     out: list[str] = []
     cur: list[str] = []
@@ -167,6 +168,10 @@ def split_unquoted(text: str) -> list[str]:
         elif c in "|;&\n":
             out.append("".join(cur))
             cur = []
+            if case_ends and c == ";" and text[i + 1 : i + 2] == ";":
+                out.append(";;")
+                i += 2
+                continue
             i += 2 if text[i + 1 : i + 2] == c and c in "|&" else 1
             continue
         cur.append(c)
@@ -175,25 +180,54 @@ def split_unquoted(text: str) -> list[str]:
     return out
 
 
-def loop_words(t: list[str]) -> list[str]:
-    """The command part of one line of a for/while/until loop (header word, `do` and a lone `done` removed); a for header is no command."""
-    if t[0] == "for" or t == ["done"]:
-        return []
-    if t[0] in LOOP_HEADS or t[0] == "do":
-        return t[1:]
-    return t
-
-
 def pieces(cmd: str) -> list[list[str]] | None:
-    """The command lines in `cmd` (split on unquoted | || && ; and newlines; `for/while ... do ... done` reduced to its commands), each as
-    words; None when one cannot be parsed."""
+    """Command words with assignments and shell grammar removed; None when quoting cannot be parsed.
+
+    Case arms span pipe-separated patterns and end at `)`, with `;;` starting the next arm.
+    This small text filter does not attempt to validate shell syntax.
+    """
     out = []
-    for seg in split_unquoted(QUIET_REDIRECT_RE.sub(" ", unwrap(cmd))):
+    cases: list[bool] = []
+    for seg in split_unquoted(QUIET_REDIRECT_RE.sub(" ", unwrap(cmd)), case_ends=True):
+        if seg == ";;":
+            if cases:
+                cases[-1] = True
+            continue
         try:
-            t = shlex.split(seg)
+            lexer = shlex.shlex(seg, posix=True, punctuation_chars="()")
+            lexer.whitespace_split = True
+            t = list(lexer)
         except ValueError:
             return None
-        t = loop_words(t) if t else t
+        while t:
+            word = t[0]
+            if word == "esac":
+                if cases:
+                    cases.pop()
+                t = t[1:]
+            elif word == "case":
+                cases.append(True)
+                t = t[t.index("in") + 1:] if "in" in t else []
+            elif cases and cases[-1]:
+                if ")" not in t:
+                    t = []
+                else:
+                    t = t[t.index(")") + 1:]
+                    cases[-1] = False
+            elif word in {"for", "select"}:
+                t = []
+            elif word == "function":
+                t = t[2:]
+            elif len(t) > 1 and t[1] == "()":
+                t = t[2:]
+            elif word in SHELL_KEYWORDS or ASSIGNMENT_RE.match(word) or word in {"(", ")", "()"}:
+                t = t[1:]
+            elif re.match(r"\s*\(?[^\s'\"()]+\)", seg) and ")" in t:
+                t = t[t.index(")") + 1:]
+            elif word.endswith(")") or any(c in word for c in "*?["):
+                t = []
+            else:
+                break
         if t:
             out.append(t)
     return out

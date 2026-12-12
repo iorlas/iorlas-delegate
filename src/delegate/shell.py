@@ -9,6 +9,7 @@ from .matchers import name_of, pieces, sed_print_only, unwrap, writes_or_substit
 # Claude checks before execution; Codex checks stream events (which can race execution). This text filter is not an OS boundary.
 READ_CMDS = {
     "cat",
+    "read",
     "head",
     "tail",
     "wc",
@@ -37,6 +38,7 @@ READ_CMDS = {
     "realpath",
     "which",
     "true",
+    "false",
     "test",
     "cd",
     "git",

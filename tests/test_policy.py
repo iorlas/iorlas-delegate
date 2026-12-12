@@ -215,7 +215,7 @@ class Policy(unittest.TestCase):
                 assert isinstance(spec.stdin, str)
                 self.assertEqual(spec.stdin.count(contract), 0 if role == "build" else 1)
 
-    def test_codex_unclassified_commands_continue_and_persist_once_per_word(self):
+    def test_codex_unclassified_commands_continue_and_persist_one_summary(self):
         brief = Path.home() / "brief"
         brief.write_text("count characters")
         request = Request("codex", "", "", str(Path.home()), str(brief), exe="/fake")
@@ -238,8 +238,9 @@ class Policy(unittest.TestCase):
         result = registry.read(directory, "result.json")
         self.assertEqual(result["state"], "done")
         self.assertEqual(result["problems"], [
-            "ran unclassified command in read-only role: python3", "ran unclassified command in read-only role: node",
+            "ran unclassified commands in read-only role: python3, node",
         ])
+        self.assertEqual(result["attempts"][0]["unclassified"], ["python3", "node"])
         self.assertEqual(result["attempts"][0]["problems"], result["problems"])
 
     def test_stream_unknown_commands_do_not_hide_fatal_commands_and_prechecks_stay_strict(self):

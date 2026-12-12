@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import hermetic  # noqa: F401
 
-from delegate import routing, worker
+from delegate import evidence, routing, worker
 from delegate.registry import Registry, Request
 from delegate.server import run_request
 from delegate.worker import agent
@@ -86,6 +86,28 @@ class Fallback(unittest.TestCase):
         self.assertEqual(row["tokens"], expected)
         self.assertEqual([a["tokens"]["in"] for a in row["attempts"]], [100, 200])
         self.assertEqual([a["state"] for a in row["attempts"]], ["failed", "done"])
+
+    def test_unclassified_words_merge_across_attempts_before_summary_cap(self):
+        request = replace(self.request, write=False, fallback=(routing.CATALOG["astra"],))
+        directory = self.registry.create(request)
+        groups = [["awk", "python3", "node", "ruby", "perl", "lua"], ["python3", "go", "awk"]]
+        results = [
+            {"state": "failed" if i == 0 else "done", "stops": [], "persistence_errors": [],
+             "outcome": {"reason": "rate_limited"} if i == 0 else None, "unclassified": words,
+             "problems": evidence.unclassified_problems(words)}
+            for i, words in enumerate(groups)
+        ]
+        with (
+            patch("delegate.worker.run_attempt", side_effect=results),
+            patch("delegate.worker.git.snapshot", return_value={"unavailable": "fixture"}),
+            patch("delegate.worker.notify"),
+        ):
+            worker.execute(directory)
+        result = self.registry.read(directory, "result.json")
+        self.assertEqual(result["problems"], [
+            "ran unclassified commands in read-only role: awk, python3, node, ruby, perl +2 more",
+        ])
+        self.assertEqual([attempt["unclassified"] for attempt in result["attempts"]], groups)
         self.assertEqual(row["attempts"][0]["reason"], "rate_limited")
 
     def test_candidates_becoming_unavailable_are_recorded_and_skipped(self):

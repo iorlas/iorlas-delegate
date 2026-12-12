@@ -77,6 +77,14 @@ class Evidence(unittest.TestCase):
             self.assertEqual(evidence.problems([command("cd a && something", reason="missing_tool", out=output)]),
                              ["1 of 1 commands failed", "missing tool: playwright"])
 
+    def test_unclassified_summary_is_unique_ordered_and_capped(self):
+        prefix = "ran unclassified commands in read-only role: "
+        self.assertEqual(evidence.problems([], ["awk", "python3", "awk"]), [prefix + "awk, python3"])
+        words = ["awk", "python3", "node", "ruby", "perl", "lua", "awk", "go"]
+        self.assertEqual(evidence.problems([], words), [prefix + "awk, python3, node, ruby, perl +2 more"])
+        self.assertEqual(evidence.problems([command(reason="denied")], words),
+                         ["1 of 1 commands failed", "sandbox denial", prefix + "awk, python3, node, ruby, perl +2 more"])
+
     def test_activity_output_tail_reason_full_diagnostic_and_byte_cap(self):
         sink = ActivitySink(self.registry, self.directory, "one", 100000)
         output = "Permission denied\n" + "中" * 1600 + HOSTILE

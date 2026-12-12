@@ -42,7 +42,7 @@ it('keeps focused command cards, selection and scroll across polling updates; En
 it('loads ledger details through incremental API and toggles absolute / percent coverage', async () => {
   vi.spyOn(api, 'session').mockResolvedValue(session);
   render(<><TimelineDefinitions/><Ledger data={{ ...overview, rows: [session] }}/></>);
-  expect(await screen.findByText('1 / 1 session records loaded')).toBeInTheDocument();
+  expect(await screen.findByText('1 / 1 session record loaded')).toBeInTheDocument();
   expect(screen.getAllByText(/min total/)).toHaveLength(2);
   expect(screen.getAllByText(/command samples/)[0]).toHaveTextContent('6 command samples');
   fireEvent.click(screen.getByRole('button', { name: 'Show percent' }));
@@ -80,4 +80,22 @@ it('shows failed and successful attempt tokens with explicit unknown usage', () 
   expect(screen.getByText('100 in (60 cached) / 20 out')).toBeInTheDocument();
   expect(screen.getByText('? in (? cached) / ? out')).toBeInTheDocument();
   expect(screen.getByText('rate_limited')).toBeInTheDocument();
+});
+
+it('limits header problems to three until expanded, with keyboard-focusable controls in reading order', () => {
+  const { container } = render(<SessionView session={{ ...session, state: 'running', ended_at: null }} overview={overview} now={overview.now} disconnected={false}/>);
+  const header = container.querySelector('.session-header')!;
+  expect(header).toHaveTextContent(session.problems[2]);
+  expect(header).not.toHaveTextContent(session.problems[3]);
+  const more = screen.getByRole('button', { name: '+2 more' });
+  more.focus(); expect(more).toHaveFocus();
+  fireEvent.click(more); expect(header).toHaveTextContent(session.problems[4]);
+  fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
+  (container.querySelector('.shared-detail') as HTMLDetailsElement).open = true;
+  const controls = [...container.querySelectorAll<HTMLElement>('button')];
+  const info = screen.getByRole('button', { name: 'Info' }), stop = screen.getByRole('button', { name: 'Stop' });
+  expect(controls.indexOf(info)).toBeLessThan(controls.indexOf(stop));
+  for (const control of controls.filter(button => ['Info', 'Stop', '30m', '2h', '12h'].includes(button.textContent ?? '') || button.textContent?.startsWith('Copy'))) {
+    expect(control.tabIndex).toBe(0); control.focus(); expect(control).toHaveFocus();
+  }
 });
