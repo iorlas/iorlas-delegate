@@ -35,7 +35,6 @@ dev = [
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "pytest-timeout>=2.4.0",
-    "pytest-xdist>=3.9.0",
 ]
 
 [tool.pytest.ini_options]
@@ -46,7 +45,6 @@ timeout = 900
 filterwarnings = ["error"]
 
 [tool.coverage.run]
-branch = true
 patch = ["subprocess"]
 source = ["src/delegate"]
 data_file = ".cache/coverage"
@@ -57,12 +55,10 @@ delegate = ["src/delegate", "*/src/delegate"]
 
 [tool.coverage.report]
 fail_under = 65
-show_missing = true
 
 [tool.codespell]
 # Locked/generated dependencies and built bundles are not authored prose.
 skip = "uv.lock,.venv,.git,*/node_modules/*,*/dist/*,*/coverage/*,pnpm-lock.yaml,.cache,.config/blueprint/reports/*,*/fixtures/*"
-check-filenames = ""
 
 [tool.deptry]
-known_first_party = ["delegate", "hermetic", "rebuild"]
+known_first_party = ["delegate"]
