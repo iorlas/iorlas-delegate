@@ -10,22 +10,15 @@ from .registry import TERMINAL, Registry, owner_label
 from .worker import stop
 
 ANSWER = 4000
-GRACE = 5
 
 
 def wait(session: str, timeout: float) -> int:
     """Block until the session stops moving, then print its closing answer: run this in the background to be told when a worker ends."""
     scoped, directory = Registry().locate(session)
     began = time.monotonic()
-    doubt = 0.0
     while True:
         row = scoped.status(directory.name)
         if row["state"] in TERMINAL or row["state"] == "unknown":
-            if row["state"] == "interrupted":
-                doubt = doubt or time.monotonic()
-                if time.monotonic() - doubt < GRACE:
-                    time.sleep(1)  # a supervisor that just exited reads as interrupted until its own result lands
-                    continue
             break
         if timeout and time.monotonic() - began >= timeout:
             print(f"{session} still {row['state']} after {timeout:g}s")

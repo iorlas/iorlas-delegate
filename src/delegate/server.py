@@ -20,7 +20,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from delegate import harnesses, routing, upgrade, worker
-from delegate.evidence import tokens_text
+from delegate.evidence import failure_text, tokens_text
 from delegate.registry import _MUTEX, TERMINAL, Record, Registry, Request, owner_label
 from delegate.web import Manage
 
@@ -87,6 +87,8 @@ def describe(row: Record) -> str:
     text = f"{row['session_id']} {row['state']} {row['harness']}/{row['model']}{asked} · {owner_label(row)}"
     done = row["state"] in TERMINAL
     text += tokens_text(row.get("tokens", {}))
+    if done and row.get("outcome"):
+        text += " · " + failure_text(row["outcome"])
     if done and row.get("problems"):
         text += " · problems: " + "; ".join(row["problems"])
     return text + (f" · transcript: {row['transcript'].get('path') or row['transcript'].get('unavailable')}" if done else "")

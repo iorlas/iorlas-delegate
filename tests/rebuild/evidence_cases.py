@@ -9,7 +9,7 @@ from unittest.mock import patch
 import any_agent as agent
 from any_agent import events
 
-from delegate import evidence
+from delegate import console, evidence
 from delegate.registry import Registry, Request
 from delegate.server import Server, describe, recent
 from delegate.worker import ActivitySink, execute
@@ -128,6 +128,16 @@ class Evidence(unittest.TestCase):
             self.assertEqual(evidence.tokens_text(tokens), expected)
         self.registry.finish(self.directory, {"state": "failed", "summary": {"res": {"tokens": None}}})
         self.assertEqual(self.registry.status(self.directory.name)["tokens"], {"in": None, "cached": None, "out": None})
+
+    def test_policy_failure_detail_reaches_sessions_and_console(self):
+        detail = "output redirection or command substitution"
+        for reason, label in evidence.STOP_LABELS.items():
+            outcome = {"reason": reason, "detail": detail, "source": "ours"}
+            self.registry.finish(self.directory, {"state": "failed", "outcome": outcome})
+            row = self.registry.status(self.directory.name)
+            expected = f"{label}: {detail}"
+            self.assertIn(expected, describe(row))
+            self.assertEqual(console.Data(self.registry).row(row)["problems"], [expected])
 
     def test_retention_boundary_order_cap_scope_and_metadata(self):
         now = 2000000

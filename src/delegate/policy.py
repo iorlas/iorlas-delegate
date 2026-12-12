@@ -23,28 +23,43 @@ RULES = (
 )
 
 
-def problem(tool: str | None, inputs: dict[str, Any], read_only: bool) -> str | None:
-    fields = ("command", "file_path", "path", "pattern", "glob")
-    hit = secret_hit(" ".join(str(inputs.get(k) or "") for k in fields))
+def problem(tool: str | None, inputs: dict[str, Any], read_only: bool) -> agent.Outcome | None:
+    fields = ("command",) if tool == "Bash" else ("file_path", "path")
+    values = [str(inputs.get(k) or "") for k in fields]
+    hit = next((hit for value in values if (hit := secret_hit(value if tool == "Bash" else shlex.quote(value)))), None)
     if hit:
-        return "secret path: " + hit
+        return agent.Outcome("secrets", hit, "ours")
     if tool == "Bash":
         cmd = str(inputs.get("command") or "")
-        return git_write(cmd) or (read_only_problem(cmd) if read_only else foreign_process(cmd))
+        if why := git_write(cmd):
+            return agent.Outcome("policy", why, "ours")
+        if why := read_only_problem(cmd) if read_only else foreign_process(cmd):
+            return agent.Outcome("read_only" if read_only else "policy", why, "ours")
     if read_only and tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
-        return "read-only step"
+        return agent.Outcome("read_only", "read-only step", "ours")
     return None
 
 
-def stream_policy(event: Any, read_only: bool = False) -> str | None:
-    hit = secret_hit(getattr(event, "text", ""))
-    if hit:
-        return hit
+def stream_policy(event: Any, read_only: bool = False) -> agent.Outcome | None:
     if isinstance(event, agent.events.Cmd):
         return problem("Bash", {"command": event.text}, read_only)
     if isinstance(event, agent.events.Tool):
         return problem("Edit" if event.name == "edit" else event.name, {"path": event.arg}, read_only)
     return None
+
+
+class Filter:
+    """Adapt typed violations to the shelf's string callback without losing their reason."""
+
+    def __init__(self, read_only: bool) -> None:
+        self.read_only = read_only
+        self.hit: agent.Outcome | None = None
+
+    def __call__(self, event: Any) -> str | None:
+        hit = stream_policy(event, self.read_only)
+        if hit and self.hit is None:
+            self.hit = hit
+        return hit.detail if hit else None
 
 
 def instructions(cwd: str) -> str:
@@ -94,9 +109,9 @@ def main():
         data = json.load(sys.stdin)
         why = problem(data.get("tool_name"), data.get("tool_input") or {}, "--read-only" in sys.argv)
     except (ValueError, TypeError, AttributeError):
-        why = "invalid hook input"
+        why = agent.Outcome("policy", "invalid hook input", "ours")
     if why:
-        print("blocked by delegate: " + why, file=sys.stderr)
+        print("blocked by delegate: " + ("secret path: " if why.reason == "secrets" else "") + why.detail, file=sys.stderr)
     return 2 if why else 0
 
 

@@ -27,6 +27,7 @@ The JSON console API and Host/Origin-protected loopback page read the same regis
 MCP EOF or termination closes its listener, while each detached finite supervisor stays with its worker.
 Stop validates native PID/start/boot identity through stream-proc; unknown identity is never permission to signal.
 A missing result never means success. Strong custody after supervisor SIGKILL remains a shelf limitation.
+Gone processes get a two-second registry grace for the supervisor's final result; reused identities interrupt immediately.
 
 Evidence uses any-agent 0.25's `Timeline(output_cap=1500)`: finished command records carry `out` (tail), `out_cut`, and
 `reason`, classified from the full reported output before truncation. Codex supplies combined stdout/stderr as seen by the AI;
@@ -72,6 +73,8 @@ the worker but may already have executed. The existing git snapshots compare HEA
 a non-write run with `git_violation` prepends `wrote files despite read-only role` to `problems` (still at most five).
 These text filters are accident filters, not credential isolation or guaranteed write prevention. A pre-execution command authorizer is
 future work. Signals go through stream-proc only.
+Policy stops preserve their detail with reasons `read_only`, `secrets` (actual path arguments), or `policy` (git/process rules).
+Heredoc source, printed text and search expressions do not count as secret path arguments. Sessions and console show the stop detail.
 
 Dependencies are declared in `pyproject.toml` and locked in `uv.lock`; shelf packages come by immutable git tag;
 no vendoring; the plugin starts through `launch.sh` and needs uv and git on the machine.

@@ -128,17 +128,16 @@ class MCP(unittest.TestCase):
         notify = result["content"][0]["text"].split("Notify: ")[1]
         self.assertEqual(shlex.split(notify), [interpreter, "-B", str(script.resolve()), "wait", directory.name])
 
-    def test_wait_does_not_believe_a_momentary_interrupted(self):
+    def test_wait_uses_registry_grace_for_a_late_result(self):
         _, directory = self.create(state="running")
-        state = self.registry.read(directory, "state.json")
-        self.registry.put(directory, "state.json", state | {"state": "interrupted"})
         done = {"state": "done", "transcript": {"path": "/x/t.jsonl", "unavailable": None}, "summary": {"text": "LATE ANSWER"}}
 
         def land(_seconds):  # the worker's own result arrives while wait is still in doubt
             self.registry.finish(directory, done)
 
         out = StringIO()
-        with patch("delegate.__main__.time.sleep", side_effect=land), redirect_stdout(out):
+        with (patch("delegate.registry.observation", return_value="gone"),
+              patch("delegate.__main__.time.sleep", side_effect=land), redirect_stdout(out)):
             self.assertEqual(cli.wait(directory.name, 0), 0)
         self.assertIn("LATE ANSWER", out.getvalue())
 

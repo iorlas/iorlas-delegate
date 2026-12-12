@@ -11,6 +11,14 @@ BENIGN = {"rg": "no match", "grep": "no match", "egrep": "no match", "fgrep": "n
 OK = {"ok", *BENIGN.values()}
 DIAGNOSTICS = {"denied": "sandbox denial", "crashed": "crash", "missing_tool": "missing tool",
                "missing_file": "missing file", "network": "network failure"}
+STOP_LABELS = {"read_only": "read-only violation", "secrets": "secret path", "policy": "policy violation"}
+
+
+def failure_text(outcome: Record | None) -> str:
+    if not outcome:
+        return ""
+    label = STOP_LABELS.get(outcome["reason"], outcome["reason"].replace("_", " "))
+    return label + (": " + outcome["detail"] if outcome.get("detail") else "")
 
 
 def command_word(text: str) -> str:

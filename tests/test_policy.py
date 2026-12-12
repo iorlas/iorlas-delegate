@@ -92,11 +92,53 @@ class Policy(unittest.TestCase):
 
     def test_stream_policy_retains_secret_text_checks_and_filters_tools(self):
         secret_command = "cat ~/" + ".s" + "sh/private-key"
-        for event in (Cmd(id="a", text=secret_command), Msg(text=secret_command)):
-            self.assertTrue(policy.stream_policy(event, read_only=True))
-            self.assertTrue(policy.stream_policy(event))
+        event = Cmd(id="a", text=secret_command)
+        for read_only in (True, False):
+            violation = policy.stream_policy(event, read_only=read_only)
+            assert violation is not None
+            self.assertEqual(violation.reason, "secrets")
+        self.assertIsNone(policy.stream_policy(Msg(text=secret_command)))
         self.assertTrue(policy.stream_policy(Tool(id="a", name="edit", arg="file"), read_only=True))
         self.assertIsNone(policy.stream_policy(Tool(id="a", name="edit", arg="file")))
+
+    def test_secret_mentions_are_data_but_path_arguments_are_blocked(self):
+        for path in ("~/.ssh", "$HOME/.aws", "${HOME}/.ssh", "/Users/someone/.ssh", "/home/someone/.aws", ".env"):
+            for command in (f'echo "{path}"', f"rg '{path}' src", f"rg -e '{path}' src",
+                            f"rg --glob '*.py' '{path}' src", f"rg -g'*.py' '{path}' src",
+                            f"python -c \"print('{path}')\"", f"python - <<'PY'\npath = '{path}'\nPY"):
+                with self.subTest(command=command):
+                    self.assertIsNone(secret_hit(command))
+                    self.assertIsNone(policy.problem("Bash", {"command": command}, False))
+            for command in (f"cat {path}", f"cp x {path}/y", f"ls {path}", f"cd {path} && cat config",
+                            f"rg needle {path}", f"rg -f {path} needle.txt"):
+                with self.subTest(command=command):
+                    self.assertTrue(secret_hit(command))
+        self.assertIsNone(policy.problem("Grep", {"pattern": ".ssh", "path": "src"}, False))
+        self.assertTrue(policy.problem("Read", {"file_path": "/r/.env"}, False))
+        self.assertTrue(policy.problem("Read", {"file_path": "/r/with spaces/.env"}, False))
+        for command in ('cat "/r/with spaces/.env"', 'echo x <~/.ssh/config', 'echo x >~/.ssh/config'):
+            self.assertTrue(secret_hit(command), command)
+
+    def test_worker_preserves_policy_stop_reason_and_detail(self):
+        brief = Path.home() / "brief"
+        brief.write_text("inspect")
+        request = Request("codex", "", "", str(Path.home()), str(brief), exe="/fake")
+        registry = worker.Registry()
+        with patch("delegate.registry.identity", return_value={}):
+            directory = registry.create(request)
+        request = replace(request, harness_root=str(directory / "harness"))
+        sink = worker.ActivitySink(registry, directory, "a", 10000)
+        for command, reason, detail in (("echo x > file", "read_only", "output redirection or command substitution"),
+                                        ("cat ~/.ssh/config", "secrets", ".ssh"), ("git push", "policy", "git push")):
+            def run(harness, spec, timeout, hooks, *, live, policy, command=command):
+                supervisor = agent.Supervisor(harness, policy=policy)
+                self.assertTrue(supervisor.feed([Cmd(id="cmd", text=command)]))
+                return supervisor.out
+
+            with patch("delegate.worker.agent.run", side_effect=run):
+                result = worker.run_attempt(registry, directory, request, {"attempt_id": "a"}, sink, "brief")
+            self.assertEqual(result["state"], "failed")
+            self.assertEqual(result["outcome"], {"reason": reason, "detail": detail, "source": "ours"})
 
     def test_open_codex_stream_requests_stop_for_non_write_commands(self):
         brief = Path.home() / "brief"

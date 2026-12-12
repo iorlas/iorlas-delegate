@@ -160,7 +160,9 @@ class Data:
             "stop_requested": bool(raw.get("stop_requested")),
             "last_activity_at": summary["last_activity_at"] or raw.get("started_at") or raw["created_at"],
             "tokens": {key: tokens.get(key) for key in ("in", "cached", "out")} if any(v is not None for v in tokens.values()) else None,
-            "commands": summary["commands"], "problems": raw.get("problems") or summary["problems"],
+            "commands": summary["commands"],
+            "problems": (([evidence.failure_text(raw["outcome"])] if raw.get("outcome") else [])
+                         + (raw.get("problems") or summary["problems"]))[:5],
         }
 
     def overview(self) -> Record:

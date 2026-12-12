@@ -10,7 +10,6 @@ import threading
 import time
 import uuid
 from dataclasses import asdict, replace
-from functools import partial
 from pathlib import Path
 from typing import override
 
@@ -168,11 +167,12 @@ def run_attempt(registry: Registry, directory: Path, request: Request, state: Re
                 result["outcome"] = {"reason": "unavailable", "detail": detail}
                 raise ValueError("harness not ready: " + detail)
         spec = launch_spec(harness, request, state, env, exe, brief)
-        raw = agent.run(
-            harness, spec, request.timeout, hooks, live=sink, policy=partial(policy.stream_policy, read_only=not request.write)
-        )
+        guard = policy.Filter(read_only=not request.write)
+        raw = agent.run(harness, spec, request.timeout, hooks, live=sink, policy=guard)
         summary = raw.summary
         why = outcome(raw)
+        if why and why.reason == "secrets" and guard.hit:
+            why = why._replace(reason=guard.hit.reason)
         ref_value = summary.res.get("ref")
         vendor_ref = ref_value if isinstance(ref_value, str) else None
         result.update(

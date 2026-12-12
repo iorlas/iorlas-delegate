@@ -167,6 +167,7 @@ class Registry:
                     "session_dir": str(directory),
                     "transcript": result.get("transcript", {"path": None, "unavailable": "no result recorded"}),
                     "problems": result.get("problems", []),
+                    "outcome": result.get("outcome"),
                     "tokens": {key: (result.get("summary", {}).get("res", {}).get("tokens") or {}).get(key)
                                for key in ("in", "cached", "out")},
                     "turns": result.get("summary", {}).get("res", {}).get("turns"),
@@ -181,11 +182,15 @@ class Registry:
         if state.get("worker"):
             identities.append(state["worker"])
         seen = [observation(raw) for raw in identities]
-        if any(kind in ("gone", "different_process") for kind in seen):
-            state.update(state="interrupted", interrupted_at=time.time())
+        now = time.time()
+        dead = "gone" in seen
+        if "different_process" in seen or (dead and now - state.setdefault("dead_since", now) >= 2):
+            state.update(state="interrupted", interrupted_at=now)
         elif "unknown" in seen or state["state"] in ("done", "failed", "stopped"):
             state["state"] = "unknown"
-        state["updated_at"] = time.time()
+        if not dead:
+            state.pop("dead_since", None)
+        state["updated_at"] = now
         self.put(directory, "state.json", state)
 
     def parents(self) -> list[str]:
