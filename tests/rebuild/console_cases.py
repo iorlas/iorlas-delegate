@@ -26,7 +26,7 @@ class PingReply(io.BytesIO):
 
 
 def command(identifier, reason="ok", text="make", code=0, **extra):
-    return {"k": "command", "s": "finished", "id": identifier, "t": text, "x": code, "reason": reason, **extra}
+    return {"k": "command", "s": "finished", "at": 0, "id": identifier, "t": text, "x": code, "reason": reason, **extra}
 
 
 def token_event(at, outgoing, incoming=100, cached=50):
@@ -222,7 +222,7 @@ class Console(unittest.TestCase):
         tokens = {"in": 1000, "cached": 700, "out": 50}
         self.registry.finish(directory, {"state": "done", "actual_model": "actual", "summary": {"res": {"tokens": tokens}}})
         self.write_activity(directory, [command("one", s="running"), command("one", at=NOW - 20, d=2000),
-                                        command("two", "failed", "rg no_match", 1), command("three", "denied", "rg private", 1),
+                                        command("two", "no_match", "rg no_match", 1), command("three", "denied", "rg private", 1),
                                         {"k": "message", "t": "message", "at": NOW - 10}])
         row = self.overview()["rows"][0]
         expected = set(console.FIELDS) | {
@@ -305,7 +305,7 @@ class Console(unittest.TestCase):
         transcript = {"path": None, "unavailable": HOSTILE}
         self.registry.finish(directory, {"state": "done", "summary": {"text": answer}, "activity_capped": True,
                                          "transcript": transcript})
-        self.write_activity(directory, [command("one", "failed", "rg search", 1, at=12, d=100, out="x" * 1600, out_cut=True, w=5)])
+        self.write_activity(directory, [command("one", "no_match", "rg search", 1, at=12, d=100, out="x" * 1600, out_cut=True, w=5)])
         code, headers, body = self.request("/api/session?id=" + directory.name)
         self.assertEqual(code, 200)
         self.assertEqual(headers["Content-Type"], "application/json")

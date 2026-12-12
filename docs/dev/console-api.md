@@ -55,6 +55,8 @@ The React console (console/, built to console/dist, committed) is the only clien
 ## Activity item (existing keys plus)
 `k` (message|command), `s` (running|finished), `t`, `at` (start), `d` (ms, finished command), `x` (exit code|null), `id`, `o` (output tail, <=1500 chars, optional), `cut` (bool), `reason` (ok|failed|denied|crashed|missing_tool|missing_file|network|no_match|differs|false), `w` (any-agent's gap field, optional), `n` (line index, added by the server).
 
+Command reasons are recorded by any-agent before display truncation and returned unchanged; absent reasons remain unknown.
+
 ## Turns
 `turns` come from the Codex rollout's per-turn `token_count` events (`last_token_usage`), empty list when the transcript is missing or the harness gives none. any-agent’s `rollout_turns` deduplicates repeated running totals and reports each request’s preceding `turn_context` model.
 `duration` is seconds since the previous valid report (null for the first/nonpositive interval), including tool/idle time.

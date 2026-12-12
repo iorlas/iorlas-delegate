@@ -11,6 +11,7 @@ from pathlib import Path
 from statistics import median
 
 from any_agent import RolloutTurn, rollout_turns
+from any_agent.activity import decode
 
 from . import evidence, quota
 from .jsonl import complete_records
@@ -43,13 +44,13 @@ def activity_summary(path: Path, signature: tuple[int, int]) -> Record:
     """Only a compact summary is retained, keyed by activity mtime and size, rather than every session's full log."""
     items, _ = activity(path)
     finished = evidence.finished_commands(items)
-    failed = [item for item in finished if evidence.command_result(item) not in evidence.OK | {None}]
+    failed = [item for item in finished if (meaning := item.exit_meaning) is not None and meaning.kind == "failed"]
     times = [number(item["at"]) + max(0, number(item.get("d"))) / 1000 for item in items if number(item.get("at"))]
     return {
         "commands": {"total": len(finished), "failed": len(failed)},
         "last_activity_at": max(times, default=None),
         "problems": evidence.problems(items),
-        "reasons": {evidence.command_result(item) for item in finished},
+        "reasons": {item.reason for item in finished},
     }
 
 
@@ -224,9 +225,9 @@ class Data:
 
 def activity_item(raw: Record) -> Record:
     item = {key: raw[key] for key in ("k", "s", "t", "at", "d", "x", "id", "w", "n") if key in raw}
-    reason = evidence.command_result(raw)
-    if reason:
-        item["reason"] = reason.replace(" ", "_")
+    decoded = decode(json.dumps(raw))
+    if decoded and (meaning := decoded.exit_meaning):
+        item["reason"] = meaning.reason
     output = raw.get("out", raw.get("o"))
     if isinstance(output, str):
         item["o"] = output[-1500:]

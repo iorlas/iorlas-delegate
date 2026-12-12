@@ -19,7 +19,7 @@ HOSTILE = '</script><img src=x onerror="alert(1)"> &'
 
 
 def command(text="make", reason="failed", code=1, **extra):
-    return {"k": "command", "s": "finished", "t": text, "reason": reason, "x": code, **extra}
+    return {"k": "command", "s": "finished", "at": 0, "t": text, "reason": reason, "x": code, **extra}
 
 
 class Evidence(unittest.TestCase):
@@ -45,28 +45,53 @@ class Evidence(unittest.TestCase):
         self.registry = Registry()
         self.directory = self.registry.create(Request("claude", "model", "high", str(project), str(brief), exe="/fixture/claude"))
 
-    def test_benign_exit_table_and_only_last_command_word(self):
-        for tool, label in evidence.BENIGN.items():
-            for text in (f"{tool} x", f"cd 'a b' && {tool} x", f"cat x && {tool} x", f"false; {tool} x",
-                         f"cd a && printf x; /usr/bin/{tool} x", f'{tool} "&&"', f'{tool} ";"', f'{tool} --regexp="a && b"',
-                         f"{tool} x;", f"{tool};",
-                         f"{tool} x; # comment", f"{tool} x # comment && make",
-                         f"{tool} \\; x", f"{tool} \\&\\& x"):
-                with self.subTest(text=text):
-                    self.assertEqual(evidence.command_result(command(text)), label)
-                    self.assertEqual(evidence.problems([command(text)]), [])
-            for reason in evidence.DIAGNOSTICS:
-                self.assertEqual(evidence.command_result(command(f"{tool} x", reason)), reason)
-            self.assertEqual(evidence.command_result(command(f"{tool} x", code=2)), "failed")
-        for text in ("echo rg", "printf grep", "rg x && make", "grep x; false", "test x && cd a", "rg x | cat", "rg x || false",
-                     "rg 'unterminated", "rg x &&", "diffuser a b"):
-            with self.subTest(text=text):
-                self.assertEqual(evidence.command_result(command(text)), "failed")
-        self.assertIsNone(evidence.command_result({"t": "make", "x": 1}))
-        self.assertEqual(evidence.problems([command(reason=None)]), [])  # raw status alone is not evidence
+    def test_recorded_meanings_reach_problems_and_console(self):
+        sink = ActivitySink(self.registry, self.directory, "one", 100000)
+        cases = [
+            ("rg x", 1, "", "no_match"), ("diff a b", 1, "", "differs"),
+            ("test -f x", 1, "", "false"), ("make", 0, "", "ok"),
+            ("rg x", 1, "Permission denied", "denied"), ("make", 2, "", "failed"),
+            ("make", None, None, None),
+        ]
+        for i, (text, code, output, _reason) in enumerate(cases):
+            sink.feed(events.CmdEnd(id=str(i), text=text, exit=code, out=output))
+        records = self.registry.activity(self.directory.name)
+        self.assertEqual([item.get("reason") for item in records], [case[3] for case in cases])
+        self.assertEqual([console.activity_item(item).get("reason") for item in records], [case[3] for case in cases])
+        self.assertEqual(evidence.problems(records), ["2 of 7 commands failed", "sandbox denial"])
+        # Stored reasons are authoritative, even when the command text suggests a benign exit.
+        self.assertEqual(evidence.problems([command("rg x")]), ["1 of 1 commands failed"])
+        self.assertEqual(evidence.problems([command(reason=None)]), [])
+
+    def test_fold_keeps_attempt_scopes_idless_commands_and_recorded_fields(self):
+        first = command("rg x", "no_match", id="one:cmd", out="tail", out_cut=True, d=17)
+        items = [first | {"s": "running"}, first, first,
+                 command(id="two:cmd"), command(id="pending", s="running"),
+                 command(reason=None), command(reason=None), {"k": "command"}]
+        folded = evidence.finished_commands(items)
+        self.assertEqual([item.id for item in folded], ["one:cmd", "two:cmd", None, None])
+        self.assertEqual((folded[0].output, folded[0].output_truncated, folded[0].duration_ms), ("tail", True, 17))
+        meaning = folded[0].exit_meaning
+        assert meaning is not None
+        self.assertEqual(meaning.kind, "benign")
+        self.assertEqual(evidence.problems(items), ["1 of 4 commands failed"])
+
+    def test_truncated_command_keeps_full_exit_meaning_across_attempts(self):
+        text = "rg " + "x" * 700 + " && make"
+        for attempt in ("one", "two"):
+            sink = ActivitySink(self.registry, self.directory, attempt, 100000)
+            sink.feed(events.Cmd(id="cmd", text=text))
+            sink.feed(events.CmdEnd(id="cmd", text=text, exit=1, out=""))
+        records = self.registry.activity(self.directory.name)
+        self.assertNotIn("make", records[1]["t"])
+        self.assertEqual(records[1]["reason"], "failed")
+        self.assertEqual(evidence.problems(records), ["2 of 2 commands failed"])
+        summary = console.activity_summary(sink.path, console.stamp(sink.path))
+        self.assertEqual(summary["commands"], {"total": 2, "failed": 2})
+        self.assertEqual(console.activity_item(records[1])["reason"], "failed")
 
     def test_problem_counts_dedup_diagnostics_and_cap(self):
-        items = [command("rg x"), command("make", code=0, reason="ok"), command(id="same", s="running"),
+        items = [command("rg x", "no_match"), command("make", code=0, reason="ok"), command(id="same", s="running"),
                  command(id="same", reason="denied"), command(reason="denied"), command(reason="crashed"),
                  command("python -m playwright", reason="missing_tool", out="No module named 'playwright'"),
                  command(reason="missing_file"), command(reason="network"), {"k": "message", "t": "permission denied"}]
@@ -98,6 +123,8 @@ class Evidence(unittest.TestCase):
         self.assertEqual(records[1]["out"], output[-1500:])
         self.assertTrue(records[1]["out_cut"])
         self.assertEqual(records[1]["reason"], "denied")  # classified before output was cut
+        self.assertEqual(evidence.problems(records), ["1 of 3 commands failed", "sandbox denial"])
+        self.assertEqual(console.activity_item(records[1])["reason"], "denied")
         self.assertEqual(records[2]["out"], "")
         self.assertNotIn("out", records[3])
         self.assertNotIn("reason", records[3])
