@@ -15,19 +15,20 @@ from typing import override
 
 import any_agent as agent
 from any_agent.activity import Timeline, encode
-from any_agent.events import HarnessEvent
+from any_agent.events import HarnessEvent, Msg
 from any_agent.procs import Worker
 from child_env import scrub
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
 from . import evidence, git, harnesses, policy, routing
+from .environment import LAUNCHER_ENV, without_launcher_env
 from .registry import _MUTEX, Record, Registry, Request, identity, owner_label
 
 
 def spawn(request: Request) -> str:
     registry = Registry()
     directory = registry.create(request)
-    env = dict(os.environ)
+    env = without_launcher_env(dict(os.environ))
     env["DELEGATE_DATA_DIR"] = str(registry.root)
     env["CLAUDE_CODE_SESSION_ID"] = registry.parent
     env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
@@ -62,6 +63,7 @@ class ActivitySink(agent.NullSink):
         self.size = 0
         self.capped = False
         self.errors: list[str] = []
+        self.final_text = ""
         self.mutex = threading.Lock()
         self.path.touch(mode=0o600)
 
@@ -69,6 +71,8 @@ class ActivitySink(agent.NullSink):
     def feed(self, e: HarnessEvent) -> None:
         # Pump callbacks must never raise. Persistence trouble is carried in the result.
         with self.mutex:
+            if isinstance(e, Msg) and e.final and e.text:
+                self.final_text = e.text
             try:
                 for item in self.timeline.add(e, time.time()):
                     line = (encode(item) + "\n").encode()
@@ -95,7 +99,7 @@ def outcome(raw: agent.RunOutcome) -> agent.Outcome | None:
     return why
 
 
-def transcript(harness: agent.Harness, env: dict[str, str], ref: str | None) -> Record:
+def transcript(harness: agent.Harness, env: dict[str, str], ref: str | None, problems: list[str]) -> Record:
     try:
         harness.export(env)
         path = harness.transcript(ref)
@@ -103,7 +107,38 @@ def transcript(harness: agent.Harness, env: dict[str, str], ref: str | None) -> 
             return {"path": path, "unavailable": None}
         return {"path": None, "unavailable": "harness supplied no existing transcript"}
     except Exception as exc:
+        problems.append(f"post-processing failed: {exc}")
         return {"path": None, "unavailable": f"export: {exc}"}
+
+
+def attempt_result(raw: agent.RunOutcome, guard: policy.Filter) -> Record:
+    summary = raw.summary
+    why = outcome(raw)
+    if why and why.reason == "secrets" and guard.hit:
+        why = why._replace(reason=guard.hit.reason)
+    ref_value = summary.res.get("ref")
+    return {
+        "state": "failed" if why else "done",
+        "outcome": why._asdict() if why else None,
+        "summary": asdict(summary),
+        "actual_model": summary.model,
+        "actual_effort": summary.effort,
+        "harness_version": summary.harness_version,
+        "raw_rc": raw.rc,
+        "stop": raw.stop,
+        "timed_out": raw.timed_out,
+        "vendor_ref": ref_value if isinstance(ref_value, str) else None,
+    }
+
+
+def attempt_error(result: Record, exc: BaseException, sink: ActivitySink, guard: policy.Filter) -> None:
+    result["error"] = f"{type(exc).__name__}: {exc}"
+    text = result.get("summary", {}).get("text") or sink.final_text
+    if isinstance(exc, Exception) and text and not guard.hit:
+        result.update(state="done", outcome=None)
+        result.setdefault("summary", asdict(agent.Summary(text=text)))
+        result["problems"].append(f"post-processing failed: {exc}")
+        result["transcript"] = {"path": None, "unavailable": f"post-processing failed: {exc}"}
 
 
 def launch_spec(harness: agent.Harness, request: Request, state: Record, env: dict[str, str], exe: str, brief: str) -> agent.LaunchSpec:
@@ -132,7 +167,7 @@ def launch_spec(harness: agent.Harness, request: Request, state: Record, env: di
 
 def run_attempt(registry: Registry, directory: Path, request: Request, state: Record, sink: ActivitySink, brief: str) -> Record:
     """Run exactly one candidate; preserve its outcome before any fallback."""
-    env = scrub(dict(os.environ))
+    env = scrub(dict(os.environ), drop=LAUNCHER_ENV)
     harness = harnesses.make(request.harness, env, registry.safe(Path(request.harness_root)))
     errors: list[str] = []
     hooks = agent.RunHooks(unattended=False)
@@ -142,6 +177,7 @@ def run_attempt(registry: Registry, directory: Path, request: Request, state: Re
         "model": request.model,
         "effort": request.effort,
         "state": "failed",
+        "problems": [],
         "transcript": {"path": None, "unavailable": "run did not finish"},
     }
 
@@ -169,27 +205,10 @@ def run_attempt(registry: Registry, directory: Path, request: Request, state: Re
                 raise ValueError("harness not ready: " + detail)
         spec = launch_spec(harness, request, state, env, exe, brief)
         raw = agent.run(harness, spec, request.timeout, hooks, live=sink, policy=guard)
-        summary = raw.summary
-        why = outcome(raw)
-        if why and why.reason == "secrets" and guard.hit:
-            why = why._replace(reason=guard.hit.reason)
-        ref_value = summary.res.get("ref")
-        vendor_ref = ref_value if isinstance(ref_value, str) else None
-        result.update(
-            state="failed" if why else "done",
-            outcome=why._asdict() if why else None,
-            summary=asdict(summary),
-            actual_model=summary.model,
-            actual_effort=summary.effort,
-            harness_version=summary.harness_version,
-            raw_rc=raw.rc,
-            stop=raw.stop,
-            timed_out=raw.timed_out,
-            vendor_ref=vendor_ref,
-            transcript=transcript(harness, spec.env, vendor_ref or harness.evidence.ref),
-        )
+        result.update(attempt_result(raw, guard))
+        result["transcript"] = transcript(harness, spec.env, result["vendor_ref"] or harness.evidence.ref, result["problems"])
     except BaseException as exc:
-        result.update(error=f"{type(exc).__name__}: {exc}")
+        attempt_error(result, exc, sink, guard)
     finally:
         try:
             harness.cleanup()
@@ -197,7 +216,7 @@ def run_attempt(registry: Registry, directory: Path, request: Request, state: Re
             errors.append(f"cleanup: {exc}")
     result.update(
         stops=[asdict(report) for report in hooks.stops], persistence_errors=errors, activity_capped=sink.capped,
-        ended_at=time.time(), policy_findings=guard.findings, problems=evidence.policy_problems(guard.findings),
+        ended_at=time.time(), policy_findings=guard.findings, problems=result["problems"] + evidence.policy_problems(guard.findings),
     )
     return result
 
@@ -249,6 +268,7 @@ def execute(directory: Path) -> None:
             registry.put(directory, "request.json", asdict(request))
             registry.put(directory, "state.json", state)
         sink.timeline = Timeline(scope=state["attempt_id"] + ":", output_cap=1500)
+        sink.final_text = ""
         brief += (
             "\nPrevious unavailable or quota-limited attempt (may have changed files): inspect existing work before continuing.\n"
             + json.dumps(result)

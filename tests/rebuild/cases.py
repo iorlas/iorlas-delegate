@@ -1,5 +1,6 @@
 """Hermetic process integration; no installed CLIs, accounts, git or network."""
 
+import json
 import os
 import subprocess
 import sys
@@ -108,6 +109,80 @@ class Core(unittest.TestCase):
         self.assertTrue(result["activity_capped"])
         self.assertLessEqual((directory / "activity.jsonl").stat().st_size, 1)
         self.assertEqual(self.registry.activity(session), [])
+
+    def test_launcher_environment_never_reaches_supervisor_or_worker(self):
+        names = ("UV_PROJECT_ENVIRONMENT", "VIRTUAL_ENV", "VIRTUAL_ENV_PROMPT", "UV_CACHE_DIR")
+        script = self.exe.read_text().splitlines()
+        script.insert(1, f"import os; assert not set({names!r}) & os.environ.keys()")
+        self.exe.write_text("\n".join(script) + "\n")
+        with patch.dict(os.environ, dict.fromkeys(names, "/launcher-only")), patch(
+            "delegate.worker.subprocess.Popen", wraps=subprocess.Popen
+        ) as popen:
+            _, directory = self.launch()
+            self.assertFalse(set(names) & popen.call_args.kwargs["env"].keys())
+            self.assertEqual(self.result(directory)["state"], "done")
+
+    def test_entry_imports_clear_launcher_environment_before_other_children(self):
+        for module in ("delegate.server", "delegate.worker"):
+            with self.subTest(module=module):
+                run = subprocess.run(
+                    [sys.executable, "-B", "-c", f"import {module}; import os; "
+                     "assert not any(k.startswith('UV_') or k == 'VIRTUAL_ENV' for k in os.environ)"],
+                    env=dict(os.environ, UV_PROJECT_ENVIRONMENT="/launcher-only", VIRTUAL_ENV="/launcher-only", UV_CACHE_DIR="/uv"),
+                    capture_output=True, text=True, timeout=10, check=False,
+                )
+                self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_direct_execute_scrubs_launcher_environment(self):
+        directory = self.registry.create(self.request)
+        real = agent.ClaudeHarness(env=dict(os.environ))
+        with (
+            patch.dict(os.environ, UV_PROJECT_ENVIRONMENT="/launcher-only", VIRTUAL_ENV="/launcher-only"),
+            patch("delegate.worker.harnesses.make", return_value=real),
+            patch.object(real, "launch_spec", wraps=real.launch_spec) as launch,
+        ):
+            execute(directory)
+        self.assertNotIn("UV_PROJECT_ENVIRONMENT", launch.call_args.args[0].env)
+        self.assertNotIn("VIRTUAL_ENV", launch.call_args.args[0].env)
+        self.assertEqual(self.result(directory)["state"], "done")
+
+    def test_post_processing_failure_keeps_finished_answer(self):
+        message = json.dumps({"type": "assistant", "message": {
+            "stop_reason": "end_turn", "content": [{"type": "text", "text": "fake answer"}],
+        }})
+        result_event = json.dumps({"type": "result", "result": "fake answer", "is_error": False})
+        self.exe.write_text(
+            f"#!{sys.executable}\nimport sys\nsys.stdin.read()\nprint({message!r}, flush=True)\n"
+            f"print({result_event!r}, flush=True)\n"
+        )
+        for stage in ("export", "summary"):
+            with self.subTest(stage=stage):
+                directory = self.registry.create(replace(self.request, activity_cap=1))
+                real = agent.ClaudeHarness(env=dict(os.environ))
+                with (
+                    patch("delegate.worker.harnesses.make", return_value=real),
+                    patch.object(real, stage, side_effect=ImportError("vendor unavailable")),
+                ):
+                    execute(directory)
+                result = self.result(directory)
+                self.assertEqual(result["state"], "done")
+                self.assertEqual(result["summary"]["text"], "fake answer")
+                self.assertIn("post-processing failed: vendor unavailable", result["problems"])
+                self.assertNotEqual(result["transcript"]["unavailable"], "run did not finish")
+                self.assertEqual(self.registry.status(directory.name)["answer_preview"], "fake answer")
+
+    def test_summary_failure_without_final_answer_stays_failed(self):
+        self.exe.write_text(f"#!{sys.executable}\nimport sys\nsys.stdin.read()\n")
+        directory = self.registry.create(self.request)
+        real = agent.ClaudeHarness(env=dict(os.environ))
+        with (
+            patch("delegate.worker.harnesses.make", return_value=real),
+            patch.object(real, "summary", side_effect=ImportError("vendor unavailable")),
+        ):
+            execute(directory)
+        result = self.result(directory)
+        self.assertEqual(result["state"], "failed")
+        self.assertNotIn("summary", result)
 
     def test_parent_isolation_in_same_cwd(self):
         session, directory = self.launch()
