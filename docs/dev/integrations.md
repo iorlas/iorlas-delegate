@@ -24,6 +24,10 @@ alternates on the same harness. Readiness is checked again before each launch; a
 `finish_attempt` owns execution classification, transcript export and cleanup. Delegate projects its typed problems
 into JSON with stage, exception type and message, retaining the existing human diagnostics and policy reason remapping.
 A separately observed final answer survives ordinary post-processing failures; a policy hit suppresses that recovery.
+Any-agent 0.28.1 reports summary-construction failures with stage `summary`, preserving raw execution evidence.
+Without a final answer the attempt stays failed. Delegate retains `summary` when it carries answer text, output tail,
+a measured return code (including zero), vendor reference or reported token counts; an empty summary is omitted.
+This projection applies to the session result, its `attempts` copies and persisted attempt records.
 Each attempt saves its outcome, vendor ref, usage and transcript information after cleanup, before fallback.
 An uncertain write is read back before fallback; a missing or different record ends the session as unknown without replaying it.
 Cancellation persists the interrupted attempt and finalizes the session before propagating, including cleanup failures.
@@ -31,8 +35,8 @@ Readiness evidence admits ready candidates and explicitly unverified Pi only; ot
 result and is instructed to inspect any partial work before continuing. Resume pins the last selected harness/model/ref;
 it does not reroute. Generic OpenCode has an empty model suggestion (native default); named providers retain fixed IDs.
 
-Pi uses any-agent 0.28.0's `PiHarness` and `PiAccess(trust_project=False)`. All shelf sources share the immutable
-`any-agent-v0.28.0` tag: it contains the latest tagged app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
+Pi uses any-agent 0.28.1's `PiHarness` and `PiAccess(trust_project=False)`. All shelf sources share the immutable
+`any-agent-v0.28.1` tag: it contains the latest tagged app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
 process-lock 0.6.0, stream-proc 0.20.0 and any-shell-policy 0.2.1, keeping workspace dependency sources coherent.
 `model="pi"` selects the native provider/model; `model="pi:provider/model-id"` passes that id through unchanged.
 Pi is absent from default tiers. An explicit request outside configured tiers starts with Pi and falls back within the role's tier.
@@ -112,7 +116,7 @@ Rows include every live session or session created within 30 days, newest first,
 `GET /api/session?id=<32 hex>&after=<line index>` adds full answer, brief (max 32,000 characters), activity, `next`, `capped`,
 transcript, session directory and per-turn tokens. Offsets count complete physical lines, including corrupt lines; torn tails retry.
 `capped` reports the worker's activity capture cap. Codex turns come only from result transcript paths, cached by path/mtime/size;
-any-agent 0.28.0 owns `rollout_turns` parsing, repeated-total deduplication, per-report model attribution and measured durations.
+any-agent 0.28.1 owns `rollout_turns` parsing, repeated-total deduplication, per-report model attribution and measured durations.
 Speed uses the seven-day median of output tokens divided by each report’s positive duration, with sample count;
 this includes tool/idle time. Missing durations or output supply no sample; shared resumed transcripts contribute once.
 Quota discovery and labels stay in delegate; `quota_windows` validates each window independently and delegate selects the newest
