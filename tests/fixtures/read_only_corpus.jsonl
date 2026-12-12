@@ -16,7 +16,7 @@
 {"command": "wc -l src/delegate/shell.py"}
 {"command": "rg -n \"def \" src/delegate/worker.py"}
 {"command": "sed -n '1,320p' src/delegate/worker.py"}
-{"command": "cat CLAUDE.md docs/dev/constitution.md docs/dev/integrations.md src/delegate/policy.py src/delegate/shell.py"}
+{"command": "cat AGENTS.md docs/dev/constitution.md docs/dev/integrations.md src/delegate/policy.py src/delegate/shell.py"}
 {"command": "cat src/delegate/server.py src/delegate/routing.py src/delegate/worker.py src/delegate/evidence.py src/delegate/__main__.py src/delegate/registry.py"}
 {"command": "cat src/delegate/policy.py src/delegate/shell.py src/delegate/server.py"}
 {"command": "cat src/delegate/worker.py src/delegate/routing.py"}
@@ -92,7 +92,7 @@
 {"command": "command -v uv; rg -n 'pieces|case|grammar' tests/test_read_only_shell.py tests/test_policy.py; rg -n 'ruff|target-version' pyproject.toml"}
 {"command": "git diff --check; git diff --stat"}
 {"command": "git diff -- src/delegate/matchers.py"}
-{"command": "cat CLAUDE.md docs/dev/constitution.md docs/dev/integrations.md .agents/skills/beads/SKILL.md"}
+{"command": "cat AGENTS.md docs/dev/constitution.md docs/dev/integrations.md .agents/skills/beads/SKILL.md"}
 {"command": "bd prime"}
 {"command": "rg --files -g '*python*' -g '!uv.lock' -g '!*png' -g '!console/package-lock.json' | head; command -v python3; ls -d .venv/bin/python*; cat tests/rebuild/evidence_cases.py; sed -n '1,110p' src/delegate/console.py; sed -n '235,250p' src/delegate/registry.py; rg -n 'heredoc_only_hit|without_excluded' src tests; cat src/delegate/shell.py | tail -65; bd update delegate-3mh --claim"}
 {"command": ".venv/bin/python -c 'import inspect, any_agent as a; print(inspect.getsource(a.RunOutcome)); print(inspect.getsource(a.Outcome)); print(inspect.getsource(a.Supervisor.feed))'; sed -n '250,265p' src/delegate/registry.py; sed -n '120,165p' src/delegate/console.py; cat console/src/SessionView.tsx | sed -n '45,66p'; cat tests/test_rules.py | head -110"}
@@ -123,8 +123,8 @@
 {"command": "sed -n '1,180p' tests/test_policy.py && sed -n '1,140p' tests/test_routing.py && sed -n '1,120p' tests/test_profiles.py && sed -n '1,130p' tests/test_quota.py && sed -n '1,130p' tests/test_read_only_shell.py && sed -n '1,180p' tests/test_fallback.py"}
 {"command": "rg -n \"delegate\\.(git|upgrade|panel|web|__main__)|from delegate import (git|upgrade|panel|web)|from delegate\\.(git|upgrade|panel|web|__main__)\" tests"}
 {"command": "cat .agents/skills/beads/SKILL.md"}
-{"command": "cat CLAUDE.md README.md docs/dev/constitution.md docs/dev/integrations.md docs/dev/design.md"}
-{"command": "nl -ba docs/dev/constitution.md && nl -ba CLAUDE.md && nl -ba docs/dev/integrations.md"}
+{"command": "cat AGENTS.md README.md docs/dev/constitution.md docs/dev/integrations.md docs/dev/design.md"}
+{"command": "nl -ba docs/dev/constitution.md && nl -ba AGENTS.md && nl -ba docs/dev/integrations.md"}
 {"command": "wc -l src/delegate/*.py console/src/* tests/*.py tests/rebuild/*.py && nl -ba pyproject.toml && nl -ba console/package.json && nl -ba launch.sh"}
 {"command": "nl -ba src/delegate/server.py && nl -ba src/delegate/worker.py"}
 {"command": "nl -ba src/delegate/web.py && nl -ba src/delegate/upgrade.py && nl -ba src/delegate/registry.py"}

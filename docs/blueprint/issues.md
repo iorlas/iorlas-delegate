@@ -6,7 +6,7 @@ This is the requested evidence ledger, not a replacement task tracker. Beads tas
 
 ## Commands and scope
 
-1. Read gate_clone.py first, then README.md, constitution, integrations and CLAUDE.md; blueprint SKILL sections 1–2 and beads workflow. Ran bd prime/ready and created/claimed the audit task.
+1. Read gate_clone.py first, then README.md, constitution, integrations and AGENTS.md; blueprint SKILL sections 1–2 and beads workflow. Ran bd prime/ready and created/claimed the audit task.
 2. Ran `PYTHONPATH=~/Workspaces/shelf/packages/blueprint/src python3 -m blueprint check --repo . --audit --write` (exit 1); read generated report README.
 3. Ran `... plan --repo . --audit` (exit 0), then `... plan --repo . --audit --json` for complete untruncated remediation text, before creating tracked-scope documents. Ran `... check --list --json` for exact checkpoint statements. All three full audit invocations started with an empty git status.
 4. Classified facts afterward. Verified TOML/profile detection without executing checkpoints again; a full audit on the now-dirty tree could create a prohibited temporary snapshot commit. No just check-all or remediation/install commands ran.
@@ -100,7 +100,7 @@ Engine auto/agent labels do not override coordinator restrictions. All recipes b
 | `stack.python-uv.tests` | pytest, strict markers not set up (missing pyproject.toml with '[tool.pytest.ini_options]'; pyproject.toml with 'pytest-timeout'; pyproject.toml with 'timeout ='; pyproject.toml with 'strict-markers'; pyproject.toml with 'filterwarnings') | uv add --dev pytest pytest-xdist pytest-timeout; set `timeout = 900` (seconds, generous) in [tool.pytest.ini_options]: with no CI a hung test otherwise hangs the gate; `--strict-markers` in `addopts`; `filterwarnings = ["error", ...]` (list a third party's own warning as a scoped ignore, never drop the error) so a typo in a marker fails instead of silently selecting nothing |
 | `stack.python-uv.toolchain` | uv, with a committed lockfile and a declared Python range set up, but the gate never runs `uv lock --check` | run `uv lock --check` from `just check` |
 | `stack.python-uv.types` | pyrefly, strict preset not set up (missing pyproject.toml with 'preset = "strict"' or pyrefly.toml with 'preset = "strict"') | uv add --dev pyrefly; copy [tool.pyrefly] from the shelf (`blueprint init` writes it) |
-| `agents.instructions` | CLAUDE.md is a second instructions file: 55 lines only in CLAUDE.md, 29 lines only in AGENTS.md, so agents reading one get different rules than agents reading the other | move what only CLAUDE.md holds into AGENTS.md (`diff AGENTS.md CLAUDE.md`), then `git rm CLAUDE.md` |
+| `agents.instructions` | RESOLVED: all project instructions now live in AGENTS.md | The original 92 lines and coordinator/shell requirements are preserved; no second instruction file or symlink remains. |
 
 ### owner (24): numbered questions grouped by decision area
 
@@ -329,7 +329,6 @@ The list includes formatted source/tests, rebuilt console artifacts, new tool me
 .mise/locks/pipx-pyrefly/1.4.0/uv.lock
 .python-version
 AGENTS.md
-CLAUDE.md
 README.md
 console/.dependency-cruiser.cjs
 console/.gitignore
@@ -461,7 +460,7 @@ Friction no checkpoint covers: engine-defect: Exact import-linter 2.15 rejected;
 
 The `Record = dict[str, Any]` error is fixed. Arbitrary activity maps now use `dict[str, object]`; persisted sessions, summaries, outcomes, process identities, tokens, console aggregates and MCP responses have concrete types. The JSON/asdict boundaries retain explicit schema casts; these are trusted internal formats, not newly added runtime schema validation. Request decoding is separate from session records. Consumers and fixture annotations were updated, optional process identities remain optional, and outcome `source` is preserved. No pyrefly baseline or type suppression was added. The spend-row projection was extracted to keep the existing function-size cap.
 
-Changed runtime paths: `src/delegate/records.py` (new), `src/delegate/console_types.py` (new), `src/delegate/registry.py`, `src/delegate/console.py`, `src/delegate/evidence.py`, `src/delegate/server.py`, `src/delegate/web.py`, `src/delegate/worker.py`.
+Changed runtime paths: `src/delegate/records.py` (shared persisted/wire records), `src/delegate/registry.py`, `src/delegate/console.py`, `src/delegate/evidence.py`, `src/delegate/server.py`, `src/delegate/web.py`, `src/delegate/worker.py`.
 
 Changed test paths: `tests/rebuild/cases.py`, `tests/rebuild/console_cases.py`, `tests/rebuild/evidence_cases.py`, `tests/rebuild/mcp_cases.py`, `tests/rebuild/network_cases.py`, `tests/rebuild/registry_cases.py`, `tests/live/codex_hook.py`, `tests/test_codex_hook.py`, `tests/test_fallback.py`, `tests/test_pi.py`, `tests/test_policy.py`, `tests/test_profiles.py`, `tests/test_quota.py`.
 
@@ -598,3 +597,13 @@ error: recipe `blueprint` failed on line 55 with exit code 1
 ```
 
 Six framework.vite rows remain not checked: framework-version, binary-assets, embedded-script-lint, tests, architecture and hooks. No sandbox denial occurred during Task 3. Tracker issue status was not changed; the dg-dxl follow-up above is for the coordinator to file.
+
+## Full strict compliance follow-up (2026-12-13)
+
+The owner approved strict typing and required formatting without a runtime-size target. Shared persisted, MCP and console shapes now live only in `src/delegate/records.py`; the separate console type module was consolidated, and unused summary fields were removed. JSON and dataclass conversions use explicit boundary casts rather than new runtime schema validation. Unsupported-model outcomes preserve every original diagnostic field, including harness and upgrade command, with regression assertions in the existing fallback test. Ruff formats the configured Python files at 140 columns. Existing size caps, token budgets, type baselines and Ruff ignore tables were not expanded.
+
+AGENTS.md is the single instruction source. All 92 original project-instruction lines are retained verbatim, followed by the coordinator and shell requirements. Documentation and corpus references now name AGENTS.md. The engine rejects a second instruction file even as a symlink. The runtime instruction reader still supports external repositories' instruction conventions and explicitly includes AGENTS.md in worker prompts.
+
+[Claude Code's instruction documentation](https://code.claude.com/docs/en/memory.md#agents-md) confirms direct AGENTS.md loading from version 2.1.277; the installed CLI reports 2.1.345. In this nested worktree, the parent checkout's instruction file masks that automatic fallback under Claude's default setting. The coordinator can select `claude-md-and-agents-md` under Project instructions to include this worktree's AGENTS.md. No parent checkout or user configuration was modified.
+
+The regular engine reports 97/121 passing: 18 not applicable and six uncovered Vite roles (framework-version, binary-assets, embedded-script-lint, tests, architecture, hooks). These remain shelf profile gaps. The allowed audit-only owner work remains strict Beads configuration (bd commands prohibited), injected shared Beads hooks (outside this worktree), and the stale audit/blueprint worktree (owned by another session). No new override or waiver was added.
