@@ -24,8 +24,9 @@ from stream_proc import ProcessObservation
 from delegate import __main__ as cli
 from delegate import console, routing, worker
 from delegate.process import invoke
+from delegate.records import Session
 from delegate.registry import Record, Registry, Request, owner_label
-from delegate.server import DESCRIPTIONS, Server, describe
+from delegate.server import DESCRIPTIONS, Server, ToolResult, describe
 
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "fixture"}
@@ -89,7 +90,7 @@ class MCP(unittest.TestCase):
                 return super().list_all()
 
             @override
-            def reconcile(self, directory: Path, state: Record):
+            def reconcile(self, directory: Path, state: Session):
                 self.reconciliations += 1
                 return super().reconcile(directory, state)
 
@@ -194,7 +195,7 @@ class MCP(unittest.TestCase):
         self.assertNotIn("full answer:", listing)
         self.assertNotIn("long recovery detail", listing)
         self.assertIn(f"Sessions:\n{directory.name[:8]} done", listing)
-        self.assertEqual(describe(Record(scoped.status(directory.name), problems=[]), compact=True), f"{directory.name[:8]} done worker")
+        self.assertEqual(describe(Session(scoped.status(directory.name), problems=[]), compact=True), f"{directory.name[:8]} done worker")
 
     def test_prefix_caps_and_marks_only_the_five_listed_sessions(self):
         directories = [self.create(title=f"worker {i}")[1] for i in range(7)]
@@ -276,7 +277,7 @@ class MCP(unittest.TestCase):
         servers = [self.server, Server()]
         with patch("delegate.web.Manage.start", return_value=""), ThreadPoolExecutor(max_workers=2) as pool:
 
-            def sessions(server: Server) -> Record:
+            def sessions(server: Server) -> ToolResult:
                 return server.call("sessions", {})
 
             results = list(pool.map(sessions, servers))
@@ -295,10 +296,10 @@ class MCP(unittest.TestCase):
     def test_owner_label_and_notice(self):
         row = {"owner": "", "host": "Codex", "cwd": "/x/repo", "parent_id": "abcdef123"}
         self.assertEqual(owner_label(row), "Codex · repo · abcdef")
-        self.assertEqual(owner_label(Record(row, owner="My session")), "My session")
+        self.assertEqual(owner_label(Session(row, owner="My session")), "My session")
         env = patch.dict("os.environ", {"DELEGATE_NOTIFY": "1"})
         with patch("delegate.worker.invoke") as run, env, patch("sys.platform", "darwin"):
-            worker.notify(Record(row, state="done", session_id="s" * 32, title='a"b'))
+            worker.notify(Session(row, state="done", session_id="s" * 32, title='a"b'))
         self.assertIn("done · Codex · repo · abcdef", run.call_args.args[1][2])
 
     def test_wait_prints_the_closing_answer_and_run_hands_out_the_command(self):
@@ -613,7 +614,8 @@ class MCP(unittest.TestCase):
         # Explicit fixtures for this transport test; process custody uses no such patches.
         bootstrap = f"""import sys
 from unittest.mock import patch
-from delegate.server import main
+from delegate.server import ToolResult, main
+from delegate.records import Session, Outcome
 from delegate.registry import Registry
 from delegate import worker
 real=worker.spawn

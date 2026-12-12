@@ -60,7 +60,7 @@ class Profiles(unittest.TestCase):
             ):
                 first = registry.create(request)
                 worker.execute(first)
-                saved = Request(**registry.read(first, "request.json"))
+                saved = registry.request(first)
                 second = registry.create(replace(saved, resume="saved"))
                 worker.execute(second)
             self.assertEqual(registry.read(second, "result.json")["state"], "done")

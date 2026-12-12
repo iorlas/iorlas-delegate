@@ -94,6 +94,8 @@ class Fallback(unittest.TestCase):
                 self.assertEqual(result["harness_version"], version)
                 self.assertEqual((result["harness_update"] or {})["latest"], "0.2.0")
                 self.assertEqual((result["outcome"] or {})["reason"], "model_unsupported")
+                self.assertEqual((result["outcome"] or {})["harness"], "codex")
+                self.assertEqual((result["outcome"] or {})["upgrade"], "codex update")
                 self.assertIn(advice, (result["outcome"] or {})["detail"])
                 self.assertIn("model_not_found", (result["outcome"] or {})["detail"])
                 self.assertEqual(result["attempts"][0]["harness_version"], version)

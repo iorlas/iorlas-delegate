@@ -1,0 +1,299 @@
+"""Shared persisted and wire records; unknown event payloads remain object-valued maps."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import TypedDict
+
+from any_agent.command import CommandReason
+
+type Json = Mapping[str, Json] | Sequence[Json] | str | int | float | bool | None
+
+Record = dict[str, object]
+Tokens = dict[str, int | None]
+
+
+class Outcome(TypedDict, total=False):
+    reason: str
+    detail: str
+    source: str
+    harness: str
+    upgrade: str
+
+
+class Transcript(TypedDict, total=False):
+    path: str | None
+    unavailable: str | None
+
+
+class SavedSummary(TypedDict, total=False):
+    rc: int | None
+    text: str
+    res: dict[str, Json]
+
+
+class ProcessIdentity(TypedDict):
+    pid: int
+    pgid: int
+    start: str
+    boot: str
+
+
+class Survivor(TypedDict):
+    pid: int
+    start: str | None
+
+
+class StopReport(TypedDict):
+    survivors: list[Survivor]
+    waited_s: float
+    reason: str
+    error: bool
+    term_sent: bool
+    term_delivered: bool
+    kill_sent: bool
+    kill_delivered: bool
+
+
+class Session(TypedDict, total=False):
+    session_id: str
+    attempt_id: str
+    parent_id: str
+    host: str
+    host_session_id: str | None
+    state: str
+    harness: str
+    model: str
+    effort: str
+    cwd: str
+    brief: str
+    title: str
+    owner: str
+    role: str
+    requested: str
+    requested_model: str
+    requested_effort: str
+    actual_model: str
+    actual_effort: str
+    vendor_ref: str | None
+    created_at: float
+    started_at: float | None
+    ended_at: float | None
+    interrupted_at: float
+    updated_at: float
+    dead_since: float
+    launcher: ProcessIdentity | None
+    supervisor: ProcessIdentity | None
+    worker: ProcessIdentity | None
+    stop_requested: bool
+    launch_error: str
+    resumed_by: str
+    session_dir: str
+    reported: bool
+    answer_preview: str
+    full_answer: str | None
+    transcript: Transcript
+    outcome: Outcome | None
+    summary: SavedSummary
+    tokens: Tokens
+    usage_incomplete: bool | None
+    attempts: list[Session]
+    stops: list[StopReport]
+    persistence_errors: list[str]
+    policy_findings: list[str]
+    problems: list[str]
+    activity_capped: bool
+    harness_version: str
+    harness_update: Mapping[str, bool | str | None] | None
+    raw_rc: int | None
+    stop: str | None
+    timed_out: bool
+    attempt_problems: list[Record]
+    git_before: Mapping[str, object]
+    git_after: Mapping[str, object]
+    git_violation: bool
+    turns: object
+    stop_report: Stopped
+    reason: str | None
+    write: bool
+    sandbox: str
+    fallback: list[list[str]]
+
+
+class StoppedProcess(TypedDict):
+    kind: str
+    identity: ProcessIdentity
+    observation: str
+    survivors: list[int]
+
+
+class Stopped(TypedDict):
+    processes: list[StoppedProcess]
+    survivors: list[int]
+    uncertain: bool
+
+
+class Window(TypedDict):
+    label: str
+    used: float
+    resets_at: float | None
+
+
+class Reading(TypedDict):
+    at: float
+    reached: str | None
+    windows: list[Window]
+
+
+type FileStamp = tuple[int, int] | tuple[str, tuple[int, int] | None]
+
+
+class Snapshot(TypedDict, total=False):
+    head: str | None
+    branch: str | None
+    unavailable: str | None
+    files: dict[str, FileStamp]
+    files_capped: bool
+    files_unavailable: str | None
+
+
+class SavedWeb(TypedDict, total=False):
+    port: int
+    version: list[int]
+    identity: ProcessIdentity
+
+
+class Content(TypedDict):
+    type: str
+    text: str
+
+
+class FileInfo(TypedDict):
+    session: str
+    parent_id: str
+    transcript: Transcript
+    activity: str
+
+
+Meta = TypedDict("Meta", {"delegate/files": list[FileInfo], "delegate/url": str, "delegate/parent": str})
+
+
+class ToolResult(TypedDict):
+    content: list[Content]
+    isError: bool
+    _meta: Meta
+
+
+class ToolSchema(TypedDict):
+    type: str
+    properties: dict[str, dict[str, str | int | list[str]]]
+    required: list[str]
+    additionalProperties: bool
+
+
+class Tool(TypedDict):
+    name: str
+    description: str
+    inputSchema: ToolSchema
+
+
+class Reply(TypedDict, total=False):
+    content: list[Content]
+    isError: bool
+    _meta: Meta
+    tools: list[Tool]
+    protocolVersion: object
+    capabilities: Record
+    serverInfo: dict[str, str]
+
+
+class ActivitySummary(TypedDict, total=False):
+    commands: dict[str, int]
+    last_activity_at: float | None
+    problems: list[str]
+    reasons: set[CommandReason | None]
+
+
+Counts = TypedDict("Counts", {"in": int | None, "cached": int | None, "out": int | None, "usage_incomplete": bool | None})
+
+
+class SpendGroup(TypedDict):
+    day: str
+    role: str
+    model: str
+    harness: str
+    owner_label: str
+    sessions: int
+    usages: list[Counts]
+    unknown_sessions: set[int]
+
+
+class SpendRow(Counts):
+    day: str
+    role: str
+    model: str
+    harness: str
+    owner_label: str
+    sessions: int
+    unknown_sessions: int
+
+
+class Totals(Counts):
+    sessions: int
+    unknown_sessions: int
+    top_session_tokens: list[int]
+
+
+class Spend(TypedDict):
+    now: float
+    days: int
+    calendar_days: list[str]
+    period_start: float
+    rows: list[SpendRow]
+    totals: Totals
+
+
+class ConsoleRow(TypedDict, total=False):
+    session_id: str
+    parent_id: str
+    title: str
+    state: str
+    host: str
+    harness: str
+    harness_version: str
+    harness_update: Mapping[str, bool | str | None] | None
+    model: str
+    actual_model: str
+    requested: str
+    effort: str
+    role: str
+    created_at: float
+    started_at: float | None
+    ended_at: float | None
+    owner_label: str
+    stop_requested: bool
+    last_activity_at: float
+    usage_incomplete: bool | None
+    tokens: Tokens | None
+    commands: dict[str, int]
+    problems: list[str]
+    brief: str
+    answer: str
+    activity: list[Record]
+    next: int
+    capped: bool
+    transcript: Transcript
+    session_dir: str
+    turns: list[Record]
+    attempts: list[Session]
+
+
+class Overview(TypedDict):
+    now: float
+    root: str
+    quota: dict[str, Reading] | None
+    rows: list[ConsoleRow]
+    history_truncated: bool
+    history_omitted: int
+    speed: list[Record]
+    issues: list[Record]
