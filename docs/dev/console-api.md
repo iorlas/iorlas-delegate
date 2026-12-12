@@ -21,17 +21,28 @@ The React console (console/, built to console/dist, committed) is the only clien
   - `period_start`: epoch seconds of the first bucket’s local midnight, for filtering session contributors.
   - `calendar_days`: ordered ISO dates (`YYYY-MM-DD`) for every bucket, including empty days, in the server’s local calendar.
     Clients use these keys directly, without browser timezone conversion.
-  - `rows`: `[{"day": "YYYY-MM-DD", "role", "model", "harness", "owner_label", "sessions", "in", "cached", "out", "usage_incomplete"}]`.
+  - `rows`: `[{"day": "YYYY-MM-DD", "role", "model", "harness", "owner_label", "sessions", "in", "cached", "out", "usage_incomplete", "unknown_sessions"}]`.
     Usage is attributed to each attempt's actual model (requested model when unavailable), including failed attempts.
     Missing role is `unknown`, missing model is `default`; owner uses the overview label. A session counts once per distinct
     day/role/model/harness/owner group, including when it reports no usage. Repeated attempts in the same group count once.
-  - `totals`: `{"in", "cached", "out", "sessions", "usage_incomplete"}`. Sessions are distinct across the whole response, so summing group sessions
-    can exceed the total when fallback spans models. Client regrouping sums group memberships and labels that limitation.
-    Token fields are numbers or null: a missing count in any included attempt makes that field null.
-    `usage_incomplete` is true when any attempt is incomplete or missing, null when completeness is unknown, otherwise false.
-    Explicit incomplete counts remain lower bounds and the client labels them. Empty usage is unknown. Input includes cached input; chart solid segments are uncached input + output,
-    with cached input drawn lighter. Unknown volumes have no numeric bar; daily labels, totals, cache shares and total shares
-    display `unknown` when an operand is null. Measured zero remains zero (a zero denominator produces 0%).
+  - `totals`: `{"in", "cached", "out", "sessions", "usage_incomplete", "unknown_sessions", "top_session_tokens"}`.
+    Sessions are distinct across the response; summing group sessions can exceed this count when fallback spans models.
+    Client regrouping sums group memberships and labels that limitation.
+    Spend aggregation sums the known observations of each token field, including partial and failed attempts.
+    A field is null only when every included attempt lacks that observation; an empty aggregate is measured zero.
+    `usage_incomplete` is true when any count is missing or an attempt is explicitly incomplete, null when completeness
+    is unknown, otherwise false. Numeric aggregates marked incomplete are lower bounds and displayed with `≥`.
+    `unknown_sessions` counts distinct sessions with at least one missing input, cached or output count, once even across
+    repeated attempts. Each row counts these sessions within its group; totals deduplicate across the whole period.
+    `top_session_tokens` contains up to three largest per-session known input + output sums, descending, over the full
+    spend period, independent of the overview history cap. Sessions with entirely unknown core usage are excluded;
+    measured zero and partial observations are included. These sums do not change the stored session/attempt records.
+    Input includes cached input. Volume adds known input and output, remaining null only when both are unknown.
+    Chart bars show known uncached input + output, with cached input lighter. Partial days show their known bars and a
+    hatched remainder; entirely unknown days are hatched without numeric bars. Empty days remain zero.
+    Shares and top-three concentration use the known input + output total as denominator and are labelled `of known usage`;
+    they describe the observed distribution, not bounds on the eventual percentages. Cache ratios use known counts.
+    Entirely unknown groups and missing ratio operands display `unknown`. Measured zero remains zero (zero denominator: 0%).
   - Tokens only; no currency conversion. The adjacent Codex meter comes from overview and is labeled
     `observed limit use, not cost`, including its observation age. No reserve policy or quota enforcement is inferred.
 - `GET /api/session?id=<32 hex>&after=<n>` -> the row plus `{"brief" (full, max 32000), "answer" (full closing text or ""), "activity": [item...], "next": <int>, "capped": bool, "transcript": {"path"|null, "unavailable"|null}, "session_dir", "attempts": [{"harness", "model", "state", "reason", "tokens": {"in", "cached", "out"}, "usage_incomplete"}], "turns": [{"at","in","cached","out","model","duration","usage_incomplete"}]}`. `activity` items are the parsed activity.jsonl lines after offset `after` (a line index; default 0), each with its line index `n`; `next` is the offset to pass next time (incremental polling; the client appends). Unknown id 404 `{"error": "unknown session"}`; malformed id 400.
@@ -53,7 +64,7 @@ counts set `usage_incomplete`.
 ## Attempt totals and navigation
 Session tokens in `result.json.tokens`, registry rows and API responses sum all recorded attempts, successful and failed.
 The final `summary` remains the final attempt's answer and usage; full attempt records retain their original summaries.
-Unknown token fields stay null in session detail; aggregate spend propagates missing counts as null. Session and attempt `usage_incomplete` markers are preserved alongside counts.
+Unknown token fields stay null in session detail; Spend views sum known observations as labelled lower bounds. Session and attempt `usage_incomplete` markers are preserved alongside counts.
 The console route is `#/spend`; `#/ledger` redirects there. Command minutes coverage remains a collapsed section because
 it measures elapsed command coverage and unobserved time rather than tokens, fetching details only when opened.
 

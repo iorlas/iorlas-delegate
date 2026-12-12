@@ -55,7 +55,7 @@ it('redirects the ledger alias to Spend and serves spend fixtures locally', asyn
     expect(await screen.findByRole('heading', { name: 'Spend' })).toBeInTheDocument();
     await waitFor(() => expect(location.hash).toBe('#/spend'));
     const spend = await api.spend(7);
-    expect(spend.days).toBe(7); expect(spend.totals.in).toBeNull();
+    expect(spend.days).toBe(7); expect(spend.totals.in).toBe(1400);
   } finally { window.fetch = original; }
 });
 

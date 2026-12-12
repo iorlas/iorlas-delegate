@@ -11,6 +11,8 @@ from email.message import Message
 from pathlib import Path
 from unittest.mock import patch
 
+from any_agent import sum_usage
+
 from delegate import console, upgrade, web
 from delegate.registry import Registry, Request, owner_label
 
@@ -117,7 +119,10 @@ class Console(unittest.TestCase):
             self.data.overview()
             result = self.data.spend(2)
             self.assertEqual(scan.call_count, 1)
-            self.assertEqual(result["totals"], {"in": None, "cached": None, "out": None, "sessions": 2, "usage_incomplete": True})
+            self.assertEqual(result["totals"], {
+                "in": 300, "cached": 90, "out": 30, "sessions": 2, "usage_incomplete": True,
+                "unknown_sessions": 1, "top_session_tokens": [330],
+            })
             self.assertEqual([row["day"] for row in result["rows"]], ["2026-12-11", "2026-12-12", "2026-12-12"])
             self.assertEqual(result["rows"][0]["role"], "unknown")
             self.assertEqual(result["rows"][0]["sessions"], 1)
@@ -136,8 +141,54 @@ class Console(unittest.TestCase):
                 base | {"created_at": now + 1}]
         with patch("delegate.console.time.time", return_value=now), patch.object(self.data, "sessions", return_value=rows):
             result = self.data.spend(7)
-        self.assertEqual(result["totals"], {"in": 20, "cached": 6, "out": 4, "sessions": 1, "usage_incomplete": None})
+        self.assertEqual(result["totals"], {
+            "in": 20, "cached": 6, "out": 4, "sessions": 1, "usage_incomplete": None,
+            "unknown_sessions": 0, "top_session_tokens": [24],
+        })
         self.assertEqual(result["rows"][0]["sessions"], 1)
+
+    def test_spend_known_lower_bounds_missing_attempts_and_distinct_unknown_sessions(self):
+        now = datetime(2026, 12, 12, 12).timestamp()
+        base = {"parent_id": "parent", "harness": "codex", "model": "same", "created_at": now}
+        known = {"harness": "codex", "model": "same", "tokens": {"in": 100, "cached": 30, "out": 20}}
+        missing = {"harness": "codex", "model": "same"}
+        partial = {"harness": "claude", "model": "partial", "tokens": {"in": None, "cached": None, "out": 40}}
+        rows = [base | {"attempts": [known, missing, missing, partial]}, base | {"attempts": [missing]},
+                base | {"attempts": [known | {"tokens": {"in": 0, "cached": 0, "out": 0}}]}]
+        with patch("delegate.console.time.time", return_value=now), patch.object(self.data, "sessions", return_value=rows):
+            result = self.data.spend(7)
+        self.assertEqual(result["totals"], {
+            "in": 100, "cached": 30, "out": 60, "sessions": 3, "unknown_sessions": 2,
+            "top_session_tokens": [160, 0], "usage_incomplete": True,
+        })
+        same = next(row for row in result["rows"] if row["model"] == "same")
+        self.assertEqual((same["in"], same["out"], same["unknown_sessions"]), (100, 20, 2))
+        self.assertEqual(same["sessions"], 3)
+        self.assertIsNone(console.spend_counts([{"in": None, "cached": None, "out": None,
+                                                "usage_incomplete": True}])["in"])
+        # Session records continue to propagate missing attempt fields.
+        self.assertIsNone(sum_usage([console.usage(known), console.usage(missing)]).input)
+
+    def test_spend_unknown_groups_do_not_erase_known_period_totals(self):
+        now = datetime(2026, 12, 12, 12).timestamp()
+        base = {"parent_id": "parent", "harness": "codex", "model": "known", "created_at": now}
+        known = base | {"tokens": {"in": 1000, "cached": 400, "out": 200}, "usage_incomplete": False}
+        missing = base | {"model": "unknown"}
+        rows = [known] * 75 + [missing] * 12
+        with patch("delegate.console.time.time", return_value=now), patch.object(self.data, "sessions", return_value=rows):
+            result = self.data.spend(7)
+        self.assertEqual(result["totals"], {
+            "in": 75000, "cached": 30000, "out": 15000, "sessions": 87, "unknown_sessions": 12,
+            "top_session_tokens": [1200, 1200, 1200], "usage_incomplete": True,
+        })
+        unknown = next(row for row in result["rows"] if row["model"] == "unknown")
+        self.assertIsNone(unknown["in"])
+        self.assertIsNone(unknown["out"])
+        self.assertEqual(unknown["unknown_sessions"], 12)
+        with patch("delegate.console.time.time", return_value=now), patch.object(self.data, "sessions", return_value=[]):
+            empty = self.data.spend(7)["totals"]
+        self.assertEqual(empty["in"], 0)
+        self.assertEqual(empty["top_session_tokens"], [])
 
     def test_spend_calendar_metadata_uses_server_timezone(self):
         previous = os.environ.get("TZ")

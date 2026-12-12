@@ -11,7 +11,8 @@
       "sessions": 2,
       "in": 1000,
       "cached": 600,
-      "out": 200
+      "out": 200,
+      "unknown_sessions": 0
     },
     {
       "day": "2026-12-11",
@@ -22,7 +23,8 @@
       "sessions": 1,
       "in": 400,
       "cached": 100,
-      "out": 100
+      "out": 100,
+      "unknown_sessions": 0
     },
     {
       "day": "2026-12-12",
@@ -34,15 +36,22 @@
       "in": null,
       "cached": null,
       "out": null,
-      "usage_incomplete": true
+      "usage_incomplete": true,
+      "unknown_sessions": 1
     }
   ],
   "totals": {
-    "in": null,
-    "cached": null,
-    "out": null,
+    "in": 1400,
+    "cached": 700,
+    "out": 300,
     "sessions": 4,
-    "usage_incomplete": true
+    "usage_incomplete": true,
+    "unknown_sessions": 1,
+    "top_session_tokens": [
+      700,
+      500,
+      500
+    ]
   },
   "calendar_days": [
     "2026-11-13",

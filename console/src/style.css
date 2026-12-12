@@ -1572,3 +1572,18 @@ button:focus-visible,summary:focus-visible,.range button:focus-visible{
   --category-4:#bcb77f;
   --category-5:#9aadc7
 }
+
+.spend-table th button{
+  border:0;
+  border-radius:0;
+  background:transparent;
+  padding:4px 0;
+  font-weight:inherit;
+  min-height:36px
+}
+.spend-table th button:hover:enabled{background:transparent;text-decoration:underline}
+.partial-day{
+  background:repeating-linear-gradient(135deg,var(--side),var(--side) 3px,var(--line) 3px,var(--line) 4px)
+}
+
+.sort-arrow{font-size:.75em;margin-left:4px;color:var(--dim)}
