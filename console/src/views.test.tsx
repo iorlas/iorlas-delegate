@@ -212,14 +212,14 @@ it('mounts the shared clock only while expanded and keeps the selected command w
   const { container, rerender } = render(<SessionView session={session}
     overview={overview} now={overview.now} disconnected={false}/>);
   const disclosure = container.querySelector('.shared-detail') as HTMLDetailsElement;
-  expect(disclosure.querySelector('.swimlanes')).toBeNull();
+  expect(disclosure.querySelector('[aria-label="Shared clock"]')).toBeNull();
   disclosure.open = true; fireEvent(disclosure, new Event('toggle'));
-  expect(disclosure.querySelector('.swimlanes')).toBeInTheDocument();
+  expect(disclosure.querySelector('[aria-label="Shared clock"]')).toBeInTheDocument();
   const command = container.querySelector('.command summary') as HTMLElement;
   command.focus();
   disclosure.open = false; fireEvent(disclosure, new Event('toggle'));
   rerender(<SessionView session={{ ...session }} overview={{ ...overview }} now={overview.now + 2} disconnected={false}/>);
-  expect(disclosure.querySelector('.swimlanes')).toBeNull();
+  expect(disclosure.querySelector('[aria-label="Shared clock"]')).toBeNull();
   expect(command).toHaveFocus();
 });
 
@@ -268,4 +268,13 @@ it('reveals offscreen Info from the live tail and keeps it visible across incomi
     expect(screen.queryByRole('region', { name: 'Session information' })).toBeNull();
     expect(reveal).toHaveBeenCalledOnce();
   } finally { HTMLElement.prototype.scrollIntoView = original; }
+});
+
+it('keeps secondary analytics in Metrics before the activity reading tail', () => {
+  const { container } = render(<SessionView session={session} overview={overview} now={overview.now} disconnected={false}/>);
+  const metrics = screen.getByText('Metrics').closest('details')!;
+  expect(metrics).not.toHaveAttribute('open');
+  expect(metrics).toContainElement(screen.getByRole('heading', { name: 'Turn speed', hidden: true }));
+  expect(metrics).toContainElement(container.querySelector('footer'));
+  expect(metrics.compareDocumentPosition(screen.getByRole('region', { name: 'Activity story' })) & 4).toBe(4);
 });

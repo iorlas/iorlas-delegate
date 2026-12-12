@@ -289,7 +289,9 @@ export const CommandCard = memo(function CommandCard({ item, offset, sessionId, 
   </details>;
 });
 function Axis({ from, to, elapsed = false }: { from: number; to: number; elapsed?: boolean }) {
-  return <div className="axis">{[0, .25, .5, .75, 1].map(t => <span key={t}
+  return <div className="mb-2 flex justify-between text-[10px]/4 tabular-nums text-muted-foreground">
+    {[0, .25, .5, .75, 1].map(t => <span key={t}
+    className={t === .25 || t === .75 ? 'hidden min-[721px]:inline' : undefined}
     title={elapsed ? `${(to - from) * t} seconds` : exactTime(from + (to - from) * t)}
     style={!elapsed && t === 1 ? { visibility: 'hidden' } : undefined}>
     {elapsed ? duration((to - from) * t)
@@ -324,7 +326,8 @@ export function Timeline({ row, activity = [], from, to, detail = false, onComma
     + ` · end ${new Date(end(row, to) * 1000).toISOString()} · duration ${duration(end(row, to) - start(row))}`
     + ` (${end(row, to) - start(row)} seconds)`;
   const problems = row.state === 'done' && row.problems.length ? 'state-problems' : '';
-  return <svg ref={svg} className="timeline" viewBox={`0 0 ${viewport} 50`} preserveAspectRatio="none"
+  return <svg ref={svg} className="timeline block h-[50px] w-full overflow-visible"
+    viewBox={`0 0 ${viewport} 50`} preserveAspectRatio="none"
     role="group" aria-label={`${row.title}: ${description}`}>
     {[0, .25, .5, .75, 1].map(t => <line className="gridline" key={t} x1={t * viewport} x2={t * viewport} y1="0" y2="50"/>)}
     <rect aria-label={description} className={`span ${detail ? 'detail-span' : ''} state-${row.state} ${problems}`}
@@ -375,27 +378,27 @@ export function Swimlanes({ rows, now, session, onCommand }: {
   const [range, setRange] = useState(1800);
   const from = now - range;
   const visible = rows.filter(row => live(row) || (row.ended_at ?? row.last_activity_at ?? 0) >= from);
-  return <section className="swimlanes min-[1041px]:col-span-2" aria-label="Shared clock">
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-2 max-[720px]:items-start [&_h2]:mb-1">
+  return <section className="mb-6 min-w-0 min-[1041px]:col-span-2 compact:mb-4" aria-label="Shared clock">
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <div><h2>Shared clock</h2><p className="meta">One wall clock · session spans and recorded evidence</p></div>
       <div className="range" aria-label="Timeline range">
         {[[1800, '30 min'], [7200, '2 hours'], [43200, '12 hours']].map(([seconds, label]) => <button key={seconds}
           aria-pressed={range === seconds} onClick={() => setRange(Number(seconds))}>{label}</button>)}
       </div>
     </div>
-    <div className="swim-scroll"><div className="swim-inner">
-      <div className="lane-axis"><span>Worker</span><Axis from={from} to={now}/></div>
-      <div className="lane-body">
-        <div className="now-line"><span>now</span></div>
-        {visible.map(row => <div className="lane" key={row.session_id}>
-          <a href={`#/session/${row.session_id}`}><strong>{sessionTitle(row)}</strong>
-            <small>{stateLabel(row)}{row.commands.failed ? ` · ${row.commands.failed} failed` : ''}</small>
-          </a>
-          <Timeline row={row} from={from} to={now} activity={session?.session_id === row.session_id ? session.activity : []}
-            detail={session?.session_id === row.session_id} onCommand={onCommand}/>
-        </div>)}
-      </div>
-    </div></div>
+    <div className="min-[721px]:pl-[196px]"><Axis from={from} to={now}/></div>
+    <div className="relative border-r border-primary">
+      <span className="absolute -top-6 right-1 text-[10px]/4 text-primary">now</span>
+      {visible.map(row => <div className={"grid items-center border-t border-border py-2 compact:py-1 "
+        + "min-[721px]:grid-cols-[180px_minmax(0,1fr)] min-[721px]:gap-4"} key={row.session_id}>
+        <a className="text-[12px]/4 font-medium [overflow-wrap:anywhere]" href={`#/session/${row.session_id}`}>
+          {sessionTitle(row)}
+          {session?.session_id === row.session_id && <small>{stateLabel(row)}</small>}
+        </a>
+        <Timeline row={row} from={from} to={now} activity={session?.session_id === row.session_id ? session.activity : []}
+          detail={session?.session_id === row.session_id} onCommand={onCommand}/>
+      </div>)}
+    </div>
     {!visible.length && <p className="muted">No workers in this range.</p>}
     <p className="legend"><span className="hatch-swatch"/> unobserved <span>▰ command (opened session only)</span>
       {' '}<span>│ message</span> <span className="bad">▼ failure</span>
@@ -406,7 +409,7 @@ export function Swimlanes({ rows, now, session, onCommand }: {
 export function SessionStrip({ session, now, onCommand }: { session: Session; now: number; onCommand: (item: Activity) => void }) {
   const from = start(session), to = Math.max(from, end(session, now));
   const summary = stripSummary(session.activity, from, to);
-  return <section className="session-strip">
+  return <section aria-label="Session strip" className="session-strip mb-5 [&>h2]:mb-3 [&>p]:mt-2 compact:mb-4">
     <h2>Session strip</h2><Axis from={from} to={to} elapsed/>
     <Timeline row={session} activity={session.activity} from={from} to={to} detail onCommand={onCommand}/>
     <p className="meta">
@@ -420,13 +423,13 @@ export function TurnChart({ session }: { session: Session }) {
   const speeds = turnSpeeds(session.turns);
   const max = Math.max(1, ...speeds.map(t => t.speed));
   if (!session.turns.length) return null;
-  return <section className="turn-chart"><h2>Turn speed</h2>
+  return <section className="my-4 [&_summary]:text-[12px]/4 [&_summary]:text-muted-foreground"><h2>Turn speed</h2>
     <p className="meta">
       Output tokens/s · {plural(speeds.length, 'measured turn')} from {plural(session.turns.length, 'token event')}
       {' · '}first event has no speed{speeds.length < 5 ? ' · few turns' : ''}
     </p>
     {speeds.length ? <>
-      <svg viewBox="0 0 600 100" role="img" aria-label="Output tokens per second by turn">
+      <svg className="mt-3 block h-[100px] w-full" viewBox="0 0 600 100" role="img" aria-label="Output tokens per second by turn">
         <text className="chart-label" x="0" y="12">{speedLabel(max)}</text>
         <text className="chart-label" x="0" y="96">0</text>
         <line className="gridline" x1="40" x2="600" y1="80" y2="80"/>
@@ -436,7 +439,8 @@ export function TurnChart({ session }: { session: Session }) {
           <title>Turn {i + 2}: {turn.speed} tokens/s</title>
         </rect>)}
       </svg>
-      <Disclosure title="Turn values"><ol>{speeds.map((turn, i) => <li key={i} title={`${turn.speed} tokens/s`}>
+      <Disclosure title="Turn values"><ol className="list-decimal pl-6 text-[12px]">
+        {speeds.map((turn, i) => <li key={i} title={`${turn.speed} tokens/s`}>
         Turn {i + 2}: {speedLabel(turn.speed)}
       </li>)}</ol></Disclosure>
     </> : <p className="muted">Two timestamped turns are needed to measure speed.</p>}

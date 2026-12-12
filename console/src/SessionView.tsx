@@ -215,7 +215,26 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
         </section>}
         <section className="brief"><h2 className="eyebrow">The brief</h2><p>{session.brief || 'No brief was recorded.'}</p></section>
         <SessionStrip session={session} now={now} onCommand={onCommand}/>
-        <Disclosure className="shared-detail" title="Compare on the shared clock"
+        <Disclosure className="mb-4 border-y border-border py-2 text-[12px]" title="Metrics">
+          {session.attempts && session.attempts.length > 0 && <Table label="Attempts"><caption>Every attempt</caption><thead><tr>
+              {['Harness', 'Model', 'State', 'Reason', 'Tokens'].map(label => <th key={label} scope="col">{label}</th>)}
+            </tr></thead><tbody>{session.attempts.map((attempt, i) => <tr key={i}>
+              <td>{name(attempt.harness)}</td><td title={attempt.model}>{modelDisplay(attempt.model, attempt.harness)}</td>
+              <td title={attempt.state}>{stateWord(attempt.state)}</td><td title={attempt.reason ?? undefined}>
+                {reasonLabel(attempt.reason)}</td>
+              <td><Num value={attempt.tokens.in}/> in (<Num value={attempt.tokens.cached}/> cached)
+                {' / '}<Num value={attempt.tokens.out}/> out{attempt.usage_incomplete === true ? ' · incomplete (lower bound)' : ''}</td>
+            </tr>)}</tbody></Table>}
+          <TurnChart session={session}/>
+          <footer className="flex flex-wrap justify-between gap-3 border-t border-border py-4 text-[12px] text-muted-foreground"
+            title={`${end(session, now) - start(session)} seconds`}>
+            {session.state === 'done' ? `Finished in ${elapsed}`
+              : live(session) ? `Elapsed ${elapsed}` : `${stateLabel(session)} after ${elapsed}`}
+            {quiet >= 120 && live(session) && <span>No new activity recorded; the worker may still be running.</span>}
+          </footer>
+        </Disclosure>
+        <Disclosure className="shared-detail mb-6 border-y border-border py-2 text-[12px] [&>section]:mt-6"
+          title="Compare on the shared clock"
           onToggle={event => setComparison(event.currentTarget.open)}>
           {comparison && <Swimlanes rows={overview.rows} now={now} session={session} onCommand={onCommand}/>}
         </Disclosure>
@@ -234,21 +253,6 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
             : <Message key={activityKey(item)} item={item}/>)}
         </section>
         {live(session) && session.answer && <Answer text={session.answer}/>}
-        {session.attempts && session.attempts.length > 0 && <Table label="Attempts"><caption>Every attempt</caption><thead><tr>
-            {['Harness', 'Model', 'State', 'Reason', 'Tokens'].map(label => <th key={label} scope="col">{label}</th>)}
-          </tr></thead><tbody>{session.attempts.map((attempt, i) => <tr key={i}>
-            <td>{name(attempt.harness)}</td><td title={attempt.model}>{modelDisplay(attempt.model, attempt.harness)}</td>
-            <td title={attempt.state}>{stateWord(attempt.state)}</td><td title={attempt.reason ?? undefined}>
-              {reasonLabel(attempt.reason)}</td>
-            <td><Num value={attempt.tokens.in}/> in (<Num value={attempt.tokens.cached}/> cached)
-              {' / '}<Num value={attempt.tokens.out}/> out{attempt.usage_incomplete === true ? ' · incomplete (lower bound)' : ''}</td>
-          </tr>)}</tbody></Table>}
-        <TurnChart session={session}/>
-        <footer className="plain-footer" title={`${end(session, now) - start(session)} seconds`}>
-          {session.state === 'done' ? `Finished in ${elapsed}`
-            : live(session) ? `Elapsed ${elapsed}` : `${stateLabel(session)} after ${elapsed}`}
-          {quiet >= 120 && live(session) && <span>No new activity recorded; the worker may still be running.</span>}
-        </footer>
       </div>
     </div>
     {jump && <button className="jump" onClick={() => jumpToLatest(true)}>↓ Jump to latest <kbd>End</kbd></button>}
