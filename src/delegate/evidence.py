@@ -1,16 +1,16 @@
 """Command evidence, script-computed session diagnostics and compact token usage."""
 
+import json
 import re
-import shlex
-from pathlib import PurePath
+
+from any_agent.activity import Activity, decode, fold_commands
+from any_agent.command import CommandReason, command_word
 
 from .registry import Record
 
-BENIGN = {"rg": "no match", "grep": "no match", "egrep": "no match", "fgrep": "no match",
-          "diff": "differs", "cmp": "differs", "test": "false", "[": "false"}
-OK = {"ok", *BENIGN.values()}
-DIAGNOSTICS = {"denied": "sandbox denial", "crashed": "crash", "missing_tool": "missing tool",
-               "missing_file": "missing file", "network": "network failure"}
+DIAGNOSTICS = {CommandReason.DENIED: "sandbox denial", CommandReason.CRASHED: "crash",
+               CommandReason.MISSING_TOOL: "missing tool", CommandReason.MISSING_FILE: "missing file",
+               CommandReason.NETWORK: "network failure"}
 STOP_LABELS = {"read_only": "read-only violation", "secrets": "secret path", "policy": "policy violation"}
 
 
@@ -44,42 +44,9 @@ def result_text(row: Record) -> str:
     return " · ".join(parts)
 
 
-def command_word(text: str) -> str:
-    """First word of the last &&/; segment, including after cd prefixes; never inspect arguments as commands."""
-    try:
-        shlex.split(text)  # reject malformed quoting before interpreting any segment
-        start, end = 0, len(text)
-        # Consume quoted/escaped arguments whole, so rg --regexp="a && b" still starts with rg.
-        parts = r"""'[^']*'|"(?:\\.|[^"\\])*"|\\.|(?<!\S)\#[^\n]*|&&|;|[&|]+"""
-        for match in re.finditer(parts, text):
-            word = match[0]
-            if word in ("&&", ";"):
-                if word == ";" and not shlex.split(text[match.end():], comments=True):
-                    end = match.start()
-                    break  # a trailing ; preserves the preceding command's status
-                start = match.end()
-            elif word[0] in "&|":
-                return ""  # pipeline/background status needs more than this small rule
-        words = shlex.split(text[start:end], comments=True)
-        return PurePath(words[0]).name if words else ""
-    except (ValueError, IndexError):
-        return ""
-
-
-def command_result(item: Record) -> str | None:
-    # This command-aware rule belongs in any-agent later; typed diagnostics always beat a benign exit status.
-    reason = item.get("reason")
-    if item.get("x") == 1 and reason not in DIAGNOSTICS:
-        benign = BENIGN.get(command_word(item.get("t", "")))
-        if benign:
-            return benign
-    return reason
-
-
-def finished_commands(activity: list[Record]) -> list[Record]:
-    """Count finished commands once per id, matching the timeline's start/end pairs."""
-    commands = {item.get("id") or i: item for i, item in enumerate(activity) if item.get("k") == "command"}
-    return [item for item in commands.values() if item.get("s") == "finished"]
+def finished_commands(activity: list[Record]) -> tuple[Activity, ...]:
+    """Decode persisted evidence and retain scoped attempt ids when folding command pairs."""
+    return fold_commands(item for raw in activity if (item := decode(json.dumps(raw))) is not None)
 
 
 def policy_problems(findings: list[str]) -> list[str]:
@@ -95,17 +62,17 @@ def problems(activity: list[Record], policy_findings: list[str] | None = None) -
     """Summarize typed failures (at most five strings) plus one command-policy diagnostic."""
     extra = policy_problems(policy_findings or [])
     finished = finished_commands(activity)
-    failed = [item for item in finished if command_result(item) not in OK | {None}]
+    failed = [item for item in finished if (meaning := item.exit_meaning) is not None and meaning.kind == "failed"]
     if not failed:
         return extra
     found = [f"{len(failed)} of {len(finished)} commands failed"]
     for item in failed:
-        reason = command_result(item)
-        label = DIAGNOSTICS.get(reason or "")
-        if reason == "missing_tool":
+        reason = item.reason
+        label = DIAGNOSTICS.get(reason) if reason is not None else None
+        if reason is CommandReason.MISSING_TOOL:
             pattern = r"(?:No module named ['\"]?|command not found:\s*)([\w.-]+)|([\w./-]+): command not found(?!:)"
-            match = re.search(pattern, item.get("out") or "", re.IGNORECASE)
-            tool = (match[1] or match[2]) if match else command_word(item.get("t", ""))
+            match = re.search(pattern, item.output or "", re.IGNORECASE)
+            tool = (match[1] or match[2]) if match else command_word(item.text)
             label = "missing tool" + (": " + tool if tool else "")
         if label and label not in found:
             found.append(label)

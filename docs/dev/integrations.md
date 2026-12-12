@@ -27,7 +27,7 @@ alternates on the same harness. Readiness is checked again before each launch; a
 `finish_attempt` owns execution classification, transcript export and cleanup. Delegate projects its typed problems
 into JSON with stage, exception type and message, retaining the existing human diagnostics and policy reason remapping.
 A separately observed final answer survives ordinary post-processing failures; a policy hit suppresses that recovery.
-Any-agent 0.28.1 reports summary-construction failures with stage `summary`, preserving raw execution evidence.
+Any-agent 0.29.0 reports summary-construction failures with stage `summary`, preserving raw execution evidence.
 Without a final answer the attempt stays failed. Delegate retains `summary` when it carries answer text, output tail,
 a measured return code (including zero), vendor reference or reported token counts; an empty summary is omitted.
 This projection applies to the session result, its `attempts` copies and persisted attempt records.
@@ -38,8 +38,8 @@ Readiness evidence admits ready candidates and explicitly unverified Pi only; ot
 result and is instructed to inspect any partial work before continuing. Resume pins the last selected harness/model/ref;
 it does not reroute. Generic OpenCode has an empty model suggestion (native default); named providers retain fixed IDs.
 
-Pi uses any-agent 0.28.1's `PiHarness` and `PiAccess(trust_project=False)`. All shelf sources share the immutable
-`any-agent-v0.28.1` tag: it contains the latest tagged app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
+Pi uses any-agent 0.29.0's `PiHarness` and `PiAccess(trust_project=False)`. All shelf sources share the immutable
+`any-agent-v0.29.0` tag: it contains the latest tagged app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
 process-lock 0.6.0, stream-proc 0.20.0 and any-shell-policy 0.2.1, keeping workspace dependency sources coherent.
 `model="pi"` selects the native provider/model; `model="pi:provider/model-id"` passes that id through unchanged.
 Pi is absent from default tiers. An explicit request outside configured tiers starts with Pi and falls back within the role's tier.
@@ -69,12 +69,14 @@ Stop validates native PID/start/boot identity through stream-proc; unknown ident
 A missing result never means success. Strong custody after supervisor SIGKILL remains a shelf limitation.
 Gone workers get up to 60 seconds for a matching supervisor to finalize; when the supervisor is gone too, the registry grace is two seconds. Resume waits until the supervisor no longer matches.
 
-Evidence uses any-agent 0.25's `Timeline(output_cap=1500)`: finished command records carry `out` (tail), `out_cut`, and
+Evidence uses any-agent 0.29.0's `Timeline(output_cap=1500)`: finished command records carry `out` (tail), `out_cut`, and
 `reason`, classified from the full reported output before truncation. Codex supplies combined stdout/stderr as seen by the AI;
 delegate does not capture a second raw command stream. The existing session activity byte cap still applies.
-Delegate's small command-aware rule treats exit 1 from `rg`, `grep`, `egrep`, `fgrep`, `diff`, `cmp`, `test`, and `[` as benign,
-unless the typed reason is denial, crash, missing tool/file or network. Only the first word of the last `&&`/`;` segment counts
-(including `cd` prefixes); pipeline/background status is left to the typed reason. This rule belongs in any-agent later.
+Any-agent's `command_exit` computes typed command meanings from full command/output before display truncation;
+its `Timeline` persists `CommandReason` values, including benign `no_match`, `differs` and `false`.
+Delegate decodes activities and uses `fold_commands` to retain the latest finished record per scoped attempt id;
+id-less records remain distinct. `Activity.exit_meaning.kind` determines failures without reinterpreting stored tails.
+The console exposes the recorded reason unchanged. Delegate owns diagnostic prose, persistence and retention.
 At finish, recorded command evidence produces up to five diagnostic `problems` strings in `result.json`,
 without changing `done` to `failed`.
 Codex stream policy adds one `command policy findings: ...` summary per run, independently of that cap. Findings are deduplicated across
