@@ -5,10 +5,9 @@ import { api } from './api';
 import { QuotaLimits } from './components';
 import { Ledger } from './Ledger';
 import { startPolling } from './polling';
-import { add, calendarDays, groupSpend, percent, volume } from './spendModel';
+import { add, categoryColor, concentration, groupSpend, percent, volume } from './spendModel';
 import type { Grouping } from './spendModel';
 import type { Overview, SpendData } from './types';
-const colors = ['var(--accent)', 'var(--ok)', 'var(--warn)', 'var(--bad)', 'var(--dim)'];
 const count = (value: number | null) => value === null ? 'unknown' : value.toLocaleString();
 const share = (part: number | null, total: number | null) => {
   const value = percent(part, total);
@@ -21,6 +20,8 @@ export function Spend({ overview }: { overview: Overview }) {
   const [data, setData] = useState<SpendData>();
   const [error, setError] = useState(false);
   const [coverage, setCoverage] = useState(false);
+  const [sort, setSort] = useState<'tokens' | 'sessions' | 'speed'>('tokens');
+  const [ascending, setAscending] = useState(false);
   useEffect(() => {
     setData(undefined);
     return startPolling(async signal => {
@@ -31,9 +32,25 @@ export function Spend({ overview }: { overview: Overview }) {
     });
   }, [days]);
   const groups = groupSpend(data?.rows ?? [], by);
-  const dates = calendarDays(data?.now ?? overview.now, days);
+  const dates = data?.calendar_days ?? [];
+  const speed = (label: string) => {
+    const sample = by === 'model'
+      ? overview.speed.find(sample => `${sample.harness} / ${sample.model}` === label) : undefined;
+    return sample && sample.turns > 0 && Number.isFinite(sample.tokens_per_s) && sample.tokens_per_s! >= 0
+      ? sample.tokens_per_s : null;
+  };
+  const sorted = [...groups].sort((a, b) => {
+    const value = (group: typeof a) => sort === 'tokens' ? volume(group) : sort === 'sessions' ? group.sessions : speed(group.label);
+    const av = value(a), bv = value(b);
+    if (av === null || bv === null) return av === bv ? a.label.localeCompare(b.label) : av === null ? 1 : -1;
+    return (ascending ? av - bv : bv - av) || a.label.localeCompare(b.label);
+  });
+  const top = data ? concentration(data, overview) : null;
+  const sortBy = (next: typeof sort) => {
+    setAscending(sort === next ? !ascending : false); setSort(next);
+  };
   const daily = dates.map(day => groupSpend(data?.rows.filter(row => row.day === day) ?? [], by));
-  const max = Math.max(1, ...daily.map(entries => dailyVolume(entries) ?? 0));
+  const max = Math.max(1, ...daily.map(entries => entries.reduce((sum, group) => sum + (volume(group) ?? 0), 0)));
   const total = data ? volume(data.totals) : 0;
   const tokens = total === null ? 'unknown tokens' : plural(total, 'reported token');
   return <div className="page spend">
@@ -53,39 +70,55 @@ export function Spend({ overview }: { overview: Overview }) {
       </p>
     </div><QuotaLimits quota={overview.quota} now={overview.now} heading="Codex quota"/></div>
     <div role="status">{error && <p className="notice warn">Spend disconnected. Showing last known data; retrying.</p>}</div>
+    <p className="concentration">Top 3 sessions = {top === null ? 'unknown' : `${top.toFixed(1)}%`} of tokens.
+      {top === null && ' Complete session usage for this period is unavailable.'}</p>
     <section aria-label="Daily token chart"><h2>Tokens by day</h2>
-      <p className="meta">Solid: uncached input + output. Lighter: cached input. Scale starts at zero.</p>
-      <ul className="spend-legend">{groups.map((group, i) => <li key={group.label}>
-        <span style={{ background: colors[i % colors.length] }} aria-hidden="true"/>{group.label}</li>)}</ul>
+      <p className="meta">Solid: uncached input + output. Lighter: cached input. Scale starts at zero. Unknown volumes have no bar.</p>
+      <ul className="spend-legend">{groups.map(group => <li key={group.label}>
+        <span style={{ background: categoryColor(group.label) }} aria-hidden="true"/>{group.label}</li>)}</ul>
       <div className="spend-chart">{dates.map((day, index) => <div className="spend-day" key={day}>
         <span className="meta">{day}</span><div className="spend-track" role="img"
           aria-label={`${day}: ${daily[index].map(g =>
             `${g.label}, ${count(g.in)} in, ${count(g.cached)} cached, ${count(g.out)} out`).join('; ') || '0 tokens'}`}>
-          {groups.map((group, i) => {
+          {groups.map(group => {
             const entry = daily[index].find(g => g.label === group.label);
             if (!entry) return null;
             const size = volume(entry);
             if (size === null) return null;
             const cached = entry.in === null || entry.cached === null ? null : Math.min(entry.in, entry.cached);
-            return <span className="spend-segment" key={group.label} style={{
-              width: `${size / max * 100}%`, background: colors[i % colors.length],
+            return <span className={`spend-segment ${entry.usage_incomplete === true ? 'incomplete-segment' : ''}`}
+              title={entry.usage_incomplete === true ? `${group.label}: lower bound` : group.label}
+              key={group.label} style={{
+              width: `${size / max * 100}%`, background: categoryColor(group.label),
             }}><span className="spend-cached" style={{ width: `${percent(cached, size) ?? 0}%` }}/></span>;
           })}
         </div><span className="meta">{count(dailyVolume(daily[index]))}</span>
       </div>)}</div>
     </section>
-    <div className="spend-table"><table><caption>Reported tokens by {by === 'owner_label' ? 'owner' : by}</caption>
-      <thead><tr>{['Group', 'Sessions', 'In (% cached)', 'Out', 'Share of total'].map(label =>
-        <th key={label} scope="col">{label}</th>)}</tr></thead>
-      <tbody>{groups.map(group => <tr key={group.label}><th scope="row">{by === 'model' && <Icon name="model"/>}{group.label}</th>
-        <td>{count(group.sessions)}</td><td>{count(group.in)} ({share(group.cached, group.in)} cached)</td>
-        <td>{count(group.out)}{group.usage_incomplete === true ? ' · incomplete (lower bound)' : ''}</td>
+    <div className="spend-table" tabIndex={0} role="region" aria-label="Usage comparison">
+      <table><caption>Reported tokens by {by === 'owner_label' ? 'owner' : by}</caption>
+      <thead><tr><th scope="col">Group</th>
+        {(['sessions', 'tokens', 'speed'] as const).map(key => <th key={key} scope="col"
+          aria-sort={sort === key ? ascending ? 'ascending' : 'descending' : 'none'}>
+          <button onClick={() => sortBy(key)}>{key === 'speed' ? 'Speed (out tokens/s)' : key === 'tokens' ? 'Tokens' : 'Sessions'}
+            {sort === key ? ascending ? ' ↑' : ' ↓' : ''}</button></th>)}
+        <th scope="col">In (% cached)</th><th scope="col">Out</th><th scope="col">Share of total</th>
+      </tr></thead>
+      <tbody>{sorted.map(group => <tr key={group.label}
+        className={group.usage_incomplete !== false || volume(group) === null ? 'usage-uncertain' : undefined}>
+        <th scope="row">{by === 'model' && <Icon name="model"/>}{group.label}</th>
+        <td>{count(group.sessions)}</td><td>{count(volume(group))}</td><td>{count(speed(group.label))}</td>
+        <td>{count(group.in)} ({share(group.cached, group.in)} cached)</td>
+        <td>{count(group.out)}{group.usage_incomplete === true ? ' · incomplete (lower bound)'
+          : group.usage_incomplete == null ? ' · completeness unknown' : ''}</td>
         <td>{share(volume(group), total)}</td></tr>)}</tbody>
     </table></div>
     {data && !groups.length && <p>No sessions in this period.</p>}
     <p className="meta">Share includes all reported input + output tokens. Missing usage makes affected totals and shares unknown.
       Sessions spanning models count in each model group; regrouped counts sum these memberships.
-      Days use the server’s local calendar and session creation date.</p>
+      Days use the server’s local calendar and session creation date.
+      Speed is the model’s rolling 7-day median output tokens/s, including tool and idle time;
+      owner and role speed is unknown. Incomplete token counts are lower bounds; their ratios are provisional.</p>
     <details onToggle={event => setCoverage(event.currentTarget.open)}><summary>Command minutes coverage · last 7 days</summary>
       {coverage && <Ledger data={overview}/>}</details>
   </div>;

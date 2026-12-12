@@ -51,7 +51,8 @@ export function installFixtures() {
         for (const key of ['in', 'cached', 'out'] as const) totals[key] = add(totals[key], row[key]);
       }
       totals.usage_incomplete = rows.some(row => row.usage_incomplete === true) ? true : null;
-      return json({ now: Date.now() / 1000, days, rows, totals });
+      return json({ now: Date.now() / 1000, days, calendar_days: dates,
+        period_start: new Date(`${dates[0]}T00:00:00`).getTime() / 1000, rows, totals });
     }
     if (url.pathname === '/api/session') {
       const session = details.get(url.searchParams.get('id') ?? '');

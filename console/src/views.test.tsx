@@ -149,7 +149,9 @@ it('preserves live reading position, focus and selection through appended activi
     overview={overview} now={overview.now} disconnected={false}/>);
   expect(scroll.scrollTop).toBe(400);
   expect(summary).toHaveFocus(); expect(window.getSelection()!.toString()).toBe(selected);
-  expect(container.querySelector('.session-view > [role="status"]')).toHaveTextContent('Worker done. Outcome is available at the top.');
+  const announcement = container.querySelector('.session-view > [role="status"]');
+  expect(announcement).toHaveAttribute('aria-live', 'polite');
+  expect(announcement).toHaveTextContent('Worker done. Outcome is available at the top.');
   fireEvent.keyDown(window, { key: 'End', shiftKey: true }); expect(scroll.scrollTop).toBe(400);
 });
 
@@ -200,4 +202,19 @@ it('navigates commands and failures while protecting typing, modifiers and selec
   const editable = document.createElement('div'); editable.setAttribute('contenteditable', ''); container.append(editable);
   fireEvent.keyDown(editable, { key: 'j' }); expect(document.activeElement).toBe(active);
   expect(screen.getByLabelText('Keyboard shortcuts')).toBeInTheDocument();
+});
+
+it('mounts the shared clock only while expanded and keeps the selected command when collapsed', () => {
+  const { container, rerender } = render(<SessionView session={session}
+    overview={overview} now={overview.now} disconnected={false}/>);
+  const disclosure = container.querySelector('.shared-detail') as HTMLDetailsElement;
+  expect(disclosure.querySelector('.swimlanes')).toBeNull();
+  disclosure.open = true; fireEvent(disclosure, new Event('toggle'));
+  expect(disclosure.querySelector('.swimlanes')).toBeInTheDocument();
+  const command = container.querySelector('.command summary') as HTMLElement;
+  command.focus();
+  disclosure.open = false; fireEvent(disclosure, new Event('toggle'));
+  rerender(<SessionView session={{ ...session }} overview={{ ...overview }} now={overview.now + 2} disconnected={false}/>);
+  expect(disclosure.querySelector('.swimlanes')).toBeNull();
+  expect(command).toHaveFocus();
 });

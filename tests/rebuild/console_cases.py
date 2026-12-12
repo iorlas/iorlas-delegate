@@ -139,6 +139,24 @@ class Console(unittest.TestCase):
         self.assertEqual(result["totals"], {"in": 20, "cached": 6, "out": 4, "sessions": 1, "usage_incomplete": None})
         self.assertEqual(result["rows"][0]["sessions"], 1)
 
+    def test_spend_calendar_metadata_uses_server_timezone(self):
+        previous = os.environ.get("TZ")
+        try:
+            os.environ["TZ"] = "EST5EDT,M3.2.0,M11.1.0"
+            time.tzset()
+            now = datetime(2026, 3, 9, 2, tzinfo=UTC).timestamp()
+            with patch("delegate.console.time.time", return_value=now):
+                result = self.data.spend(2)
+            self.assertEqual(result["calendar_days"], ["2026-03-07", "2026-03-08"])
+            self.assertEqual(result["period_start"], datetime(2026, 3, 7, 5, tzinfo=UTC).timestamp())
+            self.assertEqual(datetime.fromtimestamp(now, UTC).date().isoformat(), "2026-03-09")
+        finally:
+            if previous is None:
+                os.environ.pop("TZ", None)
+            else:
+                os.environ["TZ"] = previous
+            time.tzset()
+
     def test_spend_http_query_validation(self):
         for query, days in (("", 30), ("?days=0", 1), ("?days=99", 30)):
             code, _, body = self.request("/api/spend" + query)

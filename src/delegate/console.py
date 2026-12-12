@@ -136,7 +136,8 @@ class Data:
             used = sum_usage(row.pop("usages"))
             rows.append(row | token_counts(used) | {"usage_incomplete": used.incomplete})
         total = sum_usage(usages)
-        return {"now": now, "days": days, "rows": rows,
+        return {"now": now, "days": days, "calendar_days": [(since + timedelta(days=i)).isoformat() for i in range(days)],
+                "period_start": datetime.combine(since, datetime.min.time()).timestamp(), "rows": rows,
                 "totals": token_counts(total) | {"sessions": sessions, "usage_incomplete": total.incomplete}}
 
     def file(self, row: Record, name: str) -> Path:

@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError } from './api';
-import { startPolling, useConsoleData } from './polling';
+import { startPolling, useClock, useConsoleData } from './polling';
 import overviewFixture from '../fixtures/overview.json';
 import sessionFixture from '../fixtures/session.json';
 import type { Overview, Session } from './types';
@@ -9,20 +9,21 @@ const overview = overviewFixture as Overview, session = sessionFixture as Sessio
 const flush = async () => { await act(async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); }); };
 function hidden(value: boolean) {
   Object.defineProperty(document, 'hidden', { configurable: true, value });
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: value ? 'hidden' : 'visible' });
   document.dispatchEvent(new Event('visibilitychange'));
 }
-beforeEach(() => { vi.useFakeTimers(); Object.defineProperty(document, 'hidden', { configurable: true, value: false }); });
+beforeEach(() => { vi.useFakeTimers(); hidden(false); });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe('visibility polling', () => {
-  it('polls at 2s visible, 10s hidden, immediately on becoming visible, and cleans up', async () => {
+  it('polls at 2s visible, pauses hidden, refreshes once on return, and cleans up', async () => {
     const task = vi.fn().mockResolvedValue(undefined);
     const stop = startPolling(task);
     await flush(); expect(task).toHaveBeenCalledTimes(1);
     await act(() => vi.advanceTimersByTimeAsync(2000)); expect(task).toHaveBeenCalledTimes(2);
     hidden(true); await act(() => vi.advanceTimersByTimeAsync(9999)); expect(task).toHaveBeenCalledTimes(2);
-    await act(() => vi.advanceTimersByTimeAsync(1)); expect(task).toHaveBeenCalledTimes(3);
-    hidden(false); await flush(); expect(task).toHaveBeenCalledTimes(4);
-    stop(); await act(() => vi.advanceTimersByTimeAsync(20000)); expect(task).toHaveBeenCalledTimes(4);
+    await act(() => vi.advanceTimersByTimeAsync(1)); expect(task).toHaveBeenCalledTimes(2);
+    hidden(false); await flush(); expect(task).toHaveBeenCalledTimes(3);
+    stop(); await act(() => vi.advanceTimersByTimeAsync(20000)); expect(task).toHaveBeenCalledTimes(3);
   });
   it('aborts an obsolete in-flight request on visibility changes', async () => {
     const signals: AbortSignal[] = [];
@@ -61,7 +62,7 @@ describe('console data hook', () => {
     await act(() => vi.advanceTimersByTimeAsync(2000));
     expect(result.current.disconnected).toBe(true); expect(result.current.session?.answer).toBe(session.answer);
     act(() => hidden(true)); await act(() => vi.advanceTimersByTimeAsync(10000));
-    expect(detail).toHaveBeenCalledTimes(1); expect(result.current.disconnected).toBe(false);
+    expect(detail).toHaveBeenCalledTimes(1); expect(result.current.disconnected).toBe(true);
     act(() => hidden(false)); await flush(); expect(detail).toHaveBeenCalledTimes(2);
   });
   it('represents unknown and invalid sessions distinctly without requesting malformed IDs', async () => {
@@ -102,4 +103,28 @@ it('keeps data after a stalled GET deadline and recovers on the next poll', asyn
   expect(result.current.lastResponseAt).toBeGreaterThan(lastResponse);
   expect(fetch).toHaveBeenCalledTimes(3);
   unmount();
+});
+
+it('freezes clock renders while hidden and refreshes once on return', async () => {
+  const renders = vi.fn();
+  const { result, unmount } = renderHook(() => { renders(); return useClock(100); });
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  const before = result.current;
+  act(() => hidden(true));
+  const count = renders.mock.calls.length;
+  await act(() => vi.advanceTimersByTimeAsync(10000));
+  expect(renders).toHaveBeenCalledTimes(count);
+  act(() => hidden(false));
+  expect(renders).toHaveBeenCalledTimes(count + 1);
+  expect(result.current).toBeGreaterThan(before);
+  unmount();
+});
+it('does no initial work when mounted hidden', async () => {
+  hidden(true);
+  const task = vi.fn().mockResolvedValue(undefined);
+  const stop = startPolling(task);
+  await act(() => vi.advanceTimersByTimeAsync(20000));
+  expect(task).not.toHaveBeenCalled();
+  hidden(false); await flush(); expect(task).toHaveBeenCalledTimes(1);
+  stop();
 });

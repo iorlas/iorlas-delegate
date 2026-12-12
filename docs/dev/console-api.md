@@ -14,10 +14,13 @@ The React console (console/, built to console/dist, committed) is the only clien
   - `issues`: `[{"session","kind","text"}]`, kinds: `quiet` (no activity for 2 min while running), `failing` (>=25% failed commands over
   >=4), `denied`, `crashed`, `expensive` (input tokens > 3x the median for the same model and at least 1,000,000 input tokens), `limit` (a
   quota window >= 80%), `spawns` (>= 10 sessions from one owner in 10 min; session = the owner's newest).
-- `GET /api/spend?days=30` -> `{"now", "days", "rows", "totals"}`. Integer `days` defaults to 30 and clamps to 1..30;
+- `GET /api/spend?days=30` -> `{"now", "days", "calendar_days", "period_start", "rows", "totals"}`. Integer `days` defaults to 30 and clamps to 1..30;
   malformed or repeated values return 400. Includes today and the preceding `days - 1` local calendar days, by session creation
   date (future sessions excluded). Uses the same one-second registry snapshot as overview; no separate disk scan per spend poll.
   Unlike overview's display cap, spend covers all sessions in the requested period.
+  - `period_start`: epoch seconds of the first bucket’s local midnight, for filtering session contributors.
+  - `calendar_days`: ordered ISO dates (`YYYY-MM-DD`) for every bucket, including empty days, in the server’s local calendar.
+    Clients use these keys directly, without browser timezone conversion.
   - `rows`: `[{"day": "YYYY-MM-DD", "role", "model", "harness", "owner_label", "sessions", "in", "cached", "out", "usage_incomplete"}]`.
     Usage is attributed to each attempt's actual model (requested model when unavailable), including failed attempts.
     Missing role is `unknown`, missing model is `default`; owner uses the overview label. A session counts once per distinct

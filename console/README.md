@@ -24,13 +24,13 @@ The production build has external scripts/styles/icons, no external fonts, no ev
 frame-ancestors 'none'; base-uri 'none'; form-action 'none'`. Inline styles support the console's computed geometry. The development
 server's HMR requires Vite's development CSP allowances; those are not needed by dist.
 
-Quota uses the existing `quota.snapshot` shape (`codex.windows[].used`). Session responses do not include `now`: the immediately preceding overview's `now` is the detail freshness watermark. Detail polling is suspended while hidden; the cursor catches up immediately on return. Worker Markdown allows GFM but no raw HTML execution or images. HTML source appears as inert text.
+Quota uses the existing `quota.snapshot` shape (`codex.windows[].used`). Session responses do not include `now`: the immediately preceding overview's `now` is the detail freshness watermark. All polling and the visual clock pause while the tab is hidden; the cursor catches up immediately on return. Worker Markdown allows GFM but no raw HTML execution or images. HTML source appears as inert text.
 
 Overview timelines show spans and hatched unobserved time. Failure counts have no event timestamps in overview: their pins are explicitly located at last activity, never presented as exact failure times. Opening a session adds its command intervals and message ticks. Unknown terminal end times stop at the last activity rather than claiming ongoing work.
 
 The collapsed command minutes coverage view fetches details only while open, in batches of three, and reuses cursors. Overlapping command intervals count once per session. Capped/missing recordings leave time unobserved; coverage is a lower bound. Model totals sum session minutes, including concurrent work. Turn speed uses output tokens divided by the interval since the previous token event; the first event has no measured speed.
 
-Spend polls `/api/spend?days=7|30` and uses overview's observed Codex quota. Daily bars and the accessible table group by
+Spend polls `/api/spend?days=7|30` and uses overview's observed Codex quota. Daily bars use the server’s calendar keys; the sortable accessible table and chart group by
 model/harness, role or owner. Solid tokens are output + uncached input; cached input is lighter. Table share includes all
 input + output. A session can belong to multiple fallback model groups; regrouped session counts sum those memberships.
 
@@ -42,3 +42,8 @@ In a session, `j`/`k` move between commands, `f` moves to the next failed comman
 The `?` disclosure lists these shortcuts. Typing, modifier keys and selected text suspend shortcuts.
 Output previews show a bounded tail; “Show full tail” reveals up to 1,500 recorded characters, not omitted output.
 Recognizable unified diffs retain their `+`/`-` signs and offer a plain-text view.
+
+Density (comfortable/compact) and theme are persisted locally. Density reduces spacing while retaining type and control sizes.
+Spend colours follow category identity across polls and sorting. The top-three-session token share requires complete
+period sessions reconciled against spend totals; missing, incomplete or truncated evidence leaves the share unknown.
+Table speed uses overview’s model median over seven days; owner/role speeds have no measurement and remain unknown.

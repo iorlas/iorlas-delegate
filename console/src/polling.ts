@@ -7,7 +7,7 @@ interface PollState {
   overview?: Overview; session?: Session; disconnected: boolean; unknown: boolean; invalid: boolean; loading: boolean;
   lastResponseAt: number;
 }
-// One in-flight poll. Visibility changes abort it and schedule the correct cadence.
+// One in-flight poll; hidden tabs abort and resume once on return.
 export function startPolling(task: (signal: AbortSignal) => Promise<void>) {
   let timer: ReturnType<typeof setTimeout>;
   let controller: AbortController;
@@ -18,15 +18,15 @@ export function startPolling(task: (signal: AbortSignal) => Promise<void>) {
     controller?.abort();
     controller = new AbortController();
     try { await task(controller.signal); } catch { /* task owns the connection notice */ }
-    if (!disposed && current === generation) timer = setTimeout(run, document.hidden ? 10000 : 2000);
+    if (!disposed && current === generation && document.visibilityState !== 'hidden') timer = setTimeout(run, 2000);
   };
   const visibility = () => {
     clearTimeout(timer);
-    if (!document.hidden) void run();
-    else { ++generation; controller?.abort(); timer = setTimeout(run, 10000); }
+    if (document.visibilityState !== 'hidden') void run();
+    else { ++generation; controller?.abort(); }
   };
   document.addEventListener('visibilitychange', visibility);
-  void run();
+  if (document.visibilityState !== 'hidden') void run();
   return () => {
     disposed = true; ++generation; clearTimeout(timer); controller?.abort();
     document.removeEventListener('visibilitychange', visibility);
@@ -51,8 +51,8 @@ export function useConsoleData(id?: string) {
         if (!overview.current || next.now > overview.current.now) overview.current = next;
         let session = id ? sessions.current.get(id)?.data : undefined;
         let unknown = false;
-        // Hidden tabs only request the overview. Detail catches up via its line cursor.
-        if (id && !invalid && !document.hidden) {
+        // Detail catches up via its line cursor after a hidden interval.
+        if (id && !invalid && document.visibilityState !== 'hidden') {
           const saved = sessions.current.get(id);
           if (!saved || next.now > saved.now) {
             try {
@@ -82,10 +82,28 @@ export function useClock(serverNow?: number, frozen = false) {
   const anchor = useRef({ server: serverNow, client: Date.now() });
   if (anchor.current.server !== serverNow) anchor.current = { server: serverNow, client: Date.now() };
   useEffect(() => {
-    if (frozen) return;
-    const timer = setInterval(() => setTick(t => t + 1), 1000);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const visibility = () => {
+      clearInterval(timer);
+      if (document.visibilityState !== 'hidden' && !frozen) {
+        setTick(t => t + 1);
+        timer = setInterval(() => setTick(t => t + 1), 1000);
+      }
+    };
+    visibility();
+    document.addEventListener('visibilitychange', visibility);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', visibility); };
   }, [frozen]);
   void tick;
   return serverNow == null ? Date.now() / 1000 : serverNow + (frozen ? 0 : (Date.now() - anchor.current.client) / 1000);
+}
+
+export function useVisibility() {
+  const [visible, setVisible] = useState(document.visibilityState !== 'hidden');
+  useEffect(() => {
+    const update = () => setVisible(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, []);
+  return visible;
 }

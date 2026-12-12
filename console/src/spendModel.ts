@@ -1,4 +1,4 @@
-import type { SpendRow } from './types';
+import type { Overview, SpendData, SpendRow } from './types';
 export type Grouping = 'model' | 'role' | 'owner_label';
 interface SpendGroup extends Pick<SpendRow, 'in' | 'cached' | 'out' | 'usage_incomplete'> { label: string; sessions: number }
 export function percent(part: number | null, total: number | null) {
@@ -25,4 +25,21 @@ export function calendarDays(now: number, days: number) {
     const day = new Date(date.getFullYear(), date.getMonth(), date.getDate() - days + i + 1);
     return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
   });
+}
+
+// Category identity, never volume rank, chooses a neutral categorical colour.
+export function categoryColor(label: string) {
+  let hash = 0;
+  for (const char of label) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) | 0;
+  return `var(--category-${(hash >>> 0) % 6})`;
+}
+export function concentration(data: SpendData, overview: Overview) {
+  const rows = overview.rows.filter(row => row.created_at <= data.now
+    && row.created_at >= data.period_start);
+  const values = rows.map(row => row.tokens && row.usage_incomplete === false ? volume(row.tokens) : null);
+  const total = volume(data.totals);
+  if (overview.history_truncated || data.totals.usage_incomplete !== false || total === null
+    || rows.length !== data.totals.sessions || values.some(value => value === null)
+    || values.reduce<number>((sum, value) => sum + (value ?? 0), 0) !== total) return null;
+  return percent(values.sort((a, b) => b! - a!).slice(0, 3).reduce<number>((sum, value) => sum + value!, 0), total);
 }
