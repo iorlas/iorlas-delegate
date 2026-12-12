@@ -14,7 +14,7 @@ wheels = [
 [[package]]
 name = "any-agent"
 version = "0.31.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-agent&tag=any-agent-v0.31.0#8780a9dde40dfa2817f3012c31ba71beae070099" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-agent&tag=blueprint-v0.43.6#1a8e59671ed2206117e6c6dafc0d073f9de5405f" }
 dependencies = [
     { name = "app-dirs" },
     { name = "atomic-io" },
@@ -26,27 +26,27 @@ dependencies = [
 [[package]]
 name = "any-shell-policy"
 version = "0.2.2"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-shell-policy&tag=any-agent-v0.31.0#8780a9dde40dfa2817f3012c31ba71beae070099" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-shell-policy&tag=blueprint-v0.43.6#1a8e59671ed2206117e6c6dafc0d073f9de5405f" }
 
 [[package]]
 name = "app-dirs"
 version = "0.3.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fapp-dirs&tag=any-agent-v0.31.0#8780a9dde40dfa2817f3012c31ba71beae070099" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fapp-dirs&tag=blueprint-v0.43.6#1a8e59671ed2206117e6c6dafc0d073f9de5405f" }
 
 [[package]]
 name = "async-scope"
 version = "0.5.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fasync-scope&tag=any-agent-v0.31.0#8780a9dde40dfa2817f3012c31ba71beae070099" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fasync-scope&tag=blueprint-v0.43.6#1a8e59671ed2206117e6c6dafc0d073f9de5405f" }
 
 [[package]]
 name = "atomic-io"
 version = "0.5.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fatomic-io&tag=any-agent-v0.31.0#8780a9dde40dfa2817f3012c31ba71beae070099" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fatomic-io&tag=blueprint-v0.43.6#1a8e59671ed2206117e6c6dafc0d073f9de5405f" }
 
 [[package]]
 name = "blueprint"
-version = "0.43.5"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fblueprint&tag=any-agent-v0.31.0#8780a9dde40dfa2817f3012c31ba71beae070099" }
+version = "0.43.6"
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fblueprint&tag=blueprint-v0.43.6#1a8e59671ed2206117e6c6dafc0d073f9de5405f" }
 
 [[package]]
 name = "boolean-py"
@@ -218,7 +218,7 @@ wheels = [
 [[package]]
 name = "child-env"
 version = "0.5.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fchild-env&tag=any-agent-v0.31.0#8780a9dde40dfa2817f3012c31ba71beae070099" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fchild-env&tag=blueprint-v0.43.6#1a8e59671ed2206117e6c6dafc0d073f9de5405f" }
 
 [[package]]
 name = "click"
@@ -470,18 +470,18 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "any-agent", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-agent&tag=any-agent-v0.31.0" },
-    { name = "any-shell-policy", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-shell-policy&tag=any-agent-v0.31.0" },
-    { name = "app-dirs", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fapp-dirs&tag=any-agent-v0.31.0" },
-    { name = "atomic-io", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fatomic-io&tag=any-agent-v0.31.0" },
-    { name = "child-env", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fchild-env&tag=any-agent-v0.31.0" },
-    { name = "process-lock", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fprocess-lock&tag=any-agent-v0.31.0" },
-    { name = "stream-proc", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fstream-proc&tag=any-agent-v0.31.0" },
+    { name = "any-agent", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-agent&tag=blueprint-v0.43.6" },
+    { name = "any-shell-policy", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-shell-policy&tag=blueprint-v0.43.6" },
+    { name = "app-dirs", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fapp-dirs&tag=blueprint-v0.43.6" },
+    { name = "atomic-io", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fatomic-io&tag=blueprint-v0.43.6" },
+    { name = "child-env", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fchild-env&tag=blueprint-v0.43.6" },
+    { name = "process-lock", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fprocess-lock&tag=blueprint-v0.43.6" },
+    { name = "stream-proc", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fstream-proc&tag=blueprint-v0.43.6" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "blueprint", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fblueprint&tag=any-agent-v0.31.0" },
+    { name = "blueprint", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fblueprint&tag=blueprint-v0.43.6" },
     { name = "codespell", specifier = ">=2.4.3" },
     { name = "deptry", specifier = ">=0.25.1" },
     { name = "pip-audit", specifier = ">=2.10.1" },
@@ -695,7 +695,7 @@ wheels = [
 [[package]]
 name = "process-lock"
 version = "0.6.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fprocess-lock&tag=any-agent-v0.31.0#8780a9dde40dfa2817f3012c31ba71beae070099" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fprocess-lock&tag=blueprint-v0.43.6#1a8e59671ed2206117e6c6dafc0d073f9de5405f" }
 dependencies = [
     { name = "stream-proc" },
 ]
@@ -962,7 +962,7 @@ wheels = [
 [[package]]
 name = "stream-proc"
 version = "0.20.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fstream-proc&tag=any-agent-v0.31.0#8780a9dde40dfa2817f3012c31ba71beae070099" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fstream-proc&tag=blueprint-v0.43.6#1a8e59671ed2206117e6c6dafc0d073f9de5405f" }
 dependencies = [
     { name = "async-scope" },
 ]

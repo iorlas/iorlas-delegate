@@ -22,3 +22,7 @@ console/node_modules/
 
 # Generated console test coverage.
 console/coverage/
+
+# Installed hooks and local Blueprint survey are not source artifacts.
+.beads/hooks/
+docs/blueprint/survey.md
