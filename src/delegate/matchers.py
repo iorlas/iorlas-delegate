@@ -180,6 +180,47 @@ def split_unquoted(text: str, case_ends: bool = False) -> list[str]:
     return out
 
 
+def _consume_case_grammar(tokens: list[str], cases: list[bool]) -> list[str] | None:
+    """Consume a case header, arm pattern or terminator, updating the nested arm state."""
+    if tokens[0] == "esac":
+        if cases:
+            cases.pop()
+        return tokens[1:]
+    if tokens[0] == "case":
+        cases.append(True)
+        return tokens[tokens.index("in") + 1:] if "in" in tokens else []
+    if cases and cases[-1]:
+        if ")" not in tokens:
+            return []
+        cases[-1] = False
+        return tokens[tokens.index(")") + 1:]
+    return None
+
+
+def _consume_shell_grammar(tokens: list[str], segment: str, cases: list[bool]) -> list[str] | None:
+    """Consume one grammar prefix; None marks the start of command words."""
+    case_tokens = _consume_case_grammar(tokens, cases)
+    if case_tokens is not None:
+        return case_tokens
+    word = tokens[0]
+    if word in {"for", "select"}:
+        return []
+    if word == "function" or (len(tokens) > 1 and tokens[1] == "()"):
+        return tokens[2:]
+    if word in SHELL_KEYWORDS or ASSIGNMENT_RE.match(word) or word in {"(", ")", "()"}:
+        return tokens[1:]
+    return _arm_or_glob(tokens, segment)
+
+
+def _arm_or_glob(tokens: list[str], segment: str) -> list[str] | None:
+    """A bare case arm like `*.js)` or a glob pattern is grammar, not a command."""
+    if re.match(r"\s*\(?[^\s'\"()]+\)", segment) and ")" in tokens:
+        return tokens[tokens.index(")") + 1:]
+    if tokens[0].endswith(")") or any(c in tokens[0] for c in "*?["):
+        return []
+    return None
+
+
 def pieces(cmd: str) -> list[list[str]] | None:
     """Command words with assignments and shell grammar removed; None when quoting cannot be parsed.
 
@@ -200,34 +241,10 @@ def pieces(cmd: str) -> list[list[str]] | None:
         except ValueError:
             return None
         while t:
-            word = t[0]
-            if word == "esac":
-                if cases:
-                    cases.pop()
-                t = t[1:]
-            elif word == "case":
-                cases.append(True)
-                t = t[t.index("in") + 1:] if "in" in t else []
-            elif cases and cases[-1]:
-                if ")" not in t:
-                    t = []
-                else:
-                    t = t[t.index(")") + 1:]
-                    cases[-1] = False
-            elif word in {"for", "select"}:
-                t = []
-            elif word == "function":
-                t = t[2:]
-            elif len(t) > 1 and t[1] == "()":
-                t = t[2:]
-            elif word in SHELL_KEYWORDS or ASSIGNMENT_RE.match(word) or word in {"(", ")", "()"}:
-                t = t[1:]
-            elif re.match(r"\s*\(?[^\s'\"()]+\)", seg) and ")" in t:
-                t = t[t.index(")") + 1:]
-            elif word.endswith(")") or any(c in word for c in "*?["):
-                t = []
-            else:
+            remaining = _consume_shell_grammar(t, seg, cases)
+            if remaining is None:
                 break
+            t = remaining
         if t:
             out.append(t)
     return out

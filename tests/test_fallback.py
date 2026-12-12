@@ -108,7 +108,7 @@ class Fallback(unittest.TestCase):
             "ran unclassified commands in read-only role: awk, python3, node, ruby, perl +2 more",
         ])
         self.assertEqual([attempt["unclassified"] for attempt in result["attempts"]], groups)
-        self.assertEqual(row["attempts"][0]["reason"], "rate_limited")
+        self.assertEqual(result["attempts"][0]["outcome"]["reason"], "rate_limited")
 
     def test_candidates_becoming_unavailable_are_recorded_and_skipped(self):
         def ready(harness, model, env):
