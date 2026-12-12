@@ -144,7 +144,9 @@ class MCP(unittest.TestCase):
         self.assertTrue(entry.endswith("..."))
         self.assertNotIn("full answer:", prefix)
         self.assertNotIn("Read-only policy", prefix)
-        self.assertIn(f"full answer: {directory / 'result.json'}", listing)
+        self.assertNotIn("full answer:", listing)
+        self.assertNotIn("long recovery detail", listing)
+        self.assertIn(f"Sessions:\n{directory.name[:8]} done", listing)
         self.assertEqual(describe(scoped.status(directory.name) | {"problems": []}, compact=True),
                          f"{directory.name[:8]} done worker")
 
@@ -162,7 +164,7 @@ class MCP(unittest.TestCase):
         self.assertEqual(self.registry.unreported(), [])
         self.assertNotIn("Finished since you last looked:", self.server.call("sessions", {})["content"][0]["text"])
 
-    def test_default_sessions_puts_unreported_first_with_answer_preview(self):
+    def test_default_sessions_keeps_recent_completion_prefix_and_terse_newest_rows(self):
         scoped, finished = self.create(title="old creation, recent completion")
         scoped.finish(finished, {"state": "done", "summary": {"text": "ANSWER" * 100}, "problems": ["missing tool"]})
         scoped.update(finished, created_at=time.time() - 8 * 86400)
@@ -170,9 +172,10 @@ class MCP(unittest.TestCase):
         text = self.server.call("sessions", {})["content"][0]["text"]
         prefix, listing = text.split("Run `sessions` for details. ")
         self.assertIn(f"{finished.name[:8]} done old creation, recent completion (problems: missing tool)", prefix)
-        self.assertLess(listing.index(finished.name), listing.index(active.name))
-        self.assertIn("ANSWER" * 50, listing)
-        self.assertNotIn("ANSWER" * 51, listing)
+        self.assertIn(f"Sessions:\n{active.name[:8]} running", listing)
+        self.assertNotIn(finished.name[:8], listing)
+        self.assertIn("+1 older; scope=all for more", listing)
+        self.assertNotIn("ANSWER", listing)
         self.assertTrue((finished / "reported").exists())
 
     def test_run_reports_previous_completion_but_never_the_new_run(self):
@@ -376,8 +379,8 @@ class MCP(unittest.TestCase):
             result = self.server.call("sessions", {"scope": scope})
             self.assertEqual({f["session"] for f in result["_meta"]["delegate/files"]}, expected)
             text = result["content"][0]["text"]
-            self.assertIn(a.name, text)
-            self.assertEqual(b.name in text, scope == "all")
+            self.assertIn(a.name[:8], text)
+            self.assertEqual(b.name[:8] in text, scope == "all")
             self.assertIn(b.name, {r["session_id"] for r in console.Data(Registry("parent_a")).overview()["rows"]})
         with (
             patch("delegate.worker.observe_owned", return_value=ProcessObservation("different_process")),
@@ -521,7 +524,7 @@ class MCP(unittest.TestCase):
         transcript.write_text("vendor transcript")
         self.registry.finish(directory, {"state": "done", "transcript": {"path": str(transcript), "unavailable": None}})
         result = self.server.call("sessions", {})
-        self.assertIn(str(transcript), result["content"][0]["text"])
+        self.assertNotIn(str(transcript), result["content"][0]["text"])
         self.assertEqual(result["_meta"]["delegate/files"][0]["transcript"]["path"], str(transcript))
 
     def test_scripted_stdio_without_listener_or_native_identity(self):
@@ -556,7 +559,7 @@ with patch('delegate.registry.identity',return_value={NATIVE!r}), patch('delegat
         result = call("tools/call", {"name": "run", "arguments": {"brief": "do work", "role": "scout", "model": "claude:fake"}})
         session = result["_meta"]["delegate/files"][0]["session"]
         for scope in ("all", "this"):
-            self.assertIn(session, call("tools/call", {"name": "sessions", "arguments": {"scope": scope}})["content"][0]["text"])
+            self.assertIn(session[:8], call("tools/call", {"name": "sessions", "arguments": {"scope": scope}})["content"][0]["text"])
         self.assertFalse(call("tools/call", {"name": "stop", "arguments": {"session": session}})["isError"])
         stdin.close()
         self.assertEqual(proc.wait(timeout=5), 0, stderr.read())

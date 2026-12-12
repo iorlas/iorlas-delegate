@@ -20,7 +20,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from delegate import harnesses, routing, upgrade, worker
-from delegate.evidence import problems_text, result_text, tokens_text
+from delegate.evidence import compact, problems_text, result_text, tokens_text
 from delegate.registry import _MUTEX, TERMINAL, Record, Registry, Request, observation, owner_label
 from delegate.web import Manage
 
@@ -97,20 +97,29 @@ def describe(row: Record, *, compact: bool = False) -> str:
     return text + (f" · transcript: {row['transcript'].get('path') or row['transcript'].get('unavailable')}" if done else "")
 
 
-def recent(rows: list[Record], unseen: list[Record] | None = None) -> tuple[list[Record], int]:
+def recent(rows: list[Record], all_rows: bool = False) -> tuple[list[Record], int]:
     cutoff = time.time() - 7 * 86400
-    pending = {row["session_id"] for row in unseen or []}
-    eligible = (r for r in rows if r["created_at"] >= cutoff or r["session_id"] in pending)
-    shown = sorted(eligible, key=lambda r: (r["session_id"] in pending, r["created_at"]), reverse=True)[:40]
+    ordered = sorted(rows, key=lambda r: r["created_at"], reverse=True)
+    shown = ordered if all_rows else [r for r in ordered if r["created_at"] >= cutoff][:10]
     return shown, len(rows) - len(shown)
 
 
-def sessions_text(rows: list[Record], unseen: list[Record] | None = None) -> str:
-    shown, older = recent(rows, unseen)
-    pending = {row["session_id"] for row in unseen or []}
-    descriptions = [describe(row) + (" · " + row["answer_preview"] if row["session_id"] in pending else "") for row in shown]
-    text = "Sessions: " + "; ".join(descriptions) if shown else "No sessions"
-    return text + (f" · {older} older not shown" if older else "")
+def session_line(row: Record) -> str:
+    model = row.get("actual_model") or row["model"] or "default"
+    title = " ".join((row.get("title") or "untitled").split())[:80]
+    tokens = row.get("tokens") or {}
+    usage = f"{compact(tokens.get('in'))} in / {compact(tokens.get('out'))} out"
+    outcome = row.get("outcome") or {}
+    problem = outcome.get("reason") or next(iter(row.get("problems") or []), "")
+    problem = " ".join(problem.split())[:60]
+    text = f"{row['session_id'][:8]} {row['state']} {model} · {title} · {usage}"
+    return text + (" · " + problem if problem else "")
+
+
+def sessions_text(rows: list[Record], all_rows: bool = False) -> str:
+    shown, older = recent(rows, all_rows)
+    text = "Sessions:\n" + "\n".join(session_line(row) for row in shown) if shown else "No sessions"
+    return text + (f"\n+{older} older; scope=all for more" if older else "")
 
 
 class Server:
@@ -150,7 +159,7 @@ class Server:
             scoped.put(directory, "state.json", current)
         return selected
 
-    def perform(self, name: str, args: Record, unseen: list[Record] | None = None) -> tuple[str | None, str]:
+    def perform(self, name: str, args: Record) -> tuple[str | None, str]:
         if name == "run":
             cwd = str(Path(args.get("cwd", os.getcwd())).resolve())
             if not Path(cwd).is_dir():
@@ -168,7 +177,7 @@ class Server:
         if args.get("scope") == "models":
             return None, models_text()
         rows = self.registry.list_all() if args.get("scope") == "all" else self.registry.list()
-        return None, sessions_text(rows, unseen if not args else None)
+        return None, sessions_text(rows, all_rows=args.get("scope") == "all")
 
     def finished(self) -> tuple[str, list[Record]]:
         unseen = self.registry.unreported()
@@ -182,10 +191,10 @@ class Server:
     def call(self, name: Any, args: Any) -> Record:
         selected, error = None, False
         scope = args.get("scope") if isinstance(args, dict) else None
-        prefix, unseen = self.finished()
+        prefix, _unseen = self.finished()
         try:
             validate(name, args)
-            selected, message = self.perform(name, args, unseen)
+            selected, message = self.perform(name, args)
             row = next((r for r in self.registry.list_all() if r["session_id"] == selected), None)
             if row:
                 message += " " + describe(row)
@@ -193,7 +202,7 @@ class Server:
             error, message = True, "Delegate failed: " + str(exc)
         rows = self.registry.list_all()
         if name == "sessions" and scope != "models":
-            rows, _ = recent([r for r in rows if scope == "all" or r["parent_id"] == self.registry.parent], unseen if not args else None)
+            rows, _ = recent([r for r in rows if scope == "all" or r["parent_id"] == self.registry.parent], all_rows=scope == "all")
         files = [
             {
                 "session": r["session_id"],
@@ -213,7 +222,7 @@ class Server:
             self.web.url = ""
             unavailable = " ".join(str(exc).split()) or type(exc).__name__
         link = self.web.url + ("#" + selected if selected else "")
-        message = " ".join(message.split())
+        message = "\n".join(" ".join(line.split()) for line in message.splitlines())
         view = ". Live view unavailable: " + unavailable if unavailable else ". Live view: " + link
         text = prefix + (message if name == "sessions" and scope != "models" else message[:3500]) + view
         if upgrade.pending:

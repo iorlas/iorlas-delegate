@@ -11,7 +11,7 @@ from any_agent import events
 
 from delegate import console, evidence
 from delegate.registry import Registry, Request
-from delegate.server import Server, describe, recent
+from delegate.server import Server, describe, recent, session_line
 from delegate.worker import ActivitySink, execute
 
 NATIVE = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "fixture"}
@@ -162,14 +162,49 @@ class Evidence(unittest.TestCase):
             server = Server()
             with (patch.object(server.web, "start"), patch.object(server.registry, "list", return_value=[*reversed(rows), old]),
                   patch.object(server.registry, "list_all", return_value=[*rows, old, other])):
-                for scope, first, omitted in (("this", "0", 6), ("all", "other", 7)):
+                for scope, first, count in (("this", "0", 10), ("all", "other", 47)):
                     result = server.call("sessions", {"scope": scope})
                     text = result["content"][0]["text"]
-                    self.assertIn(f"Sessions: {first} done", text)
-                    self.assertIn(f"{omitted} older not shown", text)
-                    self.assertEqual(len(result["_meta"]["delegate/files"]), 40)
-                    self.assertNotIn("old done", text)
-                    self.assertNotIn("40 done", text)
+                    self.assertIn(f"Sessions:\n{first} done", text)
+                    if scope == "this":
+                        self.assertIn("+36 older; scope=all for more", text)
+                        self.assertNotIn("10 done", text)
+                    self.assertEqual("old done" in text, scope == "all")
+                    self.assertEqual(len(result["_meta"]["delegate/files"]), count)
                     self.assertEqual(result["_meta"]["delegate/files"][0]["session"], first)
                 with patch.object(server.registry, "list", return_value=[old]):
-                    self.assertIn("No sessions · 1 older not shown", server.perform("sessions", {})[1])
+                    self.assertIn("No sessions\n+1 older; scope=all for more", server.perform("sessions", {})[1])
+
+    def test_list_rows_keep_only_compact_diagnostics(self):
+        row = self.registry.status(self.directory.name) | {
+            "state": "done", "title": "Check\n  output", "actual_model": "resolved",
+            "tokens": {"in": 3400000, "out": 44000}, "problems": ["x" * 90, "second problem"],
+            "full_answer": "/fixture/result.json", "transcript": {"path": "/fixture/transcript.jsonl"},
+        }
+        line = session_line(row)
+        self.assertEqual(line, f"{self.directory.name[:8]} done resolved · Check output · 3.4M in / 44k out · " + "x" * 60)
+        self.assertNotIn("/fixture", line)
+        self.assertNotIn("second problem", line)
+        failed = row | {"state": "failed", "outcome": {"reason": "read_only", "detail": "long detail"}}
+        self.assertEqual(session_line(failed).split(" · ")[-1], "read_only")
+        self.assertIn("Commands may already have executed", describe(failed))
+
+    def test_repeated_failures_stay_terse_in_tool_results(self):
+        row = self.registry.status(self.directory.name) | {
+            "state": "failed", "title": "Review changes", "tokens": {"in": 1000, "out": 200},
+            "outcome": {"reason": "read_only", "detail": "detail " * 100}, "problems": ["problem " * 100],
+            "full_answer": "/fixture/result.json", "transcript": {"path": "/fixture/transcript.jsonl"},
+        }
+        rows = [row | {"session_id": f"{i:032x}", "created_at": row["created_at"] - i} for i in range(40)]
+        server = Server()
+        with (patch.object(server.web, "start"), patch.object(server.registry, "list", return_value=rows),
+              patch.object(server.registry, "list_all", return_value=rows)):
+            result = server.call("sessions", {})
+        self.assertFalse(result["isError"])
+        text = result["content"][0]["text"]
+        self.assertEqual(text.count("read_only"), 10)
+        self.assertEqual(len(text.splitlines()), 12)
+        self.assertIn("+30 older; scope=all for more", text)
+        self.assertLess(len(text), 1500)
+        for excluded in ("Commands may already have executed", "detail", "problem", "/fixture", rows[0]["session_id"]):
+            self.assertNotIn(excluded, text)

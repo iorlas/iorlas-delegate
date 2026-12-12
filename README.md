@@ -59,11 +59,10 @@ The script always checks before every tool call and prepends ``Finished since yo
 for this owner's unreported completions from the past seven days (five at a time, then ` +N more`).
 The first tool call atomically seeds `sessions/<parent>/since` with the current time, silencing earlier completions.
 Only runs ending after that owner's seed qualify, including runs that started before it. Each prefix entry is capped at
-160 characters and includes only compact problems; full-answer paths remain in sessions and Notify output.
-Default `sessions` puts unreported runs first with the first 300 characters of their answers.
+160 characters and includes only compact problems; single-session descriptions and Notify retain full-answer paths.
 The prefix and terminal `wait` output acknowledge completion in a durable `reported` marker, preventing repeat notices.
 Resume creates a fresh run without that marker, so its next completion is reported again.
-For a done answer longer than 4000 characters, both sessions and Notify print `full answer: <path>` pointing to `result.json`;
+For a done answer longer than 4000 characters, single-session descriptions and Notify print `full answer: <path>` pointing to `result.json`;
 copy its `summary.text` into a project file when authorized.
 Read-only stops explain that commands may already have executed: inspect partial work before a new `role=build` run for file output,
 or request final text for analysis. Plain resume retains the same restriction.
@@ -95,7 +94,10 @@ Session rows sum input/output tokens and cached input across every fallback atte
 Session detail lists each attempt's harness, model, state, reason and tokens. The Spend page (`#/spend`) shows 7/30 local
 calendar days by model, role or owner, with daily token bars, cached share and a table alongside observed Codex quota.
 The quota meter says “observed limit use, not cost”. Command minutes coverage is available in a collapsed section.
-`sessions` lists the newest 40 runs within seven days and counts older runs omitted; the page keeps its own history.
+`sessions` lists the newest 10 runs within seven days, one line per run: short id, state, model, title, compact tokens and
+the first problem (at most 60 characters), or only the outcome reason for a failure. It counts older runs omitted;
+`scope=all` lists all owners and history, newest first. List rows omit transcript paths, full-answer paths and recovery guidance;
+single-session run/resume results and Notify retain detailed diagnostics. The page keeps its own history.
 Codex output is the combined stdout/stderr supplied to the AI, not a separate raw stream capture.
 
 Console API: `GET /api/spend?days=30` aggregates attempt tokens by day, role, model, harness and owner.
