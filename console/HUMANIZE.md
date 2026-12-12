@@ -38,4 +38,4 @@ their exact text remains available, with sentence labels around it. Technical se
 - Spend count/share formatters and coverage duration/percentage presentation.
 - Local Copy and StateBadge components, replaced by CopyButton and StatusPill.
 - Repeated quota progress markup, speed statistic markup, empty paragraphs, and disclosure wrappers use ui components.
-- Shared TimeAgo and Num own exact-value titles; IconButton owns accessible icon-only controls.
+- Shared TimeAgo and Num own exact-value titles; native icon buttons retain accessible names and titles.

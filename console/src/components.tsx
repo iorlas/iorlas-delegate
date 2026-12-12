@@ -1,7 +1,6 @@
 import { duration, modelLabel, stateLabel, sessionTitle, ownerLabel, roleLabel, reasonLabel, percentage, share,
   speedLabel, modelDisplay, exact, exactTime, clockTime, plural } from './humanize';
 import { Meter } from './ui/Meter';
-import { Stat } from './ui/Stat';
 import { Disclosure } from './ui/Disclosure';
 import { Empty } from './ui/Empty';
 import { TimeAgo } from './ui/TimeAgo';
@@ -116,11 +115,12 @@ export function Metrics({ data, now }: { data: Overview; now: number }) {
   return <section className="metrics" aria-label="Limits and real-work speed">
     <QuotaLimits quota={data.quota} now={now}/>
     <section className="speeds" aria-label="Measured speed"><h2 className="eyebrow">Measured speed</h2>
-      {sampled.map(speed => <Stat key={`${speed.harness}:${speed.model}`}
-        title={`${speed.model} · ${speed.harness}: ${speed.tokens_per_s} tokens/s`}
-        label={<><Icon name="model"/>{modelDisplay(speed.model, speed.harness)}</>}
-        value={`${speedLabel(speed.tokens_per_s)} median`}
-        hint={`${plural(speed.turns, 'turn')} · last ${plural(speed.window_days, 'day')}`}/>)}
+      {sampled.map(speed => <div key={`${speed.harness}:${speed.model}`} className="p-0 [overflow-wrap:anywhere]"
+        title={`${speed.model} · ${speed.harness}: ${speed.tokens_per_s} tokens/s`}>
+        <span className="meta block"><Icon name="model"/>{modelDisplay(speed.model, speed.harness)}</span>
+        <strong className="text-[13px] font-medium">{speedLabel(speed.tokens_per_s)} median</strong>
+        <small>{plural(speed.turns, 'turn')} · last {plural(speed.window_days, 'day')}</small>
+      </div>)}
       {!sampled.length && <p className="meta">No measured speed yet.</p>}
       {!!missing.length && <details className="speed-missing"><summary>{plural(missing.length, 'model')} without speed samples</summary>
         {missing.map(model => <p key={`${model.harness}:${model.model}`}>

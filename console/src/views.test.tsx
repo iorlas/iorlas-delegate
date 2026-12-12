@@ -109,8 +109,10 @@ it('limits header problems to three until expanded, with keyboard-focusable cont
   const controls = [...container.querySelectorAll<HTMLElement>('button')];
   const info = screen.getByRole('button', { name: 'Info' }), stop = screen.getByRole('button', { name: 'Stop' });
   expect(controls.indexOf(info)).toBeLessThan(controls.indexOf(stop));
-  for (const control of controls.filter(button =>
-    ['Info', 'Stop', '30m', '2h', '12h'].includes(button.textContent ?? '') || button.textContent?.startsWith('Copy'))) {
+  expect(info).toHaveAttribute('title', 'Info');
+  expect(info).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(info); expect(info).toHaveAttribute('aria-expanded', 'true');
+  for (const control of screen.getAllByRole('button').filter(button => !(button as HTMLButtonElement).disabled)) {
     expect(control.tabIndex).toBe(0); control.focus(); expect(control).toHaveFocus();
   }
 });

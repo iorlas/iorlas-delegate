@@ -1,6 +1,5 @@
 import { duration, modelLabel, stateLabel, stateWord, name, sessionTitle, ownerLabel, reasonLabel, modelDisplay,
   plural } from './humanize';
-import { IconButton } from './ui/IconButton';
 import { Disclosure } from './ui/Disclosure';
 import { TimeAgo } from './ui/TimeAgo';
 import { Num } from './ui/Num';
@@ -149,7 +148,10 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
       </div>
       <div className="header-actions">
         {live(session) && <a className="button" href={`#/watch/${session.session_id}`}>Watch</a>}
-        <IconButton icon="read" label="Info" aria-expanded={info} onClick={() => setInfo(value => !value)}/>
+        <button type="button" className="[&_.icon]:mr-0!" aria-label="Info" title="Info"
+          aria-expanded={info} onClick={() => setInfo(value => !value)}>
+          <Icon name="read"/>
+        </button>
         {live(session) && <button className="stop" disabled={disconnected || stopping || session.stop_requested}
           onClick={() => void stop()}><Icon name="stop"/>
           {stopping ? 'Sending stop…' : session.stop_requested ? 'Stop requested' : 'Stop'}</button>}
