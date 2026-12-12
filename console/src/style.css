@@ -260,6 +260,10 @@ main{
   font-size:13px;
   margin-top:8px
 }
+.limit-block>p.meta{
+  font-size:11px;
+  margin-top:4px
+}
 .limit{
   margin-top:8px;
   font-size:12px
@@ -286,21 +290,54 @@ progress::-moz-progress-bar{
 }
 .speeds{
   display:flex;
-  gap:10px;
-  flex-wrap:wrap;
-  flex:3;
-  align-items:center
+  flex-direction:column;
+  gap:8px;
+  flex:1;
+  align-items:flex-start;
+  min-width:0
 }
 .speed-tile{
-  padding:8px 14px;
-  border-left:1px solid var(--line);
-  max-width:240px;
+  padding:0;
   overflow-wrap:anywhere
 }
 .speed-tile strong{
-  display:block;
-  font-size:17px;
+  font-size:13px;
   font-weight:500
+}
+.speed-tile .meta{
+  display:block
+}
+.speed-missing{
+  font-size:12px;
+  color:var(--dim)
+}
+.limit-stale,.limit-unknown,.limit-unavailable{
+  border-left:2px dashed var(--dim);
+  padding-left:10px;
+  color:var(--dim)
+}
+.limit-low{
+  border-left:2px solid var(--warn);
+  padding-left:10px;
+  color:var(--warn)
+}
+.limit-low progress{
+  accent-color:var(--warn)
+}
+.limit-low progress::-webkit-progress-value{
+  background:var(--warn)
+}
+.limit-low progress::-moz-progress-bar{
+  background:var(--warn)
+}
+.limit-stale progress,.limit-unknown progress{
+  accent-color:var(--dim)
+}
+.limit-stale progress::-webkit-progress-value,.limit-unknown progress::-webkit-progress-value{
+  background:var(--dim)
+}
+.limit-stale progress::-moz-progress-bar,.limit-unknown progress::-moz-progress-bar{
+  background:var(--dim)
 }
 .issues{
   border:1px solid var(--line);
@@ -315,10 +352,33 @@ progress::-moz-progress-bar{
 .issues ul{
   padding:0;
   list-style:none;
+  display:block;
+  margin:8px 0 0
+}
+.issues>ul>li+li{
+  border-top:1px solid var(--line);
+  margin-top:12px;
+  padding-top:12px
+}
+.issue-heading,.issue-reason{
   display:flex;
   flex-wrap:wrap;
-  gap:8px 20px;
-  margin:8px 0 0
+  gap:4px 10px;
+  align-items:baseline
+}
+.issue-reason{
+  margin-top:6px
+}
+.issue-reason .issue-detail{
+  margin-top:0;
+  flex:1;
+  min-width:0
+}
+.workers{
+  margin-bottom:24px
+}
+.workers:empty{
+  display:none
 }
 .issues a{
   font-size:13px;
@@ -721,6 +781,7 @@ input[type=search]{
   overflow:auto;
   padding:32px 24px;
   scrollbar-gutter:stable;
+  overflow-anchor:none;
   overscroll-behavior:contain
 }
 .reading{
@@ -946,6 +1007,17 @@ pre code{
   align-items:center;
   margin-bottom:16px
 }
+.outcome>.result{
+  margin-top:0
+}
+.outcome{
+  margin-bottom:24px
+}
+.completion-notice{
+  padding:6px 16px;
+  font-size:12px;
+  color:var(--dim)
+}
 .result-top .copy-control{
   margin:0
 }
@@ -1084,7 +1156,7 @@ pre code{
     gap:6px
   }
   .speed-tile{
-    padding-left:10px
+    padding:0
   }
   .session-header{
     padding:16px 24px
@@ -1146,11 +1218,10 @@ pre code{
     gap:8px
   }
   .speed-tile{
-    padding:4px 10px;
-    max-width:180px
+    padding:0
   }
   .speed-tile strong{
-    font-size:15px
+    font-size:13px
   }
   .section-top{
     align-items:flex-start
@@ -1222,10 +1293,7 @@ pre code{
 }
 .issue-title{
   display:inline-block;
-  max-width:30ch;
-  overflow:hidden;
-  text-overflow:ellipsis;
-  white-space:nowrap;
+  overflow-wrap:anywhere;
   vertical-align:bottom
 }
 .issues li{

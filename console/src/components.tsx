@@ -2,9 +2,11 @@ import { memo, useEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Activity, Overview, Session, SessionRow } from './types';
-import { activityKey, age, benign, duration, end, failed, live, modelLabel, number, start, stateLabel, steps, troubled } from './model';
+import {
+  activityKey, age, benign, duration, end, failed, live, modelLabel, number, resetDuration, start, stateLabel, steps, troubled,
+} from './model';
 import { api } from './api';
-import { barLayout, issueEvidence, plural, quietLabel, stripSummary } from './polish';
+import { barLayout, groupIssues, issueEvidence, plural, quietLabel, stripSummary } from './polish';
 import { box, commandIntervals, gaps, position, turnSpeeds } from './geometry';
 
 export const SafeMarkdown = memo(function SafeMarkdown({ text }: { text: string }) {
@@ -55,34 +57,56 @@ function IssueDetail({ issue }: { issue: Overview['issues'][number] }) {
 }
 export function Issues({ issues, rows = [] }: { issues: Overview['issues']; rows?: SessionRow[] }) {
   const [expanded, setExpanded] = useState(false);
-  const groups = [...new Set(issues.map(issue => issue.kind))].map(kind => ({
-    kind, items: issues.filter(issue => issue.kind === kind),
-  }));
-  const link = (issue: Overview['issues'][number]) => {
-    const title = rows.find(row => row.session_id === issue.session)?.title || issue.session;
-    return issue.session ? <a href={`#/session/${issue.session}`} title={`${title}: ${issue.text}`}>
-      <span className="issue-title">{title}</span>
-    </a> : <span>{issue.text}</span>;
-  };
+  const groups = groupIssues(issues, rows);
   return <section className="issues" aria-label="Issues">
     <h2 className="eyebrow">Attention</h2>
     {issues.length ? <>
-      <ul>{(expanded ? groups : groups.slice(0, 5)).map(({ kind, items }) => <li key={kind}>
-        {items.length > 1 ? <details>
-          <summary><span className="issue-kind">{kind} x{items.length}</span> {link(items[0])}</summary>
-          <ul>{items.map((issue, i) => <li key={i}>
-            {link(issue)} {['denied', 'failing'].includes(issue.kind) && issue.session
-              ? <IssueDetail issue={issue}/> : <span className="meta">{issue.text}</span>}
-          </li>)}</ul>
-        </details> : <>
-          <span className="issue-kind">{kind}</span> {link(items[0])} {['denied', 'failing'].includes(kind) && items[0].session
-            ? <IssueDetail issue={items[0]}/> : <span className="meta">{items[0].session ? items[0].text : ''}</span>}
-        </>}
+      <ul>{(expanded ? groups : groups.slice(0, 5)).map(({ session, row, reasons }) => <li key={session}>
+        <div className="issue-heading">{session ? <a href={`#/session/${session}`}>
+          <span className="issue-title">{row?.title || session}</span>
+        </a> : <strong>Codex limits</strong>}
+          {row && <span className="meta">{live(row) ? 'Current worker' : 'Historical session'}</span>}
+        </div>
+        {reasons.map((issue, i) => <div className="issue-reason" key={`${issue.kind}:${i}`}>
+          <span className="issue-kind">{issue.kind}</span>
+          {['denied', 'crashed', 'failing'].includes(issue.kind) && session
+            ? <IssueDetail issue={issue}/> : <span className="meta">{issue.text}</span>}
+        </div>)}
       </li>)}</ul>
       {groups.length > 5 && <button aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
         {expanded ? 'Show less' : `+${groups.length - 5} more`}
       </button>}
-    </> : <p className="muted">No issues</p>}
+    </> : <p className="muted">No recorded issues</p>}
+  </section>;
+}
+export function QuotaLimits({ quota, now, heading = 'Codex limits' }: {
+  quota: Overview['quota']; now: number; heading?: string;
+}) {
+  const entries = Object.entries(quota ?? {}).filter(([, reading]) => reading.windows.length);
+  return <section className="limit-block" aria-label={heading}><h2 className="eyebrow">{heading}</h2>
+    <p className="meta">observed limit use, not cost</p>
+    {entries.length ? entries.map(([name, reading]) => <div key={name}>
+      {reading.windows.map(window => {
+        const known = typeof window.used === 'number' && Number.isFinite(window.used) && window.used >= 0 && window.used <= 100;
+        const hasAge = typeof reading.at === 'number' && Number.isFinite(reading.at);
+        const reset = window.resets_at;
+        const hasReset = reset != null && Number.isFinite(reset);
+        // An old observation or a passed reset cannot establish current headroom.
+        const stale = hasAge && (now - reading.at >= 300 || (hasReset && reset <= now));
+        const status = !known || !hasAge ? 'unknown' : stale ? 'stale' : window.used >= 80 ? 'low' : 'available';
+        return <div className={`limit limit-${status}`} key={window.label}>
+          <p>{window.label} · {known ? <><strong>{Math.round(100 - window.used)}% remaining</strong>
+            {' · '}{Math.round(window.used)}% used</> : 'remaining unknown'}</p>
+          {known && <progress aria-label={`${name} ${window.label} used`} max="100" value={window.used}/>}
+          <small>{status === 'stale' ? 'Stale · ' : status === 'unknown' ? 'Unknown freshness or usage · ' : ''}
+            {hasAge ? `observed ${age(reading.at, now)}` : 'observation age unknown'}</small>
+          <small>{hasReset ? <time dateTime={new Date(reset * 1000).toISOString()}
+            title={new Date(reset * 1000).toLocaleString()}>
+            {reset > now ? `resets in ${resetDuration(reset - now)}` : 'Reset time passed; awaiting observation'}
+          </time> : 'Reset time unknown'}</small>
+        </div>;
+      })}
+    </div>) : <p className="limit-unavailable muted">Limit data unavailable</p>}
   </section>;
 }
 export function Metrics({ data, now }: { data: Overview; now: number }) {
@@ -92,27 +116,24 @@ export function Metrics({ data, now }: { data: Overview; now: number }) {
   for (const speed of data.speed) {
     if (!models.some(m => m.model === speed.model && m.harness === speed.harness)) models.push(speed);
   }
+  const sampled = data.speed.filter(speed => speed.tokens_per_s != null && Number.isFinite(speed.tokens_per_s)
+    && speed.tokens_per_s >= 0 && speed.turns > 0);
+  const missing = models.filter(model => !sampled.some(speed => speed.model === model.model && speed.harness === model.harness));
   return <section className="metrics" aria-label="Limits and real-work speed">
-    <div className="limit-block"><h2 className="eyebrow">Codex limits</h2>
-      {data.quota && Object.keys(data.quota).length ? Object.entries(data.quota).map(([name, quota]) => <div key={name}>
-        {quota.windows.map(w => <div className="limit" key={w.label}>
-          <label>{w.label} · {Math.round(w.used)}% used
-            <progress aria-label={`${name} ${w.label} used`} max="100" value={w.used}/>
-          </label>
-          <small>{w.resets_at ? `resets in ${duration(w.resets_at - now)}` : 'reset unknown'} · reported {age(quota.at, now)}</small>
-        </div>)}
-      </div>) : <p className="muted">no limit data</p>}
-    </div>
-    <div className="speeds">{models.map(m => {
-      const speed = data.speed.find(s => s.model === m.model && s.harness === m.harness);
-      const value = speed?.tokens_per_s;
-      const valid = value != null && Number.isFinite(value) && value >= 0;
-      return <div className="speed-tile" key={`${m.harness}:${m.model}`}>
-        <span className="meta">{m.harness} / {m.model || 'default'}</span>
-        <strong>{valid ? `${value.toFixed(1)} tokens/s` : 'no data'}</strong>
-        <small>{plural(valid ? speed?.turns ?? 0 : 0, 'turn')} · last 7 days</small>
-      </div>;
-    })}</div>
+    <QuotaLimits quota={data.quota} now={now}/>
+    <section className="speeds" aria-label="Measured speed"><h2 className="eyebrow">Measured speed</h2>
+      {sampled.map(speed => <div className="speed-tile" key={`${speed.harness}:${speed.model}`}>
+        <span className="meta">{speed.harness} / {speed.model || 'default'}</span>
+        <strong>{speed.tokens_per_s!.toFixed(1)} tokens/s median</strong>
+        <small>{plural(speed.turns, 'turn')} · last {plural(speed.window_days, 'day')}</small>
+      </div>)}
+      {!sampled.length && <p className="meta">No measured speed yet.</p>}
+      {!!missing.length && <details className="speed-missing"><summary>{plural(missing.length, 'model')} without speed samples</summary>
+        {missing.map(model => <p key={`${model.harness}:${model.model}`}>
+          {model.harness} / {model.model || 'default'} · no data
+        </p>)}
+      </details>}
+    </section>
   </section>;
 }
 interface TreeProps { rows: SessionRow[]; now: number; opened: string[]; selected?: string; compact?: boolean }
@@ -124,7 +145,7 @@ function SessionLink({ row, now, opened, selected, compact }: Omit<TreeProps, 'r
     </span>
     <span className="row-model">{modelLabel(row)}{!compact && ` · ${row.role} · ${row.effort}`}</span>
     <span className="row-state"><StateBadge row={row}/><span>
-      age {duration(end(row, now) - start(row))} · {quietLabel(row, now)
+      elapsed {duration(end(row, now) - start(row))} · {quietLabel(row, now)
         ? <span className="warn">{quietLabel(row, now)}</span>
         : <>activity {row.last_activity_at ? age(row.last_activity_at, now) : 'unrecorded'}</>}
     </span></span>

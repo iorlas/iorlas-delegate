@@ -10,6 +10,26 @@ const Message = memo(function Message({ item }: { item: Activity }) {
     <div><SafeMarkdown text={item.t}/><Copy text={item.t} label="Copy message"/></div>
   </article>;
 });
+function Answer({ text }: { text: string }) {
+  return <article className="result">
+    <div className="result-top"><h2>Result</h2><Copy text={text} label="Copy answer"/></div>
+    <SafeMarkdown text={text}/>
+  </article>;
+}
+function Outcome({ session }: { session: Session }) {
+  if (live(session)) return null;
+  const reason = session.attempts?.at(-1)?.reason;
+  return <section className="outcome" aria-label="Terminal outcome">
+    {session.state !== 'done' && <div className={`notice ${session.state === 'failed' ? 'bad' : 'warn'}`}>
+      <h2>{session.state === 'failed' ? 'Failed' : session.state === 'unknown' ? 'Completion unknown' :
+        session.state === 'interrupted' ? 'Interrupted' : 'Stopped'}</h2>
+      <p>{reason || session.problems[0] || (session.state === 'interrupted'
+        ? 'The worker disappeared without a result (for example after a reboot).' : 'No outcome detail was recorded.')}</p>
+      <p>Inspect the recorded activity and partial work, then ask your calling agent to retry or continue.</p>
+    </div>}
+    {session.answer ? <Answer text={session.answer}/> : <p className="muted">No closing answer recorded.</p>}
+  </section>;
+}
 export function SessionView({ session, overview, now, disconnected }: {
   session: Session; overview: Overview; now: number; disconnected: boolean;
 }) {
@@ -21,6 +41,17 @@ export function SessionView({ session, overview, now, disconnected }: {
   const scroller = useRef<HTMLDivElement>(null);
   const sticky = useRef(live(session));
   const following = useRef(false);
+  const wasLive = useRef(live(session));
+  const [completion, setCompletion] = useState('');
+  const anchor = useRef<{ node: Element; top: number } | null>(null);
+  const rememberPosition = () => {
+    const el = scroller.current;
+    if (!el) return;
+    const top = el.getBoundingClientRect().top;
+    const candidates = el.querySelectorAll('.brief, .session-strip, .shared-detail, .command, .message, .result');
+    const node = [...candidates].find(node => node.getBoundingClientRect().bottom > top);
+    anchor.current = node ? { node, top: node.getBoundingClientRect().top } : null;
+  };
   const items = useMemo(() => {
     const story = steps(session.activity);
     const lastMessage = story.reduce((last, item, i) => item.k === 'message' ? i : last, -1);
@@ -42,12 +73,18 @@ export function SessionView({ session, overview, now, disconnected }: {
     el?.querySelector('summary')?.focus();
   };
   useLayoutEffect(() => {
-    if (sticky.current && (live(session) || following.current)) jumpToLatest();
+    if (sticky.current && (live(session) || wasLive.current || following.current)) jumpToLatest();
+    else if (anchor.current?.node.isConnected && scroller.current) {
+      scroller.current.scrollTop += anchor.current.node.getBoundingClientRect().top - anchor.current.top;
+    }
+    if (wasLive.current && !live(session)) setCompletion(`Worker ${session.state}. Outcome is available at the top.`);
+    wasLive.current = live(session);
+    rememberPosition();
   }, [session.next, session.answer, session.activity, session.state]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const editing = event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable="true"]');
-      if (event.key === 'End' && !event.ctrlKey && !event.metaKey && !event.altKey && !editing) {
+      if (event.key === 'End' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !editing) {
         event.preventDefault(); jumpToLatest(true);
       }
     };
@@ -86,7 +123,9 @@ export function SessionView({ session, overview, now, disconnected }: {
           onClick={() => void stop()}>{stopping ? 'Sending stop…' : session.stop_requested ? 'Stop requested' : 'Stop'}</button>}
       </div>
     </header>
-    <div role="status" aria-live="polite">{stopNotice && <p className="notice">{stopNotice}</p>}</div>
+    <div role="status" aria-live="polite">
+      {stopNotice && <p className="notice">{stopNotice}</p>}{completion && <p className="completion-notice">{completion}</p>}
+    </div>
     {live(session) && <div className={`status-strip ${quiet >= 120 ? 'silent' : ''}`}>
       <div className="status-top">
         {!disconnected && quiet < 120 && <span className="dot pulse" aria-hidden="true"/>}
@@ -106,21 +145,16 @@ export function SessionView({ session, overview, now, disconnected }: {
       if (el) {
         sticky.current = (live(session) || following.current) && el.scrollHeight - el.scrollTop - el.clientHeight < 60;
         setJump(!sticky.current);
+        rememberPosition();
       }
     }}>
       <div className="reading">
+        <Outcome session={session}/>
         {info && <section className="info-panel" aria-label="Session information">
           <h2>Session information</h2>
           <dl>{Object.entries(session).filter(([key]) => !['activity', 'brief', 'answer', 'turns'].includes(key)).map(([key, value]) =>
             <div key={key}><dt>{key}</dt><dd>{typeof value === 'object' ? JSON.stringify(value) : String(value)}</dd></div>)}</dl>
         </section>}
-        {session.state === 'failed' && !session.problems.length && <p className="notice bad">
-          Failed after {elapsed}. No failure detail was recorded.
-        </p>}
-        {session.state === 'interrupted' && <p className="notice warn">
-          Interrupted. The worker disappeared without a result (for example after a reboot).
-        </p>}
-        {session.state === 'unknown' && <p className="notice warn">Completion is unknown. Inspect before resuming.</p>}
         <section className="brief"><h2 className="eyebrow">The brief</h2><p>{session.brief || 'No brief recorded.'}</p></section>
         <SessionStrip session={session} now={now} onCommand={onCommand}/>
         <details className="shared-detail"><summary>Compare on the shared clock</summary>
@@ -133,11 +167,7 @@ export function SessionView({ session, overview, now, disconnected }: {
             ? <CommandCard key={activityKey(item)} item={item} offset={start(session)}/>
             : <Message key={activityKey(item)} item={item}/>)}
         </section>
-        {session.answer && <article className="result">
-          <div className="result-top"><h2>Result</h2><Copy text={session.answer} label="Copy answer"/></div>
-          <SafeMarkdown text={session.answer}/>
-        </article>}
-        {!live(session) && !session.answer && <p className="muted">No closing answer recorded.</p>}
+        {live(session) && session.answer && <Answer text={session.answer}/>}
         {session.attempts && session.attempts.length > 0 && <section className="spend-table" aria-label="Attempts">
           <table><caption>Every attempt</caption><thead><tr>
             {['Harness', 'Model', 'State', 'Reason', 'Tokens'].map(label => <th key={label} scope="col">{label}</th>)}

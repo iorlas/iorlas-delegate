@@ -9,6 +9,8 @@ export const duration = (seconds: number) => {
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`;
 };
 export const age = (at: number, now: number) => `${duration(now - at)} ago`;
+export const resetDuration = (seconds: number) => seconds >= 86400
+  ? `${Math.floor(seconds / 86400)}d ${Math.floor(seconds % 86400 / 3600)}h` : duration(seconds);
 export const number = (n: number | null) => n == null ? 'unknown'
   : Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
 export const modelLabel = (row: SessionRow) => `${row.harness} / ${row.actual_model || row.model || 'default'}`

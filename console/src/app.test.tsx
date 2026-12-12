@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import App from './App';
+import App, { OverviewPage } from './App';
 import { api } from './api';
 import { installFixtures } from './fixtures';
 import overviewFixture from '../fixtures/overview.json';
@@ -19,7 +19,7 @@ it('opens old deep links, remembers only the viewed session, and updates title a
   expect(document.title).toBe('(4 running) Delegate');
   expect(await screen.findAllByText('Delegate console · 9.8.7-test')).toHaveLength(2);
   act(() => { location.hash = '#/'; fireEvent(window, new HashChangeEvent('hashchange')); });
-  expect(await screen.findByRole('heading', { name: 'Work, as it happens.' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'Now' })).toBeInTheDocument();
   expect(screen.getAllByRole('link', { name: 'Overview' })[0]).toHaveAttribute('aria-current', 'page');
 });
 it('uses hash routes for unknown sessions and rejects malformed IDs without detail fetches', async () => {
@@ -73,4 +73,24 @@ it('shows elapsed stale time in the Disconnected notice and clears it after reco
     await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
   } finally { unmount(); vi.useRealTimers(); }
+});
+
+it('leads overview with current workers, then attention, limits and shared-clock history', () => {
+  const running = overview.rows.filter(row => ['running', 'launching'].includes(row.state));
+  const { container, rerender } = render(<OverviewPage data={overview} running={running} now={overview.now + 3} opened={[]}/>);
+  const sections = [...container.querySelector('.overview')!.children];
+  const workers = screen.getByRole('region', { name: 'Current workers' });
+  const attention = screen.getByRole('region', { name: 'Issues' });
+  const limits = screen.getByRole('region', { name: 'Limits and real-work speed' });
+  expect(sections.indexOf(workers)).toBeLessThan(sections.indexOf(attention));
+  expect(sections.indexOf(attention)).toBeLessThan(sections.indexOf(limits));
+  expect(sections.indexOf(limits)).toBeLessThan(sections.indexOf(container.querySelector('.swimlanes')!));
+  expect(workers).toHaveTextContent(running[0].owner_label);
+  expect(workers).toHaveTextContent(running[0].harness);
+  expect(workers).toHaveTextContent('elapsed');
+  expect(workers).toHaveTextContent('activity');
+  expect(screen.getByText(/snapshot 3s ago/)).toBeInTheDocument();
+  rerender(<OverviewPage data={{ ...overview, rows: [], issues: [] }} running={[]} now={overview.now} opened={[]}/>);
+  expect(screen.getByText(/Nothing running/)).toBeInTheDocument();
+  expect(screen.getByText(/Ask your agent to delegate/)).toBeInTheDocument();
 });
