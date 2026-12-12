@@ -39,6 +39,10 @@ process-lock 0.6.0, stream-proc 0.20.0 and any-shell-policy 0.2.2, keeping works
 
 ## Pi integration
 
+The Qwen aliases target provider `m5`: `qwen` selects `m5/qwen4-oq4e` (the stable lane),
+and `qwen-open` selects `m5/qwen4-uncensored`. The latter's models line warns against unattended or write roles;
+this is usage advice, not a verified claim about refusal behavior. Both share Pi's readiness and open access below.
+
 Pi uses `PiHarness` and `PiAccess(trust_project=False)`.
 Shared `any_agent.readiness.readiness` finds the executable through the injected PATH and enforces the Pi 1.8.0 pin,
 the exact version documented by shelf. Missing executables, unknown versions and version drift fail before launch.

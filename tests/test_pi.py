@@ -69,6 +69,40 @@ class Pi(unittest.TestCase):
         path.write_text(json.dumps({"sandbox": {"pi": "open"}}))
         self.assertEqual(routing.sandbox()["pi"], "open")
 
+    def test_qwen_aliases_are_low_tier_explicit_only_with_no_cross_fallback(self):
+        pairs = (("qwen", "m5/qwen4-oq4e"), ("qwen-open", "m5/qwen4-uncensored"))
+        with patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake"))):
+            for alias, model in pairs:
+                for selector in (alias.upper(), model, "pi:" + model):
+                    self.assertEqual(routing.resolve(selector), ("pi", model))
+                    for role, (_, effort) in routing.ROLES.items():
+                        request = run_request({"role": role, "model": selector}, ".")
+                        self.assertEqual((request.harness, request.model, request.effort), ("pi", model, effort))
+                        self.assertEqual(request.fallback, tuple(routing.CATALOG[a] for a in routing.TIERS["low"]))
+                        self.assertEqual(request.sandbox, "")
+            path = config_dir("delegate") / "models.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"tiers": {t: ["qwen", "qwen-open", "luna"] for t in routing.TIERS}}))
+            for role in routing.ROLES:
+                self.assertEqual(routing.select(role), (routing.CATALOG["luna"],))
+                self.assertEqual(routing.select(role, selector="qwen"),
+                                 (routing.CATALOG["qwen"], routing.CATALOG["luna"]))
+        with patch("delegate.harnesses.ready", side_effect=lambda h, m, e:
+                   (h == "pi", "absent", Readiness(state="not_ready"))) as probe:
+            for role in routing.ROLES:
+                with self.assertRaisesRegex(ValueError, "no ready model"):
+                    routing.select(role)
+            self.assertTrue(all(call.args[0] != "pi" for call in probe.call_args_list))
+
+    def test_qwen_readiness_uses_existing_pi_probe(self):
+        _, env = self.executable()
+        for alias in routing.EXPLICIT_TIERS:
+            with patch.object(agent.PiHarness, "login_probe", return_value=(None, "provider check")) as probe:
+                ok, why, _ = harnesses.ready(*routing.resolve(alias), env)
+                self.assertTrue(ok, why)
+                self.assertIn("provider login unverified", why)
+                probe.assert_called_once()
+
     def test_sessions_models_lists_explicit_pi_with_readiness_warning(self):
         def ready(harness, model, env):
             return ((True, "provider login unverified", Readiness(state="ready", executable="/fake"))
@@ -80,6 +114,9 @@ class Pi(unittest.TestCase):
         text = result["content"][0]["text"]
         self.assertIn("pi: open", text)
         self.assertIn("pi = pi/native (explicit only; ready; provider login unverified)", text)
+        self.assertIn("qwen = pi/m5/qwen4-oq4e (low; explicit only; ready; provider login unverified)", text)
+        self.assertIn("qwen-open = pi/m5/qwen4-uncensored (low; explicit only; ready; provider login unverified; "
+                      "uncensored: not for unattended or write roles)", text)
 
     def test_launch_and_resume_use_pi_access_and_keep_role_contract(self):
         exe, env = self.executable()
