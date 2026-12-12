@@ -4,9 +4,8 @@ import shlex
 
 from .matchers import name_of, pieces, sed_print_only, unwrap, writes_or_substitutes
 
-# A read-only Claude step (reviewer, planner, light) gets Bash for reading only: every piece of the command line must start with one of
-# these, with no output redirection or command substitution. Codex read steps get the same from their read-only sandbox, enforced by the OS;
-# this is a filter on the command text, not a boundary.
+# Non-write roles allow only reading commands, without output redirection or command substitution.
+# Claude checks before execution; Codex checks stream events (which can race execution). This text filter is not an OS boundary.
 READ_CMDS = {
     "cat",
     "head",

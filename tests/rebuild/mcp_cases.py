@@ -149,6 +149,8 @@ class MCP(unittest.TestCase):
         self.assertIn("sol = codex/gpt-6.1-sol (mid/high; not logged in)", text)
         self.assertIn("Any other: harness:model-id", text)
         self.assertIn("high=[sol,opus,astra,fable]", text)
+        for name, mode in routing.SANDBOX.items():
+            self.assertIn(f"{name}: {mode}", text)
         self.assertIn("Notify", DESCRIPTIONS["run"])
         tools = self.server.handle({"method": "tools/list"})["tools"]
         self.assertEqual(tools[0]["inputSchema"]["properties"]["role"]["enum"], ["scout", "build", "think"])
@@ -157,11 +159,12 @@ class MCP(unittest.TestCase):
     def test_models_scope_uses_local_overrides_and_model_specific_readiness(self):
         config = self.home / "config" / "delegate" / "models.json"
         config.parent.mkdir(parents=True)
-        config.write_text(json.dumps({"tiers": {"high": ["astra", "sol"]}}))
+        config.write_text(json.dumps({"tiers": {"high": ["astra", "sol"]}, "sandbox": {"codex": "sandboxed"}}))
         with patch("delegate.harnesses.ready", side_effect=lambda h, m, e: (m == "gpt-6-astra", "no login", "/x")):
             result = self.server.call("sessions", {"scope": "models"})
         text = result["content"][0]["text"]
         self.assertIn("high=[astra,sol]", text)
+        self.assertIn("codex: sandboxed", text)
         self.assertIn("astra = codex/gpt-6-astra (high; ready)", text)
         self.assertIn("sol = codex/gpt-6.1-sol (mid/high; no login)", text)
         self.assertIn("opus = claude/claude-opus-5-5 (unavailable; no login)", text)

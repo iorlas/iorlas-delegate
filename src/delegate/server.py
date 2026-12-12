@@ -71,14 +71,15 @@ def validate(name: Any, args: Any) -> None:
 def models_text() -> str:
     """The catalog with readiness, for `sessions scope=models`: costs tokens only when asked."""
     env = dict(os.environ)
-    effective = routing.tiers(env)
+    effective, sandbox = routing.settings(env)
     lines = []
     for alias, (harness, model) in routing.CATALOG.items():
         tier = "/".join(name for name, aliases in effective.items() if alias in aliases) or "unavailable"
         ok, why, _exe = harnesses.ready(harness, model, env)
         lines.append(f"{alias} = {harness}/{model or 'native'} ({tier}; {'ready' if ok else why or 'not ready'})")
     lists = "; ".join(f"{name}=[{','.join(aliases)}]" for name, aliases in effective.items())
-    return "Tiers: " + lists + ". Models: " + "; ".join(lines) + ". Any other: harness:model-id."
+    modes = "; ".join(f"{name}: {mode}" for name, mode in sandbox.items())
+    return "Tiers: " + lists + ". Sandbox: " + modes + ". Models: " + "; ".join(lines) + ". Any other: harness:model-id."
 
 
 def describe(row: Record) -> str:

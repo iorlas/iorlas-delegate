@@ -16,10 +16,19 @@ The first ready model in the role's tier runs; unavailable or quota-limited atte
 Never choose a model in the orchestration prompt unless the user names one.
 
 Optional machine-local `app_dirs.config_dir("delegate")/models.json` (XDG_CONFIG_HOME supported):
-`{"tiers":{"high":["astra","sol"]}}`. Only supplied tiers override defaults; an empty list disables a tier.
+`{"tiers":{"high":["astra","sol"]},"sandbox":{"codex":"open"}}`.
+Only supplied tiers override defaults; an empty list disables a tier.
 Unknown tier names or aliases fail; aliases must occur at most once per tier. Models outside all effective tiers are unavailable.
 Default tier lists live in `routing.TIERS`; no configuration is required.
 DeepSeek and Grok use OpenCode with pinned provider profiles; OpenCode requires its supported command sandbox.
+Sandbox defaults: Codex and Claude `open`; OpenCode, DeepSeek, Grok and Zai `sandboxed`.
+Codex `open` uses `danger-full-access` for every role; `sandboxed` uses `workspace-write` for build and `read-only` otherwise.
+Claude retains its existing `auto` permissions and PreToolUse guard; the adapter has no equivalent safe sandbox switch.
+Unsupported mode changes for Claude or OpenCode profiles fail with the harness name, as do unknown harness names or invalid values.
+Only build permits project writes. Open Codex scout/think detection is after the fact: the Codex exec adapter has no pre-execution hook.
+Read-only shell, secret and git-write stream tripwires stop the worker when command events reveal a violation, independent of mode.
+Codex file-change tool events do not reach that callback. Git snapshots detect HEAD/branch changes, not ordinary file edits;
+a non-write run with a git violation adds `wrote files despite read-only role` to its problems. A pre-execution authorizer is future work.
 
 Runs survive the MCP session. Tool results include the owner, transcript location or a reason it is missing,
 the activity file and a live-view link (`#session-id` opens that session).
@@ -32,7 +41,7 @@ Models: `run` takes a required `role` and an optional `model`, the name the user
 The role sets permissions and effort; a named model sets the tier (highest if shared) and starts first when ready.
 On unavailability or quota failure, the rest of that tier is tried in preference order, never a lower tier. An uncataloged `harness:model-id` uses the role's tier
 for fallback. An unknown name returns the valid ones; `sessions` with `scope=models` lists the catalog with per-model readiness,
-tier membership and effective tier lists. Sessions show `(asked Sol)` next to the model that ran.
+tier membership, effective tier lists and sandbox mode per harness. Sessions show `(asked Sol)` next to the model that ran.
 The catalog is `CATALOG` in `routing.py`.
 
 Done notice: `run` and `resume` results end with `Notify: <project-python> -B <server.py> wait <id>`. The calling AI runs it in the background

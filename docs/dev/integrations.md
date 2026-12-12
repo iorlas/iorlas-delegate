@@ -7,9 +7,10 @@ The stdio MCP entry point is `/bin/sh launch.sh`. Tools: `run`, `sessions`, `sto
 Roles map to low/mid/high tiers and low/medium/high effort; only `build` permits project writes.
 Ordered catalog aliases in `src/delegate/routing.py` define each tier. Only installed, supported, login-ready models qualify.
 DeepSeek also requires the exact zero-price model check. No ready model fails before launch, naming each candidate and its reason.
-Optional machine-local `app_dirs.config_dir("delegate")/models.json`: `{"tiers":{"high":["astra","sol"]}}`.
+Optional machine-local `app_dirs.config_dir("delegate")/models.json`:
+`{"tiers":{"high":["astra","sol"]},"sandbox":{"codex":"open"}}`. Both objects are optional; one loader validates the file.
 Only supplied tiers override defaults; empty lists disable tiers. Unknown aliases or tier names fail, as do duplicate aliases within a tier.
-Models absent from every effective tier are unavailable. `sessions scope=models` reports membership and effective lists.
+Models absent from every effective tier are unavailable. `sessions scope=models` reports membership, effective lists and sandbox modes.
 
 A named model selects its highest containing tier and starts first when ready; an uncataloged `harness:id` uses the role's tier.
 Unavailable models are skipped; quota/credit failures classified by any-agent advance through the remaining ready models
@@ -54,10 +55,23 @@ Issues use the [console API contract](console-api.md) thresholds; global quota i
 `POST /api/stop` remains `{"session":"<id>"}` with an explicit same-origin header; there is no browser resume endpoint.
 The HTML snapshot endpoint and Python HTML renderer are removed.
 
-Workers receive fixed sandbox choices, scrubbed credentials, repository instructions, and git/secret rules.
-Claude uses a private PreToolUse filter; Codex uses read-only/workspace-write with network disabled and approvals never;
-OpenCode uses any-agent's sandbox and pinned provider profiles. These text filters are accident filters, not credential isolation.
-No host grants or unrestricted execution endpoint exists. Signals go through stream-proc only.
+Workers receive script-selected sandbox choices, scrubbed credentials, repository instructions, and git/secret rules.
+`routing.SANDBOX` defaults Codex and Claude to `open`; every OpenCode profile (opencode, deepseek, grok, zai) to `sandboxed`.
+`models.json` overrides supplied harnesses; unknown names or values other than `open`/`sandboxed` fail with the offending harness key.
+Codex open maps to `danger-full-access` regardless of role; sandboxed maps build to `workspace-write` (network disabled),
+scout/think to `read-only`. Approvals remain `never`. The typed access policy carries the request's sandbox on launch and resume.
+Claude retains `auto` permission mode and its private PreToolUse filter: the adapter exposes no equivalent safe sandbox switch.
+OpenCode retains any-agent's mandatory command sandbox and pinned provider profiles. Unsupported mode changes for these harnesses fail
+by name rather than reporting a mode that was not applied. The AI tool schema has no sandbox option.
+
+Role semantics remain independent of mode: only build permits project writes. Claude's hook checks before execution.
+For open Codex scout/think, detection is after the fact: the Codex exec adapter has no pre-execution hook.
+The worker always binds read-only shell filtering to `not request.write`, retaining secret and git-write stream detection in every mode.
+Any-agent gates Codex's callback to `Cmd` events; file-change `Tool` events do not reach it. A matching command asks the supervisor to stop
+the worker but may already have executed. The existing git snapshots compare HEAD and branch, not ordinary working-tree file changes;
+a non-write run with `git_violation` prepends `wrote files despite read-only role` to `problems` (still at most five).
+These text filters are accident filters, not credential isolation or guaranteed write prevention. A pre-execution command authorizer is
+future work. Signals go through stream-proc only.
 
 Dependencies are declared in `pyproject.toml` and locked in `uv.lock`; shelf packages come by immutable git tag;
 no vendoring; the plugin starts through `launch.sh` and needs uv and git on the machine.

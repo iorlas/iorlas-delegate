@@ -10,6 +10,7 @@ import threading
 import time
 import uuid
 from dataclasses import asdict, replace
+from functools import partial
 from pathlib import Path
 from typing import override
 
@@ -167,7 +168,9 @@ def run_attempt(registry: Registry, directory: Path, request: Request, state: Re
                 result["outcome"] = {"reason": "unavailable", "detail": detail}
                 raise ValueError("harness not ready: " + detail)
         spec = launch_spec(harness, request, state, env, exe, brief)
-        raw = agent.run(harness, spec, request.timeout, hooks, live=sink, policy=policy.stream_policy)
+        raw = agent.run(
+            harness, spec, request.timeout, hooks, live=sink, policy=partial(policy.stream_policy, read_only=not request.write)
+        )
         summary = raw.summary
         why = outcome(raw)
         ref_value = summary.res.get("ref")
@@ -250,6 +253,10 @@ def execute(directory: Path) -> None:
             + json.dumps(result)
         )
     after = git.snapshot(request.cwd)
+    git_violation = before["unavailable"] is None and after["unavailable"] is None and before != after
+    problems = evidence.problems(registry.activity(directory.name))
+    if not request.write and git_violation:
+        problems = ["wrote files despite read-only role", *problems][:5]
     result = dict(
         result,
         session_id=directory.name,
@@ -257,9 +264,9 @@ def execute(directory: Path) -> None:
         attempts=attempts,
         git_before=before,
         git_after=after,
-        git_violation=before["unavailable"] is None and after["unavailable"] is None and before != after,
+        git_violation=git_violation,
         persistence_errors=result["persistence_errors"] + sink.errors,
-        problems=evidence.problems(registry.activity(directory.name)),
+        problems=problems,
     )
     registry.finish(directory, result)
     notify(registry.status(directory.name))

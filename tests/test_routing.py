@@ -34,7 +34,22 @@ class Routing(unittest.TestCase):
                     self.assertEqual(request.fallback, pairs[1:])
                     self.assertEqual(request.effort, effort)
                     self.assertEqual(request.write, role == "build")
-                    self.assertEqual(request.sandbox, "workspace-write" if request.write else "read-only")
+                    self.assertEqual(request.sandbox, "danger-full-access")
+
+    def test_sandbox_defaults_overrides_and_role_permissions(self):
+        expected = {name: "sandboxed" if name in harnesses.PROFILES else "open" for name in harnesses.NAMES}
+        self.assertEqual(routing.sandbox(), expected)
+        for mode in ("open", "sandboxed"):
+            self.models({"sandbox": {"codex": mode}})
+            self.assertEqual(routing.tiers(), routing.TIERS)
+            self.assertEqual(routing.sandbox(), dict(expected, codex=mode))
+            with patch("delegate.harnesses.ready", return_value=(True, "", "/fake")):
+                for role in routing.ROLES:
+                    request = run_request({"role": role}, ".")
+                    self.assertEqual(request.write, role == "build")
+                    mapped = "workspace-write" if request.write else "read-only"
+                    self.assertEqual(request.sandbox, "danger-full-access" if mode == "open" else mapped)
+        self.assertEqual(routing.sandbox({"XDG_CONFIG_HOME": str(Path.home() / "other")}), expected)
 
     def test_local_tiers_are_partial_exact_and_selection_never_writes(self):
         self.models({"tiers": {"high": ["astra", "sol"], "low": []}})
@@ -56,9 +71,14 @@ class Routing(unittest.TestCase):
             ({"tiers": {"high": ["sol", "sol"]}}, "duplicate alias.*high"),
             ({"tiers": {"high": "sol"}}, "tier must be a list: high"),
             ({"tiers": {"high": [None]}}, "unknown alias: None"),
-            ({"tiers": {}, "sandbox": {}}, "only a tiers object"),
-            ({"tiers": []}, "only a tiers object"),
-            ([], "only a tiers object"),
+            ({"tiers": {}, "other": {}}, "only tiers and sandbox objects"),
+            ({"tiers": []}, "a tiers object"),
+            ({"sandbox": []}, "a sandbox object"),
+            ({"sandbox": {"typo": "open"}}, "unknown sandbox harness: typo"),
+            ({"sandbox": {"codex": "typo"}}, "open or sandboxed: codex"),
+            ({"sandbox": {"grok": "open"}}, "unsupported by harness: grok"),
+            ({"sandbox": {"claude": "sandboxed"}}, "unsupported by harness: claude"),
+            ([], "only tiers and sandbox objects"),
         ):
             with self.subTest(value=value):
                 self.models(value)

@@ -1,4 +1,4 @@
-"""Delegate-owned accident filters and fixed sandbox choices; no host grants."""
+"""Delegate-owned accident filters and harness access choices."""
 
 import json
 import shlex
@@ -36,8 +36,15 @@ def problem(tool: str | None, inputs: dict[str, Any], read_only: bool) -> str | 
     return None
 
 
-def stream_policy(event: Any) -> str | None:
-    return secret_hit(getattr(event, "text", ""))
+def stream_policy(event: Any, read_only: bool = False) -> str | None:
+    hit = secret_hit(getattr(event, "text", ""))
+    if hit:
+        return hit
+    if isinstance(event, agent.events.Cmd):
+        return problem("Bash", {"command": event.text}, read_only)
+    if isinstance(event, agent.events.Tool):
+        return problem("Edit" if event.name == "edit" else event.name, {"path": event.arg}, read_only)
+    return None
 
 
 def instructions(cwd: str) -> str:
@@ -66,11 +73,11 @@ def inputs(request: Request) -> Extras:
     if request.harness == "codex":
         return {
             "access_policy": agent.CodexAccess(
-                sandbox=agent.CodexSandbox.WORKSPACE_WRITE if request.write else agent.CodexSandbox.READ_ONLY,
+                sandbox=agent.CodexSandbox(request.sandbox),
                 approval=agent.CodexApproval.NEVER,
                 ignore_user_config=True,
                 ignore_rules=True,
-                network=False if request.write else None,
+                network=False if request.sandbox == "workspace-write" else None,
             ),
             # A detached worker runs in whatever directory the caller names; git trust is delegate's own snapshot, not Codex's.
             "access": ["--skip-git-repo-check"],

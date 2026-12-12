@@ -15,10 +15,17 @@ Decisions are Denis's unless marked `(proposed)`. Inputs: `docs/dev/reassess-ui.
 - Role = tier + default needs (`write`, `shell`, `web`, `mcp:<name>`), looked up by the script; never reclassified from prose.
 - Named model = preferred start inside ITS tier. Unavailable or out of credits: next model in the same tier, never a weaker tier. The result says what ran. Reverses the 0.63.0 no-fallback rule.
 - Needs the machine cannot meet fail before launch, with the reason and options ("mcp:k not available to codex workers; do it yourself or use X"). No MCP proxy.
-- Sandbox decided per harness by the script: Codex, Claude open (secret and git-write hooks stay on); third-party harnesses sandboxed. Machine-local, overridable.
+- Implemented: sandbox decided per harness by the script, with machine-local overrides. Codex defaults open for every role;
+  Claude keeps auto permissions and its PreToolUse hook; OpenCode profiles require their command sandbox.
+  Codex exec has no pre-execution hook in the adapter: open scout/think command tripwires detect after the fact and request stop.
+  File-change tool events do not reach the command callback; HEAD/branch snapshots do not detect ordinary file edits.
+  A non-write git violation adds a problems entry. A pre-execution authorizer remains future work.
 
 ## Machine-local config
-- `<config>/delegate/models.json`: `{"tiers": {"high": [...], "mid": [...], "low": [...]}, "sandbox": {"codex": "open", "opencode": "sandboxed"}}`. Defaults in code; the file overrides. A model a person has no subscription for is dropped from its tier. Burn order derives from the tier lists.
+- `<config>/delegate/models.json`: `{"tiers": {"high": [...], "mid": [...], "low": [...]},
+  "sandbox": {"codex": "open", "opencode": "sandboxed"}}`. Both objects optional; defaults in code, supplied keys override.
+  Harness names and `open`/`sandboxed` values are validated. Unsupported Claude/OpenCode mode changes fail by harness name.
+  A model a person has no subscription for is dropped from its tier. Burn order derives from the tier lists.
 
 ## Evidence (backend, 0.64.0)
 - Worker records, per non-zero exit, the first 200 characters of output (cap 20 per session) and a typed reason (denial, crash signal, missing tool, missing file).
@@ -43,7 +50,7 @@ Decisions are Denis's unless marked `(proposed)`. Inputs: `docs/dev/reassess-ui.
 1. 0.63.1: `wait` no longer trusts a momentary `interrupted` (grace counted from first sight). Done in branch `fix/wait-race`, not released.
 2. 0.64.0 backend: roles, tiers, `models.json`, needs preflight, same-tier fallback, failure evidence, `problems`, token roll-up, bug `delegate-l9h`.
 3. 0.65.0 console on Vite.
-4. Later beads: unsandboxed Codex, authorizer, prune command, MCP strategy.
+4. Later beads: pre-execution authorizer, prune command, MCP strategy. Per-harness sandbox settings are implemented.
 
 ## Open
 - Registry race: a supervisor that just exited is persisted as `interrupted` for ~0.1 s before its result lands (seen in session 3ceb0879). The `wait` guard hides it; the registry should not persist it (bead).

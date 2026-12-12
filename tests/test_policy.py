@@ -4,12 +4,16 @@ import json
 import subprocess
 import sys
 import unittest
+from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
+import any_agent as agent
 import hermetic  # noqa: F401
 from any_agent import CodexAccess
+from any_agent.events import Cmd, Msg, Tool
 
-from delegate import harnesses, policy, worker
+from delegate import harnesses, policy, routing, worker
 from delegate.matchers import secret_hit
 from delegate.registry import Request
 from delegate.shell import git_write
@@ -56,7 +60,7 @@ class Policy(unittest.TestCase):
         self.assertIn("--skip-git-repo-check", spec.argv)
 
     def test_codex_fixed_access_and_claude_hook(self):
-        read = Request("codex", "", "", ".", "")
+        read = Request("codex", "", "", ".", "", sandbox="read-only")
         access = policy.inputs(read)["access_policy"]
         assert isinstance(access, CodexAccess)
         self.assertEqual(access.sandbox, "read-only")
@@ -70,6 +74,76 @@ class Policy(unittest.TestCase):
         self.assertFalse(write_access.network)
         claude = Request("claude", "", "", ".", "")
         self.assertIn("PreToolUse", json.loads(policy.inputs(claude)["settings"])["hooks"])
+
+    def test_codex_open_access_reaches_new_and_resumed_launches(self):
+        for role in routing.ROLES:
+            request = routing.apply(Request("", "", "", str(Path.home()), "", role=role), routing.CATALOG["sol"])
+            for resume in (None, "saved-ref"):
+                spec = worker.launch_spec(
+                    harnesses.make("codex", {}), replace(request, resume=resume), {"attempt_id": "a"}, {}, "codex", "brief"
+                )
+                self.assertEqual(request.write, role == "build")
+                if resume:
+                    self.assertIn('sandbox_mode="danger-full-access"', spec.argv)
+                else:
+                    self.assertEqual(spec.argv[spec.argv.index("-s") + 1], "danger-full-access")
+                self.assertIn('approval_policy="never"', spec.argv)
+                self.assertFalse(any("sandbox_workspace_write.network_access" in arg for arg in spec.argv))
+
+    def test_stream_policy_retains_secret_text_checks_and_filters_tools(self):
+        secret_command = "cat ~/" + ".s" + "sh/private-key"
+        for event in (Cmd(id="a", text=secret_command), Msg(text=secret_command)):
+            self.assertTrue(policy.stream_policy(event, read_only=True))
+            self.assertTrue(policy.stream_policy(event))
+        self.assertTrue(policy.stream_policy(Tool(id="a", name="edit", arg="file"), read_only=True))
+        self.assertIsNone(policy.stream_policy(Tool(id="a", name="edit", arg="file")))
+
+    def test_open_codex_stream_requests_stop_for_non_write_commands(self):
+        brief = Path.home() / "brief"
+        brief.write_text("inspect")
+        for role in routing.ROLES:
+            request = routing.apply(Request("", "", "", str(Path.home()), str(brief), role=role), routing.CATALOG["sol"])
+            registry = worker.Registry()
+            with patch("delegate.registry.identity", return_value={}):
+                directory = registry.create(request)
+            request = replace(request, harness_root=str(directory / "harness"))
+            sink = worker.ActivitySink(registry, directory, "a", 10000)
+            checked = []
+
+            def run(harness, spec, timeout, hooks, *, live, policy, checked=checked):
+                self.assertEqual(harness.secret_event, Cmd)
+                commands = ("cat README.md", "touch project-file", "git push", "cat ~/" + ".s" + "sh/private-key")
+                for command in commands:
+                    supervisor = agent.Supervisor(harness, policy=policy)
+                    checked.append(supervisor.feed([Cmd(id="cmd", text=command)]))
+                return agent.RunOutcome(rc=0, summary=agent.Summary(rc=0))
+
+            with patch("delegate.worker.agent.run", side_effect=run), patch("delegate.harnesses.ready", return_value=(True, "", "/fake")):
+                worker.run_attempt(registry, directory, request, {"attempt_id": "a"}, sink, "brief")
+            self.assertEqual(checked, [False, not request.write, True, True])
+
+    def test_non_write_git_violation_becomes_a_problem(self):
+        brief = Path.home() / "brief"
+        brief.write_text("inspect")
+        for write, changed, available in ((False, True, True), (True, True, True), (False, False, True), (False, True, False)):
+            request = Request("codex", "", "", str(Path.home()), str(brief), write=write)
+            registry = worker.Registry()
+            with patch("delegate.registry.identity", return_value={}):
+                directory = registry.create(request)
+            result = {"state": "done", "stops": [], "persistence_errors": []}
+            before = {"head": "a", "branch": "main", "unavailable": None if available else "OSError"}
+            after = dict(before, head="b" if changed else "a")
+            with (
+                patch("delegate.worker.run_attempt", return_value=result),
+                patch("delegate.worker.git.snapshot", side_effect=[before, after]),
+                patch("delegate.worker.identity", return_value={}),
+                patch("delegate.worker.notify"),
+            ):
+                worker.execute(directory)
+            saved = registry.read(directory, "result.json")
+            expected = ["wrote files despite read-only role"] if not write and changed and available else []
+            self.assertEqual(saved["problems"], expected)
+            self.assertEqual(saved["git_violation"], changed and available)
 
     def test_worker_cannot_stop_other_workers(self):
         for command in ("kill 123", "pkill server", "killall python", "FOO=1 kill 123"):
