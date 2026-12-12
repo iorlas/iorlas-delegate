@@ -13,6 +13,7 @@ if __package__ in (None, ""):
     __import__("delegate")
 
 import any_agent as agent
+from any_agent.policy_hook import PolicyHook, deny, hook_input
 from any_shell_policy import git_write, parse, read_only_check, shell_text
 
 from delegate.registry import Request
@@ -205,6 +206,10 @@ def inputs(request: Request) -> Extras:
                 ignore_user_config=True,
                 ignore_rules=True,
                 network=False if request.sandbox == "workspace-write" else None,
+                policy_hook=PolicyHook(
+                    command=(sys.executable, str(Path(__file__).resolve()), "--codex", *(() if request.write else ("--read-only",))),
+                    on_failure="block",
+                ),
             ),
             # A detached worker runs in whatever directory the caller names; git trust is delegate's own snapshot, not Codex's.
             "access": ["--skip-git-repo-check"],
@@ -216,7 +221,33 @@ def inputs(request: Request) -> Extras:
     return {}
 
 
+def codex_problem(raw: str, read_only: bool) -> str | None:
+    """Deny proven mutations before execution; unclassified commands remain observable."""
+    call = hook_input(raw)
+    if call.tool == "shell":
+        if why := secret_hit(call.command) or foreign_process(call.command) or git_write(call.command):
+            return why
+        check = read_only_check(call.command) if read_only else None
+        return check.detail if check and check.kind == "fatal" else None
+    if call.tool == "patch" and read_only:
+        return "read-only step"
+    return next((hit for path in call.paths if (hit := _secret_path(path, ""))), None)
+
+
+def codex_main() -> int:
+    try:
+        why = codex_problem(sys.stdin.read(), "--read-only" in sys.argv)
+    except Exception:
+        print("invalid hook input or policy failure", file=sys.stderr)
+        return 1
+    if why:
+        print(deny("blocked by delegate: " + why))
+    return 0
+
+
 def main():
+    if "--codex" in sys.argv:
+        return codex_main()
     try:
         data = json.load(sys.stdin)
         why = problem(data.get("tool_name"), data.get("tool_input") or {}, "--read-only" in sys.argv)

@@ -29,7 +29,9 @@ Sandbox defaults: Codex and Claude `open`; OpenCode, DeepSeek, Grok and Zai `san
 Codex `open` uses `danger-full-access` for every role; `sandboxed` uses `workspace-write` for build and `read-only` otherwise.
 Claude retains its existing `auto` permissions and PreToolUse guard; the adapter has no equivalent safe sandbox switch.
 Unsupported mode changes for Claude or OpenCode profiles fail with the harness name, as do unknown harness names or invalid values.
-Only build permits project writes. Open Codex scout/think detection is after the fact: the Codex exec adapter has no pre-execution hook.
+Only build permits project writes. With any-agent 0.30.0 and Codex CLI 0.177.3, fresh/resumed Codex launches use a blocking
+PreToolUse hook: scout/think deny proven shell writes and every patch; unclassified commands remain allowed.
+All Codex roles guard credential paths, foreign-process kills and Git mutations before execution.
 After execution, command-text findings (including write verbs and git mutations) only record problems.
 Actual secret-path arguments and foreign-process kills stop read-only runs with reason `read_only`.
 Claude's PreToolUse hook and OpenCode keep strict whitelist denial before execution.
