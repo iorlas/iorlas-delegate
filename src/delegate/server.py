@@ -74,9 +74,12 @@ def models_text() -> str:
     effective, sandbox = routing.settings(env)
     lines = []
     for alias, (harness, model) in routing.CATALOG.items():
-        tier = "/".join(name for name, aliases in effective.items() if alias in aliases) or "unavailable"
+        tier = "/".join(name for name, aliases in effective.items() if alias in aliases) or (
+            "explicit only" if harness == "pi" else "unavailable"
+        )
         ok, why, _exe = harnesses.ready(harness, model, env)
-        lines.append(f"{alias} = {harness}/{model or 'native'} ({tier}; {'ready' if ok else why or 'not ready'})")
+        status = ("ready; " + why if why else "ready") if ok else why or "not ready"
+        lines.append(f"{alias} = {harness}/{model or 'native'} ({tier}; {status})")
     lists = "; ".join(f"{name}=[{','.join(aliases)}]" for name, aliases in effective.items())
     modes = "; ".join(f"{name}: {mode}" for name, mode in sandbox.items())
     return "Tiers: " + lists + ". Sandbox: " + modes + ". Models: " + "; ".join(lines) + ". Any other: harness:model-id."

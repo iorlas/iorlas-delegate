@@ -22,6 +22,12 @@ Decisions are Denis's unless marked `(proposed)`. Inputs: `docs/dev/reassess-ui.
   Codex exec has no pre-execution hook in the adapter: open scout/think command tripwires detect after the fact and request stop.
   File-change tool events do not reach the command callback; HEAD/branch snapshots do not detect ordinary file edits.
   A non-write git violation adds a problems entry. A pre-execution authorizer remains future work.
+- Pi is explicit (`model="pi"` or `model="pi:provider/model-id"`), absent from default tiers. Outside configured tiers,
+  a named Pi uses the role's tier for fallback. Readiness requires PI 1.8.0; provider login remains visibly unverified until a request.
+  Pi has no sandbox: only `open` is accepted in models.json. Explicit PiAccess disables project trust, and the adapter disables
+  extensions/MCP/skills/prompt templates/themes. Scout/think receive reading tools and the same final-text contract; only build
+  receives bash/edit/write. Tool allowlists do not isolate filesystem, network or processes. Cmd and file-tool stream observations
+  use Codex's after-the-fact tripwires; final file/ref snapshots apply, and secret reads cannot be prevented or undone by observation.
 - Wasted read-only runs: one typed shell classification distinguishes fatal writes from unclassified commands and known reads.
   Only Codex's after-the-fact stream continues unclassified commands such as python3/node, recording one summary per run.
   Shell grammar is excluded; unique command words keep first-seen order across attempts, showing five then ` +N more`.

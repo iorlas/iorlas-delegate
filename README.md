@@ -21,7 +21,8 @@ Never choose a model in the orchestration prompt unless the user names one.
 Optional machine-local `app_dirs.config_dir("delegate")/models.json` (XDG_CONFIG_HOME supported):
 `{"tiers":{"high":["astra","sol"]},"sandbox":{"codex":"open"}}`.
 Only supplied tiers override defaults; an empty list disables a tier.
-Unknown tier names or aliases fail; aliases must occur at most once per tier. Models outside all effective tiers are unavailable.
+Unknown tier names or aliases fail; aliases must occur at most once per tier. Models outside all effective tiers are unavailable,
+except explicitly requested Pi models.
 Default tier lists live in `routing.TIERS`; no configuration is required.
 DeepSeek and Grok use OpenCode with pinned provider profiles; OpenCode requires its supported command sandbox.
 Sandbox defaults: Codex and Claude `open`; OpenCode, DeepSeek, Grok and Zai `sandboxed`.
@@ -48,6 +49,16 @@ On unavailability or quota failure, the rest of that tier is tried in preference
 for fallback. An unknown name returns the valid ones; `sessions` with `scope=models` lists the catalog with per-model readiness,
 tier membership, effective tier lists and sandbox mode per harness. Sessions show `(asked Sol)` next to the model that ran.
 The catalog is `CATALOG` in `routing.py`.
+
+Pi is an explicit lane: use `model="pi"` for its native provider/model or `model="pi:provider/model-id"` for a specific one.
+It is absent from default tiers; an explicit Pi request uses the role's tier for fallback.
+Readiness requires `pi` on PATH at exactly 1.8.0 (the any-agent 0.26.0 contract); provider login is reported as unverified.
+The first request reports an authentication failure if credentials are missing or expired; delegate never inspects credential files.
+Pi has no sandbox: its mode is fixed `open`, and `{"sandbox":{"pi":"sandboxed"}}` in models.json fails.
+Project trust is disabled (`--no-approve`); extensions, MCP, skills, prompt templates and themes are disabled by the adapter.
+Only build receives bash/edit/write tools. Scout/think keep their text-only contract and reading tools, which can still read
+any file the process can access. Stream tripwires and final file observations apply as for Codex, after execution;
+they provide no filesystem, network or process isolation and cannot prevent or undo reads.
 
 Completion has two channels. `run` and `resume` results end with `Notify: <project-python> -B <server.py> wait <id>`.
 When the calling AI remembers to run it in the background

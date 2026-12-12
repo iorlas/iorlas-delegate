@@ -363,7 +363,8 @@ class MCP(unittest.TestCase):
         config = self.home / "config" / "delegate" / "models.json"
         config.parent.mkdir(parents=True)
         config.write_text(json.dumps({"tiers": {"high": ["astra", "sol"]}, "sandbox": {"codex": "sandboxed"}}))
-        with patch("delegate.harnesses.ready", side_effect=lambda h, m, e: (m == "gpt-6-astra", "no login", "/x")):
+        fake = lambda h, m, e: (m == "gpt-6-astra", "" if m == "gpt-6-astra" else "no login", "/x")  # noqa: E731
+        with patch("delegate.harnesses.ready", side_effect=fake):
             result = self.server.call("sessions", {"scope": "models"})
         text = result["content"][0]["text"]
         self.assertIn("high=[astra,sol]", text)

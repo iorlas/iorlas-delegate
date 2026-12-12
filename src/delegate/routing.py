@@ -24,6 +24,7 @@ CATALOG = {
     "grok": ("grok", "xai/grok-4.7"),
     "glm": ("zai", "zai-coding-plan/glm-5.3"),
     "opencode": ("opencode", ""),
+    "pi": ("pi", ""),
 }
 ROLES = {"scout": ("low", "low"), "build": ("mid", "medium"), "think": ("high", "high")}
 TIERS = {
@@ -111,7 +112,7 @@ def select(role: str, env: dict[str, str] | None = None, selector: str = "") -> 
     if named:
         # A shared model explicitly named selects its highest tier; role-only runs keep the role's tier.
         tier = next((name for name in reversed(effective) if any(CATALOG[a] == named for a in effective[name])), "")
-        if not tier and named in CATALOG.values():
+        if not tier and named in CATALOG.values() and named[0] != "pi":
             raise ValueError(f"model {selector!r} unavailable: not in any tier")
         tier = tier or ROLES[role][0]
     candidates = [(alias, CATALOG[alias]) for alias in effective[tier] if CATALOG[alias] != named]
@@ -133,6 +134,11 @@ def select(role: str, env: dict[str, str] | None = None, selector: str = "") -> 
 def apply(request: Request, pair: tuple[str, str], env: Mapping[str, str] | None = None) -> Request:
     harness, model = pair
     mode = sandbox(env)[harness]
+    access_sandbox = "workspace-write" if request.role == "build" else "read-only"
+    if harness == "codex" and mode == "open":
+        access_sandbox = "danger-full-access"
+    if harness == "pi":
+        access_sandbox = ""  # PiAccess explicitly accepts an unsandboxed process; PI rejects sandbox flags.
     return replace(
         request,
         harness=harness,
@@ -142,9 +148,5 @@ def apply(request: Request, pair: tuple[str, str], env: Mapping[str, str] | None
         resume=None,
         harness_root="",
         write=request.role == "build",
-        sandbox=(
-            "danger-full-access"
-            if harness == "codex" and mode == "open"
-            else ("workspace-write" if request.role == "build" else "read-only")
-        ),
+        sandbox=access_sandbox,
     )

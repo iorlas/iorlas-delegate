@@ -195,7 +195,7 @@ def run_attempt(registry: Registry, directory: Path, request: Request, state: Re
         registry.update(directory, vendor_ref=value)
 
     hooks.started, hooks.ref = started, ref
-    guard = policy.Filter(read_only=not request.write, after_fact=request.harness == "codex")
+    guard = policy.Filter(read_only=not request.write, after_fact=request.harness in ("codex", "pi"))
     try:
         exe = request.exe
         if not exe:

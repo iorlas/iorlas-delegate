@@ -13,8 +13,8 @@ wheels = [
 
 [[package]]
 name = "any-agent"
-version = "0.25.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-agent&tag=any-agent-v0.25.0#33540f49507de14389ed1e55293282a0c69af746" }
+version = "0.26.0"
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-agent&tag=any-agent-v0.26.0#38271c63f1dcd277edc31882e2263ae64373f9f8" }
 dependencies = [
     { name = "app-dirs" },
     { name = "child-env" },
@@ -25,22 +25,22 @@ dependencies = [
 [[package]]
 name = "app-dirs"
 version = "0.3.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fapp-dirs&tag=any-agent-v0.25.0#33540f49507de14389ed1e55293282a0c69af746" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fapp-dirs&tag=any-agent-v0.26.0#38271c63f1dcd277edc31882e2263ae64373f9f8" }
 
 [[package]]
 name = "async-scope"
 version = "0.5.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fasync-scope&tag=any-agent-v0.25.0#33540f49507de14389ed1e55293282a0c69af746" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fasync-scope&tag=any-agent-v0.26.0#38271c63f1dcd277edc31882e2263ae64373f9f8" }
 
 [[package]]
 name = "atomic-io"
 version = "0.5.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fatomic-io&tag=any-agent-v0.25.0#33540f49507de14389ed1e55293282a0c69af746" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fatomic-io&tag=any-agent-v0.26.0#38271c63f1dcd277edc31882e2263ae64373f9f8" }
 
 [[package]]
 name = "child-env"
 version = "0.5.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fchild-env&tag=any-agent-v0.25.0#33540f49507de14389ed1e55293282a0c69af746" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fchild-env&tag=any-agent-v0.26.0#38271c63f1dcd277edc31882e2263ae64373f9f8" }
 
 [[package]]
 name = "iorlas-delegate"
@@ -57,18 +57,18 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "any-agent", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-agent&tag=any-agent-v0.25.0" },
-    { name = "app-dirs", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fapp-dirs&tag=any-agent-v0.25.0" },
-    { name = "atomic-io", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fatomic-io&tag=any-agent-v0.25.0" },
-    { name = "child-env", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fchild-env&tag=any-agent-v0.25.0" },
-    { name = "process-lock", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fprocess-lock&tag=any-agent-v0.25.0" },
-    { name = "stream-proc", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fstream-proc&tag=any-agent-v0.25.0" },
+    { name = "any-agent", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-agent&tag=any-agent-v0.26.0" },
+    { name = "app-dirs", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fapp-dirs&tag=any-agent-v0.26.0" },
+    { name = "atomic-io", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fatomic-io&tag=any-agent-v0.26.0" },
+    { name = "child-env", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fchild-env&tag=any-agent-v0.26.0" },
+    { name = "process-lock", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fprocess-lock&tag=any-agent-v0.26.0" },
+    { name = "stream-proc", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fstream-proc&tag=any-agent-v0.26.0" },
 ]
 
 [[package]]
 name = "process-lock"
 version = "0.6.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fprocess-lock&tag=any-agent-v0.25.0#33540f49507de14389ed1e55293282a0c69af746" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fprocess-lock&tag=any-agent-v0.26.0#38271c63f1dcd277edc31882e2263ae64373f9f8" }
 dependencies = [
     { name = "stream-proc" },
 ]
@@ -200,7 +200,7 @@ wheels = [
 [[package]]
 name = "stream-proc"
 version = "0.20.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fstream-proc&tag=any-agent-v0.25.0#33540f49507de14389ed1e55293282a0c69af746" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fstream-proc&tag=any-agent-v0.26.0#38271c63f1dcd277edc31882e2263ae64373f9f8" }
 dependencies = [
     { name = "async-scope" },
 ]
