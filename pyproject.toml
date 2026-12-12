@@ -17,14 +17,14 @@ required-version = ">=0.13.0"
 package = false
 
 [tool.uv.sources]
-blueprint = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/blueprint", tag = "blueprint-v0.43.6" }
-any-agent = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-agent", tag = "blueprint-v0.43.6" }
-app-dirs = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/app-dirs", tag = "blueprint-v0.43.6" }
-atomic-io = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/atomic-io", tag = "blueprint-v0.43.6" }
-child-env = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/child-env", tag = "blueprint-v0.43.6" }
-process-lock = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/process-lock", tag = "blueprint-v0.43.6" }
-stream-proc = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/stream-proc", tag = "blueprint-v0.43.6" }
-any-shell-policy = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-shell-policy", tag = "blueprint-v0.43.6" }
+blueprint = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/blueprint", tag = "blueprint-v0.43.7" }
+any-agent = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-agent", tag = "blueprint-v0.43.7" }
+app-dirs = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/app-dirs", tag = "blueprint-v0.43.7" }
+atomic-io = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/atomic-io", tag = "blueprint-v0.43.7" }
+child-env = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/child-env", tag = "blueprint-v0.43.7" }
+process-lock = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/process-lock", tag = "blueprint-v0.43.7" }
+stream-proc = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/stream-proc", tag = "blueprint-v0.43.7" }
+any-shell-policy = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-shell-policy", tag = "blueprint-v0.43.7" }
 
 [dependency-groups]
 dev = [
