@@ -68,7 +68,8 @@ export function modelName(raw: string): string {
 export const modelDisplay = (model: string, harness: string) => `${modelName(model || 'default')} · ${name(harness)}`;
 export const modelLabel = (row: Pick<SessionRow, 'model' | 'actual_model' | 'harness' | 'requested'>) =>
   modelDisplay(row.actual_model || row.model, row.harness)
-  + (row.requested ? ` · asked ${/^[a-z]+$/i.test(row.requested) ? name(row.requested) : modelName(row.requested)}` : '');
+  + (row.requested && row.requested.toLowerCase() !== (row.actual_model || row.model).toLowerCase()
+    ? ` · asked ${/^[a-z]+$/i.test(row.requested) ? name(row.requested) : modelName(row.requested)}` : '');
 export const groupLabel = (raw: string, by: string) => {
   const [harness, model] = raw.split(' / ');
   return by === 'model' ? modelDisplay(model ?? '', harness) : by === 'role' ? roleLabel(raw) : ownerLabel(raw);

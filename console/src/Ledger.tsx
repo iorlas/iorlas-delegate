@@ -66,7 +66,7 @@ export function Ledger({ data }: { data: Overview }) {
         Absolute session minutes, split by recorded command coverage and unobserved time. Parallel sessions add together.
       </p>
     </header>
-    <div className="section-top">
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
       <p className="meta">{loaded} / {plural(rows.length, 'session record')} loaded</p>
       <button aria-pressed={percent} onClick={() => setPercent(p => !p)}>{percent ? 'Show minutes' : 'Show percent'}</button>
     </div>

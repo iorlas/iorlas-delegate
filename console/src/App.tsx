@@ -82,7 +82,6 @@ function Sidebar({ current, running, rows, now, opened, loading, theme, density,
 }) {
   return <aside>
     <div className="brand"><span aria-hidden="true">✻</span> Delegate</div>
-    <p className="sidebar-caption">A quiet view of delegated work.</p>
     <nav aria-label="Console">
       <a href="#/" aria-current={current.view === 'overview' ? 'page' : undefined}><Icon name="overview"/>Overview</a>
       <a href="#/spend" aria-current={current.view === 'spend' ? 'page' : undefined}><Icon name="spend"/>Spend</a>
@@ -90,7 +89,7 @@ function Sidebar({ current, running, rows, now, opened, loading, theme, density,
     <div className="session-nav">
       <h2 className="section-heading">Running <span className="muted">{running.length}</span></h2>
       {running.length
-        ? <SessionTree rows={running} now={now} opened={opened} selected={current.id} compact/>
+        ? <SessionTree rows={running} parents={rows} now={now} opened={opened} selected={current.id} compact/>
         : <Empty>{loading ? 'Loading your sessions…' : 'Nothing is running right now.'}</Empty>}
       <History omitted={omitted} rows={rows} now={now} opened={opened} selected={current.id} compact/>
     </div>
@@ -102,16 +101,17 @@ function Sidebar({ current, running, rows, now, opened, loading, theme, density,
 export function OverviewPage({ data, running, now, opened }: {
   data: Overview; running: SessionRow[]; now: number; opened: string[];
 }) {
-  return <div className="page">
-    <header className="mb-7 [&>p]:max-w-[750px]">
-      <h1 className="mt-[6px]! mb-[10px]!">Now</h1>
-      <p className="muted">
-        {running.length ? `${plural(running.length, 'worker')} working or starting` : 'Nothing is running right now.'}
-        {' · '}updated <TimeAgo at={data.now} now={now}/>
+  return <div className="page grid grid-cols-1 gap-4 compact:gap-3 min-[1041px]:grid-cols-[minmax(0,3fr)_minmax(280px,2fr)]">
+    <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1 min-[1041px]:col-span-2">
+      <h1 className="text-[24px]/8">Now</h1>
+      <p className="text-[12px]/4 text-muted-foreground tabular-nums">
+        {running.length ? <><Icon name="running"/>{plural(running.length, 'worker')} working or starting</>
+          : 'Nothing is running right now.'}
       </p>
+      <p className="ml-auto text-[12px]/4 text-muted-foreground">updated <TimeAgo at={data.now} now={now}/></p>
     </header>
-    <section className="mb-6 empty:hidden" aria-label="Current workers">
-      {running.length ? <SessionTree rows={running} now={now} opened={opened}/> :
+    <section className="empty:hidden min-[1041px]:col-span-2" aria-label="Current workers">
+      {running.length ? <SessionTree rows={running} parents={data.rows} now={now} opened={opened}/> :
         !data.rows.length && <p className="muted">No sessions yet. Ask your agent to delegate something.</p>}
     </section>
     <Issues issues={data.issues} rows={data.rows}/><Metrics data={data} now={now}/>
@@ -119,6 +119,7 @@ export function OverviewPage({ data, running, now, opened }: {
     <History omitted={data.history_omitted} rows={data.rows} now={now} opened={opened}/>
   </div>;
 }
+
 function Page({ current, state, now, running, opened }: {
   current: ReturnType<typeof route>; state: ReturnType<typeof useConsoleData>; now: number;
   running: SessionRow[]; opened: string[];
