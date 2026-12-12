@@ -71,6 +71,21 @@ short-lived session cache. Command minutes coverage remains collapsed because it
 3. 0.65.0 console on Vite.
 4. Later beads: pre-execution authorizer, prune command, MCP strategy. Per-harness sandbox settings are implemented.
 
+## Notification
+Completion has two channels: Notify when the calling AI remembers to run the background command, and the script-owned
+``Finished since you last looked: ... Run `sessions` for details.`` prefix checked before every tool call.
+Only the calling owner's terminal sessions ended within seven days and without a `reported` marker qualify.
+The first tool call atomically seeds that owner's `sessions/<parent>/since` with the current time; only sessions ended
+strictly afterward qualify. Old completions stay silent; runs started earlier but ended later are still reported.
+The seed is independent per owner and locked against competing first calls.
+The prefix lists five, then ` +N more`, using shared problems text capped at 160 characters per entry.
+Full-answer paths and recovery prose stay in sessions and Notify output. The prefix never includes a run that call starts.
+Default `sessions` shows unreported first with 300-character answer previews. Terminal `wait` output also marks completion seen.
+Resume starts a fresh run without a marker, leaving the old run's acknowledgement intact.
+Atomic markers are claimed under the session lock before returning, so competing calls do not repeat a prefix entry.
+A lost response after marking can lose a notice; sessions remain inspectable. A finish after the scan appears next call.
+Tool descriptions and schemas stay unchanged: the prefix explains itself and costs no standing tokens.
+
 ## Completion race (fixed)
 Registry grace allows a just-exited supervisor’s result to land before persisting `interrupted`.
 The short completion race is covered by registry and wait tests.

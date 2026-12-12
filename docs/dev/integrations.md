@@ -51,6 +51,27 @@ For done answers longer than the Notify display cap (4000 characters), registry 
 MCP `sessions` this/all uses creation time: newest first, seven days inclusive, at most 40 rows, with the omitted count;
 the same filter applies to its file metadata. Page history is independent. No cost field is exposed.
 
+Completion has two channels: background Notify when the calling AI runs the command, and the script-owned
+``Finished since you last looked: ... Run `sessions` for details.`` prefix checked before every tool call, including errors
+and `scope=models`. An unreported run is terminal (`done`, `failed`, `stopped`, `interrupted`), has the calling registry's
+`parent_id` (the `scope=this` key), ended within seven days and strictly after the owner's `since` timestamp,
+and has no session-directory `reported` marker. On the first tool call, `Registry.since` atomically writes the current time
+to `sessions/<parent>/since` under an owner lock; competing servers preserve the same seed. Earlier completions stay silent,
+while runs started before the seed but ended afterward qualify. Each owner has its own independent seed.
+Reconciled interruptions use `interrupted_at` when `ended_at` is absent. The prefix uses shared problems text,
+caps each entry at 160 characters and excludes full-answer paths and recovery prose. Full diagnostics and paths remain in
+sessions and Notify output. It lists at most five runs and counts the remainder with ` +N more`.
+It cannot include the run the call is about to launch;
+stop still returns its ordinary session description. Default `sessions` prioritizes the initial unreported snapshot,
+including older-created runs that just ended, and shows each answer's first 300 characters within the same 40-row cap.
+Its file metadata follows that ordering and filter.
+`Registry.reported` checks and atomically writes the marker under the session lock before the result returns;
+concurrent callers cannot claim the same prefix entry. Notify's `wait` marks only terminal output, never `unknown` or a timeout.
+Resume creates a new directory and clears its marker; the prior run's acknowledgement remains intact.
+There is a delivery race: a process crash or lost response after marking but before the host receives the result can lose
+the notice. No host acknowledgement exists; `sessions` still retains the run. A completion after the initial scan waits
+for the next tool call. Neither channel changes tool descriptions, schemas or the standing token budget.
+
 The page is the committed build in `console/dist`, served at `/` and `/assets/*` by `delegate.web`; runtime needs no Node.
 Missing build: 503 `console not built`. Static paths are confined to the build directory, and index responses use `no-store`.
 `GET /api/ping` returns `root` and plugin `version`, without scanning sessions, and is the page-server identity probe.

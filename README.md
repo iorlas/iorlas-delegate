@@ -49,11 +49,20 @@ for fallback. An unknown name returns the valid ones; `sessions` with `scope=mod
 tier membership, effective tier lists and sandbox mode per harness. Sessions show `(asked Sol)` next to the model that ran.
 The catalog is `CATALOG` in `routing.py`.
 
-Done notice: `run` and `resume` results end with `Notify: <project-python> -B <server.py> wait <id>`. The calling AI runs it in the background
-(a background Bash command); it exits when the worker ends and prints the state, outcome reason and detail, problems,
+Completion has two channels. `run` and `resume` results end with `Notify: <project-python> -B <server.py> wait <id>`.
+When the calling AI remembers to run it in the background
+(a background Bash command), it exits when the worker ends and prints the state, outcome reason and detail, problems,
 the closing answer (cut at 4000 characters) and
 the transcript path, so the harness tells the model and the user keeps working. `wait` also takes `--timeout SECONDS`
 (exit 2 while still running; 0 done, 1 any other end). Nothing blocks and no tool schema grows.
+The script always checks before every tool call and prepends ``Finished since you last looked: ... Run `sessions` for details.``
+for this owner's unreported completions from the past seven days (five at a time, then ` +N more`).
+The first tool call atomically seeds `sessions/<parent>/since` with the current time, silencing earlier completions.
+Only runs ending after that owner's seed qualify, including runs that started before it. Each prefix entry is capped at
+160 characters and includes only compact problems; full-answer paths remain in sessions and Notify output.
+Default `sessions` puts unreported runs first with the first 300 characters of their answers.
+The prefix and terminal `wait` output acknowledge completion in a durable `reported` marker, preventing repeat notices.
+Resume creates a fresh run without that marker, so its next completion is reported again.
 For a done answer longer than 4000 characters, both sessions and Notify print `full answer: <path>` pointing to `result.json`;
 copy its `summary.text` into a project file when authorized.
 Read-only stops explain that commands may already have executed: inspect partial work before a new `role=build` run for file output,

@@ -34,6 +34,8 @@ def wait(session: str, timeout: float) -> int:
         print(answer[:ANSWER] + (f"\n[cut at {ANSWER} characters]" if len(answer) > ANSWER else ""))
     path = row["transcript"].get("path")
     print(f"full record: {path}" if path else f"no transcript: {row['transcript'].get('unavailable')}")
+    if row["state"] in TERMINAL:
+        scoped.reported(directory.name)
     return 0 if row["state"] == "done" else 1
 
 

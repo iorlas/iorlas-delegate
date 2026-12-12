@@ -21,6 +21,10 @@ def failure_text(outcome: Record | None) -> str:
     return label + (": " + outcome["detail"] if outcome.get("detail") else "")
 
 
+def problems_text(row: Record) -> str:
+    return "problems: " + "; ".join(row["problems"]) if row.get("problems") else ""
+
+
 def result_text(row: Record) -> str:
     """Shared closing diagnostics for sessions and the background Notify command."""
     parts = []
@@ -33,8 +37,8 @@ def result_text(row: Record) -> str:
                 "Commands may already have executed. For an authorized file write, start a new run with role=build "
                 "and inspect partial work first. For analysis, request final text. Plain resume keeps the same restriction."
             )
-    if row.get("problems"):
-        parts.append("problems: " + "; ".join(row["problems"]))
+    if diagnostic := problems_text(row):
+        parts.append(diagnostic)
     if row["state"] == "done" and row.get("full_answer"):
         parts.append("full answer: " + row["full_answer"])
     return " · ".join(parts)
