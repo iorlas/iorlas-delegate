@@ -10,7 +10,7 @@ import hermetic  # noqa: F401
 from delegate import quota
 
 
-def event(used: float, minutes: int = 10080, at: str = "2026-12-11T12:00:00Z") -> str:
+def event(used: object, minutes: int = 10080, at: str = "2026-12-11T12:00:00Z") -> str:
     limits = {"primary": {"used_percent": used, "window_minutes": minutes, "resets_at": 1797557833}, "secondary": None}
     return json.dumps({"timestamp": at, "type": "event_msg", "payload": {"type": "token_count", "rate_limits": limits}})
 

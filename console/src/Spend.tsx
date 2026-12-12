@@ -46,7 +46,10 @@ export function Spend({ overview }: { overview: Overview }) {
       <label>Group by <select value={by} onChange={event => setBy(event.target.value as Grouping)}>
         <option value="model">Model</option><option value="role">Role</option><option value="owner_label">Owner</option>
       </select></label>
-      <p>{data ? `${plural(data.totals.sessions, 'session')} · ${total === null ? 'unknown tokens' : plural(total, 'reported token')}` : 'Loading spend…'}{data?.totals.usage_incomplete === true ? ' · incomplete (lower bounds)' : ''}</p>
+      <p>
+        {data ? `${plural(data.totals.sessions, 'session')} · ${total === null ? 'unknown tokens' : plural(total, 'reported token')}` : 'Loading spend…'}
+        {data?.totals.usage_incomplete === true ? ' · incomplete (lower bounds)' : ''}
+      </p>
     </div><QuotaLimits quota={overview.quota} now={overview.now} heading="Codex quota"/></div>
     <div role="status">{error && <p className="notice warn">Spend disconnected. Showing last known data; retrying.</p>}</div>
     <section aria-label="Daily token chart"><h2>Tokens by day</h2>
@@ -75,7 +78,8 @@ export function Spend({ overview }: { overview: Overview }) {
         <th key={label} scope="col">{label}</th>)}</tr></thead>
       <tbody>{groups.map(group => <tr key={group.label}><th scope="row">{by === 'model' && <Icon name="model"/>}{group.label}</th>
         <td>{count(group.sessions)}</td><td>{count(group.in)} ({share(group.cached, group.in)} cached)</td>
-        <td>{count(group.out)}{group.usage_incomplete === true ? ' · incomplete (lower bound)' : ''}</td><td>{share(volume(group), total)}</td></tr>)}</tbody>
+        <td>{count(group.out)}{group.usage_incomplete === true ? ' · incomplete (lower bound)' : ''}</td>
+        <td>{share(volume(group), total)}</td></tr>)}</tbody>
     </table></div>
     {data && !groups.length && <p>No sessions in this period.</p>}
     <p className="meta">Share includes all reported input + output tokens. Missing usage makes affected totals and shares unknown.
