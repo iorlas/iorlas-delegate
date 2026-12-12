@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { CommandCard, Copy, History, Issues, Metrics, SafeMarkdown, SessionTree, Timeline, TurnChart } from './components';
+import { CommandCard, Copy, History, Issues, Metrics, SafeMarkdown, SessionTree, Timeline, Tokens, TurnChart } from './components';
 import { markOpened, readOpened, useOpened } from './storage';
 import overviewFixture from '../fixtures/overview.json';
 import sessionFixture from '../fixtures/session.json';
@@ -9,7 +9,9 @@ const data = overviewFixture as Overview, session = sessionFixture as Session;
 const base: Activity = { n: 0, k: 'command', s: 'finished', at: 100, t: 'COMMAND HEADER', x: 2, reason: 'failed', o: 'ACTUAL OUTPUT' };
 describe('inert Markdown', () => {
   it('renders hostile HTML as text, creates no script or image elements, and omits Markdown images', () => {
-    const { container } = render(<SafeMarkdown text={'<script>alert(1)</script>\n\n<img src=x onerror="alert(2)">\n\n![secret](https://example.com/pixel)\n\n[unsafe](javascript:alert(1))'}/>);
+    const hostile = '<script>alert(1)</script>\n\n<img src=x onerror="alert(2)">\n\n'
+      + '![secret](https://example.com/pixel)\n\n[unsafe](javascript:alert(1))';
+    const { container } = render(<SafeMarkdown text={hostile}/>);
     expect(container.textContent).toContain('<script>alert(1)</script>');
     expect(container.textContent).toContain('<img src=x onerror="alert(2)">');
     expect(container.querySelector('script, img, [onerror]')).toBeNull();
@@ -117,7 +119,8 @@ describe('opened memory and copying', () => {
 });
 
 it('groups attention by kind, names sessions, and expands overflow', () => {
-  const issues = ['quiet', 'failing', 'denied', 'crashed', 'expensive', 'limit', 'spawns'].map(kind => ({ session: data.rows[0].session_id, kind, text: 'evidence' })) as Overview['issues'];
+  const issues = ['quiet', 'failing', 'denied', 'crashed', 'expensive', 'limit', 'spawns']
+    .map(kind => ({ session: data.rows[0].session_id, kind, text: 'evidence' })) as Overview['issues'];
   issues.push({ ...issues[0], session: data.rows[1].session_id });
   render(<Issues issues={issues} rows={data.rows}/>);
   expect(screen.getByText('quiet x2')).toBeInTheDocument();
@@ -176,10 +179,42 @@ it('keeps narrow state labels whole, outside bars, with complete accessible timi
   expect(container.querySelector('.span')).toHaveAttribute('width', '10');
   expect(container.querySelector('.span-label')).toHaveAttribute('data-placement', 'left');
   expect(container.querySelector('.span-label')).toHaveTextContent('done with problems');
-  expect(container.querySelector('.span')).toHaveAttribute('aria-label', expect.stringMatching(/done with problems · start .* · end .* · duration 1s/));
+  expect(container.querySelector('.span')).toHaveAttribute('aria-label',
+    expect.stringMatching(/done with problems · start .* · end .* · duration 1s/));
 });
 it('shows quiet sidebar status in amber and omits the redundant owner prefix', () => {
-  render(<SessionTree rows={[{ ...session, state: 'running', started_at: data.now - 180, last_activity_at: data.now - 120 }]} now={data.now} opened={[]} compact/>);
+  render(<SessionTree rows={[{ ...session, state: 'running', started_at: data.now - 180, last_activity_at: data.now - 120 }]}
+    now={data.now} opened={[]} compact/>);
   expect(screen.getByText('quiet 2m')).toHaveClass('warn');
   expect(screen.getByText(/Console release/).closest('summary')).not.toHaveTextContent('Orchestrator ·');
+});
+
+it('keeps an unclassified nonzero exit unknown and follows typed reasons over exit status', () => {
+  const { container, rerender } = render(<CommandCard item={{ ...base, reason: undefined, x: 2 }} offset={90}/>);
+  expect(container.querySelector('details')).not.toHaveClass('failed');
+  expect(container.querySelector('details')).not.toHaveAttribute('open');
+  expect(container.querySelector('summary')).toHaveTextContent('unknown');
+  rerender(<CommandCard item={{ ...base, reason: 'ok', x: 2 }} offset={90}/>);
+  expect(container.querySelector('details')).not.toHaveClass('failed');
+  rerender(<CommandCard item={{ ...base, reason: 'denied', x: 0 }} offset={90}/>);
+  expect(container.querySelector('details')).toHaveClass('failed');
+});
+it.each([
+  [null, 'unknown token usage'],
+  [{ in: null, cached: null, out: null }, 'unknown in (unknown cached) / unknown out'],
+  [{ in: 100, cached: null, out: 0 }, '100 in (unknown cached) / 0 out'],
+  [{ in: null, cached: 0, out: 12 }, 'unknown in (unknown cached) / 12 out'],
+  [{ in: 0, cached: 0, out: 0 }, '0 in (unknown cached) / 0 out'],
+  [{ in: 100, cached: 0, out: 12 }, '100 in (0% cached) / 12 out'],
+])('renders observed usage without filling missing fields with zeros: %j', (tokens, expected) => {
+  const { container } = render(<Tokens row={{ ...session, tokens }}/>);
+  expect(container).toHaveTextContent(expected);
+});
+it.each([NaN, Infinity, -1])('omits invalid overview speed %s', tokens_per_s => {
+  const { container } = render(<Metrics data={{ ...data, speed: [{
+    model: 'invalid-speed', harness: 'codex', tokens_per_s, turns: 4, window_days: 7,
+  }] }} now={data.now}/>);
+  const tile = [...container.querySelectorAll('.speed-tile')].find(tile => tile.textContent?.includes('invalid-speed'))!;
+  expect(tile).toHaveTextContent('no data');
+  expect(tile).toHaveTextContent('0 turns');
 });

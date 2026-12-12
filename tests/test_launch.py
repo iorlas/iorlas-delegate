@@ -1,0 +1,60 @@
+"""Exercise the launcher without installing dependencies or invoking uv."""
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+import hermetic  # noqa: F401
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class Launcher(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="launch fixture ")
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name).resolve()
+        self.install = self.base / "plugin with spaces"
+        self.install.mkdir()
+        shutil.copyfile(ROOT / "launch.sh", self.install / "launch.sh")
+        (self.install / "uv.lock").write_text("first lock\n")
+        self.bin = self.base / "bin"
+        self.bin.mkdir()
+        for name in ("dirname", "cksum"):
+            (self.bin / name).symlink_to(shutil.which(name) or "/usr/bin/" + name)
+        self.record = self.base / "record.json"
+        self.env = dict(os.environ, PATH=str(self.bin), XDG_CACHE_HOME=str(self.base / "cache"), RECORD=str(self.record))
+
+    def run_launcher(self, *args):
+        return subprocess.run(["/bin/sh", str(self.install / "launch.sh"), *args], env=self.env,
+                              capture_output=True, text=True, timeout=5, check=False)
+
+    def fake_uv(self):
+        path = self.bin / "uv"
+        path.write_text(f"#!{os.sys.executable}\n" + '''import json, os, sys
+from pathlib import Path
+Path(os.environ["RECORD"]).write_text(json.dumps({"args": sys.argv[1:], "env": os.environ["UV_PROJECT_ENVIRONMENT"]}))
+sys.exit(23)
+''')
+        path.chmod(0o755)
+
+    def test_missing_uv(self):
+        result = self.run_launcher()
+        self.assertEqual(result.returncode, 127)
+        self.assertIn("uv is required", result.stderr)
+
+    def test_spaces_arguments_lock_and_status(self):
+        self.fake_uv()
+        result = self.run_launcher("wait", "id with spaces", "--timeout", "7")
+        self.assertEqual(result.returncode, 23, result.stderr)
+        first = json.loads(self.record.read_text())
+        self.assertEqual(first["args"], ["run", "--project", str(self.install), "--locked", "--no-dev", "--python",
+                                         "3.12", "python", "-B", str(self.install / "src/delegate/server.py"),
+                                         "wait", "id with spaces", "--timeout", "7"])
+        (self.install / "uv.lock").write_text("second lock\n")
+        self.assertEqual(self.run_launcher().returncode, 23)
+        self.assertNotEqual(json.loads(self.record.read_text())["env"], first["env"])

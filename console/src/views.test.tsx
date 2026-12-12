@@ -33,7 +33,8 @@ it('keeps focused command cards, selection and scroll across polling updates; En
   const range = document.createRange(); range.selectNodeContents(text);
   window.getSelection()!.removeAllRanges(); window.getSelection()!.addRange(range);
   const selected = window.getSelection()!.toString();
-  rerender(<SessionView session={{ ...session, activity: [...session.activity], next: session.next + 1 }} overview={overview} now={overview.now + 2} disconnected={false}/>);
+  rerender(<SessionView session={{ ...session, activity: [...session.activity], next: session.next + 1 }}
+    overview={overview} now={overview.now + 2} disconnected={false}/>);
   expect(scroll.scrollTop).toBe(100); expect(summary).toHaveFocus(); expect(window.getSelection()!.toString()).toBe(selected);
   const input = document.createElement('input'); container.append(input);
   fireEvent.keyDown(input, { key: 'End' }); expect(scroll.scrollTop).toBe(100);
@@ -52,23 +53,31 @@ it('loads ledger details through incremental API and toggles absolute / percent 
 
 it('opens finished stories at the top, shows the closing answer once, and warns in the header', () => {
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(2000);
-  const done = { ...session, state: 'done' as const, problems: ['Review needed'], answer: 'Final unique answer', activity: [...session.activity, { n: 999, k: 'message' as const, s: 'finished' as const, at: overview.now, t: 'Final unique answer' }] };
+  const done = {
+    ...session, state: 'done' as const, problems: ['Review needed'], answer: 'Final unique answer',
+    activity: [...session.activity, {
+      n: 999, k: 'message' as const, s: 'finished' as const, at: overview.now, t: 'Final unique answer',
+    }],
+  };
   const { container, rerender } = render(<SessionView session={done} overview={overview} now={overview.now} disconnected={false}/>);
   const scroll = container.querySelector('.conversation')!;
   expect(scroll.scrollTop).toBe(0);
   expect(screen.getAllByText('Final unique answer')).toHaveLength(1);
   expect(container.querySelector('.session-header .state')).toHaveClass('state-problems');
   expect(container.querySelector('.session-header')).toHaveTextContent('Review needed');
-  rerender(<SessionView session={{ ...done, next: done.next + 1 }} overview={overview} now={overview.now} disconnected={false}/>);
+  rerender(<SessionView session={{ ...done, next: done.next + 1 }}
+    overview={overview} now={overview.now} disconnected={false}/>);
   expect(scroll.scrollTop).toBe(0);
   fireEvent.keyDown(window, { key: 'End' });
   expect(scroll.scrollTop).toBe(2000);
-  rerender(<SessionView session={{ ...done, next: done.next + 2 }} overview={overview} now={overview.now} disconnected={false}/>);
+  rerender(<SessionView session={{ ...done, next: done.next + 2 }}
+    overview={overview} now={overview.now} disconnected={false}/>);
   expect(scroll.scrollTop).toBe(2000);
 });
 it('opens running sessions at the latest activity', () => {
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(2000);
-  const { container } = render(<SessionView session={{ ...session, state: 'running', ended_at: null }} overview={overview} now={overview.now} disconnected={false}/>);
+  const { container } = render(<SessionView session={{ ...session, state: 'running', ended_at: null }}
+    overview={overview} now={overview.now} disconnected={false}/>);
   expect(container.querySelector('.conversation')!.scrollTop).toBe(2000);
 });
 
@@ -76,14 +85,16 @@ it('shows failed and successful attempt tokens with explicit unknown usage', () 
   render(<SessionView session={{ ...session, attempts: [
     { harness: 'codex', model: 'first', state: 'failed', reason: 'rate_limited', tokens: { in: 100, cached: 60, out: 20 } },
     { harness: 'claude', model: 'second', state: 'done', reason: null, tokens: { in: null, cached: null, out: null } },
-  ] }} overview={overview} now={overview.now} disconnected={false}/>);
+  ] }}
+    overview={overview} now={overview.now} disconnected={false}/>);
   expect(screen.getByText('100 in (60 cached) / 20 out')).toBeInTheDocument();
-  expect(screen.getByText('? in (? cached) / ? out')).toBeInTheDocument();
+  expect(screen.getByText('unknown in (unknown cached) / unknown out')).toBeInTheDocument();
   expect(screen.getByText('rate_limited')).toBeInTheDocument();
 });
 
 it('limits header problems to three until expanded, with keyboard-focusable controls in reading order', () => {
-  const { container } = render(<SessionView session={{ ...session, state: 'running', ended_at: null }} overview={overview} now={overview.now} disconnected={false}/>);
+  const { container } = render(<SessionView session={{ ...session, state: 'running', ended_at: null }}
+    overview={overview} now={overview.now} disconnected={false}/>);
   const header = container.querySelector('.session-header')!;
   expect(header).toHaveTextContent(session.problems[2]);
   expect(header).not.toHaveTextContent(session.problems[3]);
@@ -95,7 +106,8 @@ it('limits header problems to three until expanded, with keyboard-focusable cont
   const controls = [...container.querySelectorAll<HTMLElement>('button')];
   const info = screen.getByRole('button', { name: 'Info' }), stop = screen.getByRole('button', { name: 'Stop' });
   expect(controls.indexOf(info)).toBeLessThan(controls.indexOf(stop));
-  for (const control of controls.filter(button => ['Info', 'Stop', '30m', '2h', '12h'].includes(button.textContent ?? '') || button.textContent?.startsWith('Copy'))) {
+  for (const control of controls.filter(button =>
+    ['Info', 'Stop', '30m', '2h', '12h'].includes(button.textContent ?? '') || button.textContent?.startsWith('Copy'))) {
     expect(control.tabIndex).toBe(0); control.focus(); expect(control).toHaveFocus();
   }
 });

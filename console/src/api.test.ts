@@ -16,10 +16,15 @@ describe('typed API client', () => {
     expect(fetch).toHaveBeenCalledWith('/api/session?id=a%26b&after=42', expect.objectContaining({ signal: controller.signal }));
   });
   it('posts the existing stop body and surfaces API errors', async () => {
-    const fetch = vi.fn().mockResolvedValueOnce(new Response('{"survivors":[],"uncertain":false}')).mockResolvedValueOnce(new Response('{"error":"unknown session"}', { status: 404 })).mockResolvedValueOnce(new Response('unavailable', { status: 503 }));
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response('{"survivors":[],"uncertain":false}'))
+      .mockResolvedValueOnce(new Response('{"error":"unknown session"}', { status: 404 }))
+      .mockResolvedValueOnce(new Response('unavailable', { status: 503 }));
     vi.stubGlobal('fetch', fetch);
     await expect(api.stop('abc')).resolves.toEqual({ survivors: [], uncertain: false });
-    expect(fetch).toHaveBeenCalledWith('/api/stop', expect.objectContaining({ method: 'POST', body: '{"session":"abc"}', headers: { 'Content-Type': 'application/json' } }));
+    expect(fetch).toHaveBeenCalledWith('/api/stop', expect.objectContaining({
+      method: 'POST', body: '{"session":"abc"}', headers: { 'Content-Type': 'application/json' },
+    }));
     await expect(api.session('abc')).rejects.toEqual(new ApiError(404, 'unknown session'));
     await expect(api.overview()).rejects.toThrow('HTTP 503');
   });

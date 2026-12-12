@@ -7,6 +7,7 @@ A denied bind is a failure and stops setup; no sandbox bypass or skip.
 import http.client
 import json
 import os
+import queue
 import select
 import shutil
 import signal
@@ -14,6 +15,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -260,8 +262,15 @@ class HotUpgradeTests(unittest.TestCase):
             proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": number, "method": method, "params": params or {}}) + "\n")
             proc.stdin.flush()
             frames = []
+            deadline = time.monotonic() + 5
             while True:
-                line = proc.stdout.readline()
+                remaining = deadline - time.monotonic()
+                received = queue.Queue()
+                threading.Thread(target=lambda received=received: received.put(proc.stdout.readline()), daemon=True).start()
+                try:
+                    line = received.get(timeout=max(0, remaining))
+                except queue.Empty:
+                    self.fail(f"timed out waiting for MCP reply id={number}, method={method}")
                 self.assertTrue(line, "server exited before replying")
                 frame = json.loads(line)
                 frames.append(frame)

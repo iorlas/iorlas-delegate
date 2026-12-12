@@ -12,6 +12,7 @@ from pathlib import Path
 from statistics import median
 
 from . import evidence, quota
+from .jsonl import complete_records
 from .registry import Record, Registry, owner_label
 
 ACTIVE = {"running", "launching"}
@@ -32,26 +33,8 @@ def stamp(path: Path) -> tuple[int, int]:
 
 def activity(path: Path, after: int = 0) -> tuple[list[Record], int]:
     """Offsets count physical, complete lines, including corrupt ones; a torn final line is retried next poll."""
-    lines: list[bytes]
-    try:
-        lines = path.read_bytes().splitlines(keepends=True)
-    except FileNotFoundError:
-        lines = []
-    found = []
-    next_line = 0
-    for n, line in enumerate(lines):
-        if not line.endswith(b"\n"):
-            break
-        next_line = n + 1
-        if n < after:
-            continue
-        try:
-            item = json.loads(line)
-        except (ValueError, UnicodeError):
-            continue
-        if isinstance(item, dict) and item.get("k") in ("message", "command"):
-            found.append(item | {"n": n})
-    return found, max(after, next_line)
+    records, next_line = complete_records(path, after)
+    return [item | {"n": n} for n, item in records if item.get("k") in ("message", "command")], next_line
 
 
 @lru_cache(maxsize=1024)

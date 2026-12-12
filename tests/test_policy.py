@@ -99,7 +99,9 @@ class Policy(unittest.TestCase):
             assert violation is not None
             self.assertEqual(violation.reason, "read_only" if read_only else "secrets")
         self.assertIsNone(policy.stream_policy(Msg(text=secret_command)))
-        self.assertTrue(policy.stream_policy(Tool(id="a", name="edit", arg="file"), read_only=True))
+        findings = []
+        self.assertIsNone(policy.stream_policy(Tool(id="a", name="edit", arg="file"), read_only=True, findings=findings))
+        self.assertEqual(findings, ["reported file edit in read-only role"])
         self.assertIsNone(policy.stream_policy(Tool(id="a", name="edit", arg="file")))
 
     def test_secret_mentions_are_data_but_path_arguments_are_blocked(self):
@@ -129,8 +131,8 @@ class Policy(unittest.TestCase):
             directory = registry.create(request)
         request = replace(request, harness_root=str(directory / "harness"))
         sink = worker.ActivitySink(registry, directory, "a", 10000)
-        for command, reason, detail in (("echo x > file", "read_only", "output redirection or command substitution"),
-                                        ("cat ~/.ssh/config", "read_only", ".ssh"), ("git push", "read_only", "git push")):
+        for command, reason, detail in (("kill 123", "read_only", "cannot stop processes this worker did not start"),
+                                        ("cat ~/.ssh/config", "read_only", ".ssh")):
             def run(harness, spec, timeout, hooks, *, live, policy, command=command):
                 supervisor = agent.Supervisor(harness, policy=policy)
                 self.assertTrue(supervisor.feed([Cmd(id="cmd", text=command)]))
@@ -141,7 +143,7 @@ class Policy(unittest.TestCase):
             self.assertEqual(result["state"], "failed")
             self.assertEqual(result["outcome"], {"reason": reason, "detail": detail, "source": "ours"})
 
-    def test_open_codex_stream_requests_stop_for_non_write_commands(self):
+    def test_open_codex_stream_only_stops_for_hard_evidence(self):
         brief = Path.home() / "brief"
         brief.write_text("inspect")
         for role in routing.ROLES:
@@ -163,7 +165,7 @@ class Policy(unittest.TestCase):
 
             with patch("delegate.worker.agent.run", side_effect=run), patch("delegate.harnesses.ready", return_value=(True, "", "/fake")):
                 worker.run_attempt(registry, directory, request, {"attempt_id": "a"}, sink, "brief")
-            self.assertEqual(checked, [False, not request.write, True, True])
+            self.assertEqual(checked, [False, False, False, True])
 
     def test_non_write_git_violation_becomes_a_problem(self):
         brief = Path.home() / "brief"
@@ -193,6 +195,34 @@ class Policy(unittest.TestCase):
             self.assertTrue(policy.problem("Bash", {"command": command}, False))
         self.assertIsNone(policy.problem("Bash", {"command": "kill $!"}, False))
 
+    def test_verified_file_changes_record_paths_without_changing_outcome(self):
+        brief = Path.home() / "brief"
+        brief.write_text("inspect")
+        for write in (False, True):
+            cwd = Path.home() / str(write)
+            cwd.mkdir()
+            path = cwd / "file"
+            path.write_text("before")
+            request = Request("codex", "", "", str(cwd), str(brief), write=write)
+            registry = worker.Registry()
+            with patch("delegate.registry.identity", return_value={}):
+                directory = registry.create(request)
+
+            def run(*args, path=path):
+                path.write_text("changed during run")
+                return {"state": "done", "outcome": None, "stops": [], "persistence_errors": []}
+
+            with (
+                patch("delegate.worker.run_attempt", side_effect=run),
+                patch("delegate.worker.identity", return_value={}),
+                patch("delegate.worker.notify"),
+            ):
+                worker.execute(directory)
+            saved = registry.read(directory, "result.json")
+            self.assertEqual(saved["state"], "done")
+            self.assertIsNone(saved["outcome"])
+            self.assertEqual(saved["problems"], [] if write else ["wrote files despite read-only role: file"])
+
     def test_repository_instructions_are_supplied(self):
         folder = Path.home() / "repo"
         folder.mkdir()
@@ -215,7 +245,7 @@ class Policy(unittest.TestCase):
                 assert isinstance(spec.stdin, str)
                 self.assertEqual(spec.stdin.count(contract), 0 if role == "build" else 1)
 
-    def test_codex_unclassified_commands_continue_and_persist_one_summary(self):
+    def test_codex_findings_continue_and_persist_one_summary(self):
         brief = Path.home() / "brief"
         brief.write_text("count characters")
         request = Request("codex", "", "", str(Path.home()), str(brief), exe="/fake")
@@ -224,33 +254,41 @@ class Policy(unittest.TestCase):
             directory = registry.create(request)
 
         def run(harness, spec, timeout, hooks, *, live, policy):
-            for command in ("python3 -c 'print(42)'", "python3 -c 'print(43)'", "node -e 'console.log(42)'"):
+            for command in ("python3 -c 'print(42)'", "python3 -c 'print(43)'", "node -e 'console.log(42)'",
+                            "echo x > out", "echo y >> out", "tee out", "git push"):
                 supervisor = agent.Supervisor(harness, policy=policy)
                 self.assertFalse(supervisor.feed([Cmd(id="cmd", text=command)]))
             return agent.RunOutcome(rc=0, summary=agent.Summary(rc=0, text="42"))
 
         with (
             patch("delegate.worker.agent.run", side_effect=run),
+            patch("delegate.worker.git.snapshot", return_value={"unavailable": "fixture"}),
             patch("delegate.worker.identity", return_value={}),
             patch("delegate.worker.notify"),
         ):
             worker.execute(directory)
         result = registry.read(directory, "result.json")
         self.assertEqual(result["state"], "done")
-        self.assertEqual(result["problems"], [
-            "ran unclassified commands in read-only role: python3, node",
-        ])
-        self.assertEqual(result["attempts"][0]["unclassified"], ["python3", "node"])
+        findings = ["`python3` is not a reading command", "`node` is not a reading command",
+                    "output redirection or command substitution", "`tee` is not a reading command", "git push"]
+        self.assertEqual(result["problems"], ["command policy findings: " + ", ".join(findings)])
+        self.assertEqual(result["attempts"][0]["policy_findings"], findings)
         self.assertEqual(result["attempts"][0]["problems"], result["problems"])
 
-    def test_stream_unknown_commands_do_not_hide_fatal_commands_and_prechecks_stay_strict(self):
+    def test_stream_findings_never_stop_and_prechecks_stay_strict(self):
         for command in ("python3 -c 'print(42)'", "node -e 'console.log(42)'"):
             self.assertIsNotNone(policy.problem("Bash", {"command": command}, True))
             for after_fact in (False, True):
                 guard = policy.Filter(read_only=True, after_fact=after_fact)
                 self.assertEqual(guard(Cmd(id="a", text=command)) is None, after_fact)
         for command in ("python3 -V; rm file", "node -v; git push", "python3 -V > report", "cp a b", "mv a b",
-                        "tee report", "sed -i s/a/b/ file", "kill 123", "python3 -V; cat ~/.ssh/config"):
+                        "tee report", "sed -i s/a/b/ file", "echo 'unterminated"):
+            guard = policy.Filter(read_only=True, after_fact=True)
+            self.assertIsNone(guard(Cmd(id="a", text=command)), command)
+            self.assertIsNone(guard.hit)
+            self.assertTrue(guard.findings)
+            self.assertIsNotNone(policy.problem("Bash", {"command": command}, True))
+        for command in ("kill 123", "echo $(kill 123)", "python3 -V; cat ~/.ssh/config", "echo $(cat ~/.ssh/config)"):
             guard = policy.Filter(read_only=True, after_fact=True)
             self.assertIsNotNone(guard(Cmd(id="a", text=command)), command)
             assert guard.hit is not None

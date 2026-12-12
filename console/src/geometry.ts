@@ -1,6 +1,6 @@
 import type { Activity, SessionRow, Turn } from './types';
 import { end, start, steps } from './model';
-export interface Interval { start: number; end: number }
+interface Interval { start: number; end: number }
 export function position(at: number, from: number, to: number): number {
   return to <= from ? 0 : Math.min(100, Math.max(0, (at - from) / (to - from) * 100));
 }
@@ -39,5 +39,10 @@ export function coverage(row: SessionRow, items: Activity[], now: number, since:
   return { total: (to - from) / 60, observed: observed / 60, unobserved: (to - from - observed) / 60 };
 }
 export function turnSpeeds(turns: Turn[]) {
-  return turns.slice(1).flatMap((turn, i) => turn.at > turns[i].at ? [{ at: turn.at, speed: turn.out / (turn.at - turns[i].at) }] : []);
+  return turns.slice(1).flatMap((turn, i) => {
+    const elapsed = turn.at - turns[i].at;
+    if (!Number.isFinite(elapsed) || elapsed <= 0 || turn.out == null || !Number.isFinite(turn.out) || turn.out < 0) return [];
+    const speed = turn.out / elapsed;
+    return Number.isFinite(speed) ? [{ at: turn.at, speed }] : [];
+  });
 }

@@ -44,6 +44,12 @@ class Caps(unittest.TestCase):
             self.assertIn(key, KNOWN_OVERSIZE, f"{key} is {size}: over its cap")
             self.assertLessEqual(size, KNOWN_OVERSIZE[key], f"{key} grew")
 
+    def test_console_source_lines_fit_140_characters(self):
+        for path in sorted((ROOT / "console" / "src").rglob("*")):
+            if path.is_file():
+                for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                    self.assertLessEqual(len(line), 140, f"{path.relative_to(ROOT)}:{line_number} exceeds 140 characters")
+
     def test_the_table_only_shrinks(self):
         found = oversize()
         for key in KNOWN_OVERSIZE:

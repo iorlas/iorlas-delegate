@@ -5,7 +5,6 @@ requires-python = ">=3.12"
 dependencies = [
     "any-agent",
     "app-dirs",
-    "async-scope",
     "atomic-io",
     "child-env",
     "process-lock",
@@ -18,7 +17,6 @@ package = false
 [tool.uv.sources]
 any-agent = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-agent", tag = "any-agent-v0.25.0" }
 app-dirs = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/app-dirs", tag = "any-agent-v0.25.0" }
-async-scope = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/async-scope", tag = "any-agent-v0.25.0" }
 atomic-io = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/atomic-io", tag = "any-agent-v0.25.0" }
 child-env = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/child-env", tag = "any-agent-v0.25.0" }
 process-lock = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/process-lock", tag = "any-agent-v0.25.0" }

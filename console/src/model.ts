@@ -9,10 +9,12 @@ export const duration = (seconds: number) => {
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`;
 };
 export const age = (at: number, now: number) => `${duration(now - at)} ago`;
-export const number = (n: number) => Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
-export const modelLabel = (row: SessionRow) => `${row.harness} / ${row.actual_model || row.model || 'default'}${row.requested && row.requested !== (row.actual_model || row.model) ? ` · asked ${row.requested}` : ''}`;
+export const number = (n: number | null) => n == null ? 'unknown'
+  : Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+export const modelLabel = (row: SessionRow) => `${row.harness} / ${row.actual_model || row.model || 'default'}`
+  + (row.requested && row.requested !== (row.actual_model || row.model) ? ` · asked ${row.requested}` : '');
 export const benign = (item: Activity) => ['no_match', 'differs', 'false'].includes(item.reason ?? '');
-export const failed = (item: Activity) => item.s !== 'running' && !benign(item) && (item.reason ? item.reason !== 'ok' : item.x != null && item.x !== 0);
+export const failed = (item: Activity) => item.s !== 'running' && !benign(item) && item.reason != null && item.reason !== 'ok';
 export const activityKey = (item: Activity) => item.id ? `${item.k}:${item.id}` : `${item.k}:${item.n}`;
 // Lines are append-only; a command's completion line updates its original card.
 export function steps(items: Activity[]): Activity[] {
@@ -23,5 +25,8 @@ export function steps(items: Activity[]): Activity[] {
 export function appendSession(previous: Session | undefined, incoming: Session): Session {
   const lines = new Map((previous?.activity ?? []).map(item => [item.n, item]));
   for (const item of incoming.activity) lines.set(item.n, item);
-  return { ...incoming, next: Math.max(previous?.next ?? 0, incoming.next), activity: [...lines.values()].sort((a, b) => a.n - b.n), capped: incoming.capped || !!previous?.capped };
+  return {
+    ...incoming, next: Math.max(previous?.next ?? 0, incoming.next),
+    activity: [...lines.values()].sort((a, b) => a.n - b.n), capped: incoming.capped || !!previous?.capped,
+  };
 }

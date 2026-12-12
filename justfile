@@ -1,12 +1,12 @@
 # The gate: ruff + pyrefly + the structural rules test (caps, signals, ratchets). Seconds.
 check: lint types rules
 
-# check plus the whole unittest suite. `just release-check` is this, run before every tag.
+# check plus the whole unittest suite; release-check adds console validation before every tag.
 check-all: check
     uv run --locked python -m unittest discover -s tests
 
 # Run before bumping .claude-plugin/plugin.json and tagging: red here means no release.
-release-check: check-all
+release-check: check-all console-check
 
 lint:
     #!/usr/bin/env bash
@@ -32,3 +32,4 @@ pin tool:
 console-check:
     cd console && pnpm install --frozen-lockfile && pnpm exec tsc --noEmit && pnpm exec vitest run && pnpm exec vite build
     git diff --exit-code -- console/dist
+    test -z "$(git status --porcelain --untracked-files=all -- console/dist)"

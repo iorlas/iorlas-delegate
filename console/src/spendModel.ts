@@ -1,10 +1,10 @@
-import type { SpendRow, Tokens } from './types';
+import type { SpendRow } from './types';
 export type Grouping = 'model' | 'role' | 'owner_label';
-export interface SpendGroup extends Tokens { label: string; sessions: number }
+interface SpendGroup extends Pick<SpendRow, 'in' | 'cached' | 'out'> { label: string; sessions: number }
 export function percent(part: number, total: number) {
   return total > 0 ? Math.min(100, Math.max(0, part / total * 100)) : 0;
 }
-export function volume(tokens: Tokens) { return tokens.in + tokens.out; }
+export function volume(tokens: Pick<SpendRow, 'in' | 'cached' | 'out'>) { return tokens.in + tokens.out; }
 export function groupSpend(rows: SpendRow[], by: Grouping): SpendGroup[] {
   const groups = new Map<string, SpendGroup>();
   for (const row of rows) {

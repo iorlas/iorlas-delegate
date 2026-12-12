@@ -2,7 +2,8 @@ import type { Activity, Issue, SessionRow } from './types';
 import { failed, live, start, steps } from './model';
 import { commandIntervals, union } from './geometry';
 
-export const plural = (count: number, singular: string, multiple = `${singular}s`) => `${count.toLocaleString()} ${count === 1 ? singular : multiple}`;
+export const plural = (count: number, singular: string, multiple = `${singular}s`) =>
+  `${count.toLocaleString()} ${count === 1 ? singular : multiple}`;
 
 // All coordinates and the conservative character estimate are in rendered pixels.
 export function barLayout(left: number, width: number, viewport: number, label: string) {
@@ -20,7 +21,10 @@ export function stripSummary(activity: Activity[], from: number, to: number) {
   const commands = intervals.map(interval => interval.item);
   const messages = items.filter(item => item.k === 'message' && item.at >= from && item.at <= to);
   const observed = union(intervals).reduce((sum, interval) => sum + interval.end - interval.start, 0);
-  return { commands: commands.length, failed: commands.filter(failed).length, messages: messages.length, percent: to > from ? Math.round(observed / (to - from) * 100) : 0 };
+  return {
+    commands: commands.length, failed: commands.filter(failed).length, messages: messages.length,
+    percent: to > from ? Math.round(observed / (to - from) * 100) : 0,
+  };
 }
 
 export function quietLabel(row: SessionRow, now: number) {

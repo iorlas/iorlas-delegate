@@ -197,7 +197,7 @@ def run_attempt(registry: Registry, directory: Path, request: Request, state: Re
             errors.append(f"cleanup: {exc}")
     result.update(
         stops=[asdict(report) for report in hooks.stops], persistence_errors=errors, activity_capped=sink.capped,
-        ended_at=time.time(), unclassified=guard.unclassified, problems=evidence.unclassified_problems(guard.unclassified),
+        ended_at=time.time(), policy_findings=guard.findings, problems=evidence.policy_problems(guard.findings),
     )
     return result
 
@@ -213,7 +213,7 @@ def execute(directory: Path) -> None:
         state.update(supervisor=identity(os.getpid()), started_at=time.time())
         registry.put(directory, "state.json", state)
     request = Request(**registry.read(directory, "request.json"))
-    before = git.snapshot(request.cwd)
+    before = git.snapshot(request.cwd, files=not request.write)
     brief = registry.safe(Path(request.brief)).read_text()
     sink = ActivitySink(registry, directory, state["attempt_id"], request.activity_cap)
     attempts = []
@@ -253,16 +253,16 @@ def execute(directory: Path) -> None:
             "\nPrevious unavailable or quota-limited attempt (may have changed files): inspect existing work before continuing.\n"
             + json.dumps(result)
         )
-    after = git.snapshot(request.cwd)
-    git_violation = before["unavailable"] is None and after["unavailable"] is None and before != after
-    unclassified = [word for attempt in attempts for word in attempt.get("unclassified", [])]
+    after = git.snapshot(request.cwd, files=not request.write)
+    git_violation = git.refs_changed(before, after)
+    policy_findings = [finding for attempt in attempts for finding in attempt.get("policy_findings", [])]
     problems = list(dict.fromkeys(
         p for attempt in attempts for p in attempt.get("problems", [])
-        if p not in evidence.unclassified_problems(attempt.get("unclassified", []))
+        if p not in evidence.policy_problems(attempt.get("policy_findings", []))
     ))
-    problems += [p for p in evidence.problems(registry.activity(directory.name), unclassified) if p not in problems]
-    if not request.write and git_violation:
-        problems = ["wrote files despite read-only role", *problems]
+    problems += [p for p in evidence.problems(registry.activity(directory.name), policy_findings) if p not in problems]
+    if not request.write:
+        problems = git.change_problems(before, after) + problems
     result = dict(
         result,
         session_id=directory.name,
@@ -272,7 +272,7 @@ def execute(directory: Path) -> None:
         git_after=after,
         git_violation=git_violation,
         persistence_errors=result["persistence_errors"] + sink.errors,
-        unclassified=list(dict.fromkeys(unclassified)),
+        policy_findings=list(dict.fromkeys(policy_findings)),
         problems=problems,
     )
     registry.finish(directory, result)

@@ -4,7 +4,10 @@ import type { Overview, Session, SessionRow } from './types';
 import { api } from './api';
 import { appendSession, end, live, modelLabel, start, steps } from './model';
 import { coverage } from './geometry';
-interface Entry { key: string; title: string; total: number; observed: number; unobserved: number; commands: number; sessions: number; href?: string }
+interface Entry {
+  key: string; title: string; total: number; observed: number; unobserved: number;
+  commands: number; sessions: number; href?: string;
+}
 export function Ledger({ data }: { data: Overview }) {
   const [percent, setPercent] = useState(false);
   const [details, setDetails] = useState<Record<string, Session>>({});
@@ -39,7 +42,10 @@ export function Ledger({ data }: { data: Overview }) {
   const sessions: Entry[] = rows.map(row => {
     const detail = details[row.session_id];
     const values = coverage(row, detail?.activity ?? [], data.now, since);
-    return { key: row.session_id, title: row.title, ...values, sessions: 1, commands: steps(detail?.activity ?? []).filter(i => i.k === 'command').length, href: `#/session/${row.session_id}` };
+    return {
+      key: row.session_id, title: row.title, ...values, sessions: 1,
+      commands: steps(detail?.activity ?? []).filter(i => i.k === 'command').length, href: `#/session/${row.session_id}`,
+    };
   });
   const models = new Map<string, Entry>();
   sessions.forEach((session, i) => {
@@ -49,14 +55,59 @@ export function Ledger({ data }: { data: Overview }) {
     models.set(key, entry);
   });
   const modelEntries = [...models.values()].sort((a, b) => b.total - a.total);
-  return <div className="coverage ledger"><header className="page-header"><p className="eyebrow">Real work · last 7 days</p><h1>Command coverage</h1><p className="muted">Absolute session minutes, split by recorded command coverage and unobserved time. Parallel sessions add together.</p></header><div className="section-top"><p className="meta">{loaded} / {plural(rows.length, 'session record')} loaded</p><button aria-pressed={percent} onClick={() => setPercent(p => !p)}>{percent ? 'Show minutes' : 'Show percent'}</button></div><p className="legend"><span className="solid-swatch"/> observed commands <span className="hatch-swatch"/> unobserved</p><div role="status">{error && <p className="notice warn">Disconnected while loading coverage. Retrying; unloaded time remains unobserved.</p>}</div>{rows.some(row => details[row.session_id]?.capped) && <p className="notice warn">Some recordings are capped; observed coverage is a lower bound.</p>}<LedgerBars title="By model / harness" entries={modelEntries} percent={percent}/><LedgerBars title="By session" entries={sessions.sort((a, b) => b.total - a.total)} percent={percent}/>{!rows.length && <p className="muted">No sessions in the last 7 days.</p>}<p className="meta">A command still running is observed through the current snapshot. Messages have no measured duration. Unobserved time does not identify what a worker was doing.</p></div>;
+  return <div className="coverage ledger">
+    <header className="page-header">
+      <p className="eyebrow">Real work · last 7 days</p><h1>Command coverage</h1>
+      <p className="muted">
+        Absolute session minutes, split by recorded command coverage and unobserved time. Parallel sessions add together.
+      </p>
+    </header>
+    <div className="section-top">
+      <p className="meta">{loaded} / {plural(rows.length, 'session record')} loaded</p>
+      <button aria-pressed={percent} onClick={() => setPercent(p => !p)}>{percent ? 'Show minutes' : 'Show percent'}</button>
+    </div>
+    <p className="legend"><span className="solid-swatch"/> observed commands <span className="hatch-swatch"/> unobserved</p>
+    <div role="status">{error && <p className="notice warn">
+      Disconnected while loading coverage. Retrying; unloaded time remains unobserved.
+    </p>}</div>
+    {rows.some(row => details[row.session_id]?.capped) && <p className="notice warn">
+      Some recordings are capped; observed coverage is a lower bound.
+    </p>}
+    <LedgerBars title="By model / harness" entries={modelEntries} percent={percent}/>
+    <LedgerBars title="By session" entries={sessions.sort((a, b) => b.total - a.total)} percent={percent}/>
+    {!rows.length && <p className="muted">No sessions in the last 7 days.</p>}
+    <p className="meta">
+      A command still running is observed through the current snapshot. Messages have no measured duration.
+      Unobserved time does not identify what a worker was doing.
+    </p>
+  </div>;
 }
-function signature(row: SessionRow) { return `${row.last_activity_at}:${row.state}:${row.commands.total}:${live(row) ? Math.floor(Date.now() / 10000) : row.ended_at}`; }
+function signature(row: SessionRow) {
+  return `${row.last_activity_at}:${row.state}:${row.commands.total}:`
+    + (live(row) ? Math.floor(Date.now() / 10000) : row.ended_at);
+}
 function LedgerBars({ title, entries, percent }: { title: string; entries: Entry[]; percent: boolean }) {
   const max = Math.max(1, ...entries.map(e => e.total));
   return <section className="ledger-section"><h2>{title}</h2>{entries.map(entry => {
     const scale = percent ? Math.max(entry.total, .0001) : max;
     const observed = entry.observed / scale * 1000, unobserved = entry.unobserved / scale * 1000;
-    return <div className="ledger-row" key={entry.key}><div className="ledger-label">{entry.href ? <a href={entry.href}>{entry.title}</a> : <strong>{entry.title}</strong>}<small>{plural(entry.sessions, 'session')} · {plural(entry.commands, 'command sample')}</small></div><div><svg viewBox="0 0 1000 24" preserveAspectRatio="none" role="img" aria-label={`${entry.title}: ${entry.observed.toFixed(1)} observed minutes, ${entry.unobserved.toFixed(1)} unobserved minutes`}><rect className="observed-bar" x="0" y="0" width={observed} height="24"/><rect className="unobserved-bar" x={observed} y="0" width={unobserved} height="24"/><rect fill="url(#hatch)" x={observed} y="0" width={unobserved} height="24"/></svg><p className="meta">{percent ? `${(entry.total ? entry.observed / entry.total * 100 : 0).toFixed(0)}% observed / ${(entry.total ? entry.unobserved / entry.total * 100 : 0).toFixed(0)}% unobserved` : `${entry.observed.toFixed(1)} observed / ${entry.unobserved.toFixed(1)} unobserved`} · {entry.total.toFixed(1)} min total</p></div></div>;
+    const label = `${entry.title}: ${entry.observed.toFixed(1)} observed minutes, ${entry.unobserved.toFixed(1)} unobserved minutes`;
+    const observedShare = (entry.total ? entry.observed / entry.total * 100 : 0).toFixed(0);
+    const unobservedShare = (entry.total ? entry.unobserved / entry.total * 100 : 0).toFixed(0);
+    return <div className="ledger-row" key={entry.key}>
+      <div className="ledger-label">
+        {entry.href ? <a href={entry.href}>{entry.title}</a> : <strong>{entry.title}</strong>}
+        <small>{plural(entry.sessions, 'session')} · {plural(entry.commands, 'command sample')}</small>
+      </div>
+      <div>
+        <svg viewBox="0 0 1000 24" preserveAspectRatio="none" role="img" aria-label={label}>
+          <rect className="observed-bar" x="0" y="0" width={observed} height="24"/>
+          <rect className="unobserved-bar" x={observed} y="0" width={unobserved} height="24"/>
+          <rect fill="url(#hatch)" x={observed} y="0" width={unobserved} height="24"/>
+        </svg>
+        <p className="meta">{percent ? `${observedShare}% observed / ${unobservedShare}% unobserved`
+          : `${entry.observed.toFixed(1)} observed / ${entry.unobserved.toFixed(1)} unobserved`} · {entry.total.toFixed(1)} min total</p>
+      </div>
+    </div>;
   })}</section>;
 }

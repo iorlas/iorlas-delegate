@@ -11,8 +11,13 @@ async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
   return response.json() as Promise<T>;
 }
 export const api = {
+  ping: (signal?: AbortSignal) => request<{ root: string; version: string }>('/api/ping', { signal }),
   spend: (days = 30, signal?: AbortSignal) => request<SpendData>(`/api/spend?days=${days}`, { signal }),
   overview: (signal?: AbortSignal) => request<Overview>('/api/overview', { signal }),
-  session: (id: string, after = 0, signal?: AbortSignal) => request<Session>(`/api/session?${new URLSearchParams({ id, after: String(after) })}`, { signal }),
-  stop: (session: string) => request<StopReport>('/api/stop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session }) }),
+  session: (id: string, after = 0, signal?: AbortSignal) => request<Session>(
+    `/api/session?${new URLSearchParams({ id, after: String(after) })}`, { signal },
+  ),
+  stop: (session: string) => request<StopReport>('/api/stop', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session }),
+  }),
 };
