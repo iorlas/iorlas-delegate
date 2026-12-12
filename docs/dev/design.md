@@ -11,14 +11,14 @@ Decisions are Denis's unless marked `(proposed)`. Inputs: `docs/dev/reassess-ui.
 
 ## What the AI states (tool surface stays tiny)
 - `role` required, `model` optional (alias, id or `harness:id`), `cwd`, `title`, `owner`, `brief`. No sandbox, no harness, no effort, no needs.
-- Roles `(proposed by Astra, verdict pending)`: `scout` (low tier), `build` (mid, write), `think` (high; analyze, plan, review). Old `implement|review|design` removed, no compatibility.
+- Roles: `scout` (low tier), `build` (mid, write), `think` (high; analyze, plan, review).
 - Role = tier + default needs (`write`, `shell`, `web`, `mcp:<name>`), looked up by the script; never reclassified from prose.
 - Named model = preferred start inside ITS tier. Unavailable or out of credits: next model in the same tier, never a weaker tier. The result says what ran. Reverses the 0.63.0 no-fallback rule.
 - Needs the machine cannot meet fail before launch, with the reason and options ("mcp:k not available to codex workers; do it yourself or use X"). No MCP proxy.
 - Sandbox decided per harness by the script: Codex, Claude open (secret and git-write hooks stay on); third-party harnesses sandboxed. Machine-local, overridable.
 
 ## Machine-local config
-- `<config>/delegate/models.json` replaces `preferences.json` (no compatibility reader): `{"tiers": {"high": [...], "mid": [...], "low": [...]}, "sandbox": {"codex": "open", "opencode": "sandboxed"}}`. Defaults in code; the file overrides. A model a person has no subscription for is dropped from its tier. Burn order derives from the tier lists.
+- `<config>/delegate/models.json`: `{"tiers": {"high": [...], "mid": [...], "low": [...]}, "sandbox": {"codex": "open", "opencode": "sandboxed"}}`. Defaults in code; the file overrides. A model a person has no subscription for is dropped from its tier. Burn order derives from the tier lists.
 
 ## Evidence (backend, 0.64.0)
 - Worker records, per non-zero exit, the first 200 characters of output (cap 20 per session) and a typed reason (denial, crash signal, missing tool, missing file).
@@ -30,6 +30,7 @@ Decisions are Denis's unless marked `(proposed)`. Inputs: `docs/dev/reassess-ui.
 - Home: limit meters, issues strip, tree orchestrator session to its live workers. Each row: purpose (title, else first 60 characters of the brief), age, last activity, tokens, failed commands. No "Needs review" group: finished sessions go to a 30-day History.
 - Issues v1: quiet 2 min; failure rate at or above 25% over at least 4 commands; any denial or crash; more than 3x median tokens; limit at or above 80%; 10 or more spawns from one owner in 10 minutes. Thresholds tuned after a month.
 - Drill-down into a session: brief, speed, failing commands, live activity.
+- Markdown: worker messages and results render as Markdown (tables, fences, headings, lists; 8 of 24 stored answers had a table). Adopt `react-markdown` + `remark-gfm` (no raw HTML, no images, links `rel=noopener`); untrusted text stays inert and the hostile-input test moves with it. Replaces the hand-rolled 6-line subset (reassess F6).
 - Stack: React, Tailwind, TypeScript, Vite. Precompiled: `dist/` is committed and served as static files by the stdlib server; install needs no Node. A test rebuilds from source and fails when the committed files differ. Shelf has no front-end packages, so extract from this project later. The mockup becomes the console target.
 
 ## Build order
@@ -39,6 +40,4 @@ Decisions are Denis's unless marked `(proposed)`. Inputs: `docs/dev/reassess-ui.
 4. Later beads: unsandboxed Codex, authorizer, prune command, MCP strategy.
 
 ## Open
-- Roles: accept `scout|build|think`? Cost: +59 characters in the tool description against a 1,470 limit; needs a budget raise or a trim elsewhere.
-- Explicit model versus role tier: Astra says reject a model below the role's tier. Proposed instead: an explicit model sets the tier (the role then gives only the needs).
 - Registry race: a supervisor that just exited is persisted as `interrupted` for ~0.1 s before its result lands (seen in session 3ceb0879). The `wait` guard hides it; the registry should not persist it (bead).

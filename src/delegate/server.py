@@ -24,7 +24,7 @@ from delegate.web import Manage
 PROPERTIES = {
     "run": {
         "brief": {"type": "string", "minLength": 1},
-        "role": {"type": "string", "enum": list(routing.MODELS)},
+        "role": {"type": "string", "enum": list(routing.ROLES)},
         "model": {"type": "string"},
         "cwd": {"type": "string"},
         "title": {"type": "string"},
@@ -37,7 +37,7 @@ PROPERTIES = {
 REQUIRED: dict[str, list[str]] = {"run": ["brief", "role"], "sessions": [], "stop": ["session"], "resume": ["session"]}
 DESCRIPTIONS = {
     "run": (
-        "Start a detached delegate by role; set model only when the user names one. Pass cwd and owner (your session title). "
+        "scout=find facts, build=change files, think=analyze/plan/review. Set model only when the user names one. Pass cwd and owner. "
         "Show the result's Live view link; run its Notify command in the background to be told when done. "
         "Workers leave git changes uncommitted."
     ),
@@ -49,14 +49,9 @@ DESCRIPTIONS = {
 
 def run_request(args: Record, cwd: str) -> Request:
     request = Request("", "", "", cwd, "", title=args.get("title", ""), owner=args.get("owner", ""), role=args["role"])
-    if "model" not in args:
-        names = routing.select(args["role"])
-        return replace(routing.apply(request, names[0]), fallback=names[1:])
-    harness, model = routing.resolve(args["model"])  # a named model is never swapped for another on a limit: no fallback
-    ready, why, _exe = harnesses.ready(harness, model, dict(os.environ))
-    if not ready:
-        raise ValueError(f"{args['model'].strip()} unavailable: {why}")
-    return replace(routing.apply(request, harness, model), requested=args["model"].strip())
+    selector = args.get("model", "").strip()
+    candidates = routing.select(request.role, selector=selector)
+    return replace(routing.apply(request, candidates[0]), fallback=candidates[1:], requested=selector)
 
 
 def validate(name: Any, args: Any) -> None:
@@ -73,12 +68,14 @@ def validate(name: Any, args: Any) -> None:
 def models_text() -> str:
     """The catalog with readiness, for `sessions scope=models`: costs tokens only when asked."""
     env = dict(os.environ)
-    seen: dict[str, str] = {}
-    for harness, model in dict(routing.CATALOG.values()).items():
+    effective = routing.tiers(env)
+    lines = []
+    for alias, (harness, model) in routing.CATALOG.items():
+        tier = "/".join(name for name, aliases in effective.items() if alias in aliases) or "unavailable"
         ok, why, _exe = harnesses.ready(harness, model, env)
-        seen[harness] = "ready" if ok else why or "not ready"
-    lines = [f"{alias} = {harness}/{model or 'native'} ({seen[harness]})" for alias, (harness, model) in routing.CATALOG.items()]
-    return "Models: " + "; ".join(lines) + ". Any other: harness:model-id."
+        lines.append(f"{alias} = {harness}/{model or 'native'} ({tier}; {'ready' if ok else why or 'not ready'})")
+    lists = "; ".join(f"{name}=[{','.join(aliases)}]" for name, aliases in effective.items())
+    return "Tiers: " + lists + ". Models: " + "; ".join(lines) + ". Any other: harness:model-id."
 
 
 def describe(row: Record) -> str:
@@ -200,7 +197,6 @@ class Server:
                             "properties": props,
                             "required": REQUIRED[name],
                             "additionalProperties": False,
-                            **({"oneOf": [{"required": ["role"]}, {"required": ["harness", "model", "effort"]}]} if name == "run" else {}),
                         },
                     }
                     for name, props in PROPERTIES.items()

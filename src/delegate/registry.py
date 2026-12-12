@@ -61,7 +61,7 @@ class Request:
     owner: str = ""
     role: str = ""
     requested: str = ""  # the model name the caller asked for, as typed
-    fallback: tuple[str, ...] = ()
+    fallback: tuple[tuple[str, str], ...] = ()
     harness_root: str = ""
 
 

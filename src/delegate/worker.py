@@ -164,6 +164,7 @@ def run_attempt(registry: Registry, directory: Path, request: Request, state: Re
         if not exe:
             ready, detail, exe = harnesses.ready(request.harness, request.model, env)
             if not ready:
+                result["outcome"] = {"reason": "unavailable", "detail": detail}
                 raise ValueError("harness not ready: " + detail)
         spec = launch_spec(harness, request, state, env, exe, brief)
         raw = agent.run(harness, spec, request.timeout, hooks, live=sink, policy=policy.stream_policy)
@@ -228,10 +229,10 @@ def execute(directory: Path) -> None:
             if unsafe:
                 result["state"] = "unknown"
                 break
-            if not request.fallback or (result.get("outcome") or {}).get("reason") not in routing.LIMITS:
+            if not request.fallback or (result.get("outcome") or {}).get("reason") not in routing.LIMITS | {"unavailable"}:
                 break
-            name, *remaining = request.fallback
-            request = replace(routing.apply(request, name), fallback=tuple(remaining))
+            pair, *remaining = request.fallback
+            request = replace(routing.apply(request, pair), fallback=tuple(remaining))
             state = dict(
                 current,
                 attempt_id=uuid.uuid4().hex,
@@ -244,8 +245,9 @@ def execute(directory: Path) -> None:
             registry.put(directory, "request.json", asdict(request))
             registry.put(directory, "state.json", state)
         sink.timeline = Timeline(scope=state["attempt_id"] + ":")
-        brief += "\nPrevious quota-limited attempt (may have changed files): inspect existing work before continuing.\n" + json.dumps(
-            result
+        brief += (
+            "\nPrevious unavailable or quota-limited attempt (may have changed files): inspect existing work before continuing.\n"
+            + json.dumps(result)
         )
     after = git.snapshot(request.cwd)
     result = dict(

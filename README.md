@@ -5,13 +5,16 @@ Python 3.12+, POSIX. Dependencies ship in `skills/delegate/_vendor/`.
 
 Install: `/plugin install iorlas-delegate --marketplace iorlas/iorlas-marketplace` (the plugin registers its MCP server).
 Other hosts: run `python3 -B src/delegate/server.py` as a stdio MCP server.
-The tools are `run`, `sessions`, `stop`, and `resume`; `run` takes a brief and role
-(`scout`, `implement`, `review`, `design`) or an explicit harness/model/effort.
-The role table selects ready harnesses in codex, deepseek, grok, claude order and falls back on quota failures.
+The tools are `run`, `sessions`, `stop`, and `resume`; `run` takes a brief and role:
+`scout` finds facts (low tier, low effort), `build` changes files (mid tier, medium effort),
+`think` analyzes, plans and evaluates (high tier, high effort, no project writes).
+The first ready model in the role's tier runs; unavailable or quota-limited attempts fall back within that tier.
 Never choose a model in the orchestration prompt unless the user names one.
 
-Optional machine-local order: `~/.config/delegate/preferences.json` (XDG_CONFIG_HOME supported),
-`{"order":["codex","deepseek","grok","claude"]}`. No configuration is required.
+Optional machine-local `app_dirs.config_dir("delegate")/models.json` (XDG_CONFIG_HOME supported):
+`{"tiers":{"high":["astra","sol"]}}`. Only supplied tiers override defaults; an empty list disables a tier.
+Unknown tier names or aliases fail; aliases must occur at most once per tier. Models outside all effective tiers are unavailable.
+Default tier lists live in `routing.TIERS`; no configuration is required.
 DeepSeek and Grok use OpenCode with pinned provider profiles; OpenCode requires its supported command sandbox.
 
 Runs survive the MCP session. Tool results include the owner, transcript location or a reason it is missing,
@@ -22,9 +25,11 @@ The owner is the calling session: `CLAUDE_CODE_SESSION_ID`, else `CODEX_THREAD_I
 
 Models: `run` takes a required `role` and an optional `model`, the name the user gave: an alias (`sol`, `luna`, `astra`, `sonnet`,
 `haiku`, `opus`, `fable`, `deepseek`, `grok`, `glm`; case-insensitive), a cataloged model id, or `harness:model-id` for anything else.
-The role sets permissions and effort; a named model is never swapped on a limit (no fallback) and fails with its reason when not
-ready. An unknown name returns the valid ones, and `sessions` with `scope=models` lists the catalog with readiness; neither costs
-standing tokens. Sessions show `(asked Sol)` next to the model that ran. The catalog is `CATALOG` in `routing.py`.
+The role sets permissions and effort; a named model sets the tier (highest if shared) and starts first when ready.
+On unavailability or quota failure, the rest of that tier is tried in preference order, never a lower tier. An uncataloged `harness:model-id` uses the role's tier
+for fallback. An unknown name returns the valid ones; `sessions` with `scope=models` lists the catalog with per-model readiness,
+tier membership and effective tier lists. Sessions show `(asked Sol)` next to the model that ran.
+The catalog is `CATALOG` in `routing.py`.
 
 Done notice: `run` and `resume` results end with `Notify: python3 -B <server.py> wait <id>`. The calling AI runs it in the background
 (a background Bash command); it exits when the worker ends and prints the state, the closing answer (cut at 4000 characters) and
