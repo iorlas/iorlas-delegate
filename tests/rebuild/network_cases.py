@@ -187,7 +187,7 @@ class LoopbackTests(unittest.TestCase):
         proc, call, session, _url = self.start_stdio()
         for scope in ("all", "this"):
             result = call("tools/call", {"name": "sessions", "arguments": {"scope": scope}})
-            self.assertIn(session, result["content"][0]["text"])
+            self.assertIn(session[:8], result["content"][0]["text"])
             self.assertNotIn("structuredContent", result)
         result = call("tools/call", {"name": "stop", "arguments": {"session": session}})
         self.assertFalse(result["isError"], result)

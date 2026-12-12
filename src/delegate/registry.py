@@ -26,6 +26,7 @@ ANSWER = 4000
 Record = dict[str, Any]
 Records = list[Record]  # `Registry.list` shadows the builtin inside the class body
 _MUTEX = threading.RLock()
+COMPONENT = re.compile(r"[A-Za-z0-9_-]{1,160}")
 
 
 def parent_id() -> str:
@@ -68,7 +69,7 @@ def attempt_rows(result: Record) -> Records:
 
 
 def component(value: str) -> str:
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,160}", value):
+    if not COMPONENT.fullmatch(value):
         raise ValueError("invalid registry id")
     return value
 
@@ -228,21 +229,21 @@ class Registry:
         state["updated_at"] = now
         self.put(directory, "state.json", state)
 
-    def parents(self) -> list[str]:
-        root = self.safe(self.root / "sessions")
+    def directories(self, root: Path) -> list[Path]:
+        root = self.safe(root)
         if not root.exists():
             return []
-        return [component(p.name) for p in sorted(root.iterdir()) if self.safe(p).is_dir()]
+        return [self.safe(p) for p in sorted(root.iterdir()) if COMPONENT.fullmatch(p.name) and p.is_dir()]
+
+    def parents(self) -> list[str]:
+        return [p.name for p in self.directories(self.root / "sessions")]
 
     def list(self, parent: str | None = None) -> list[Record]:
         scoped = self if parent is None or parent == self.parent else Registry(parent)
-        scoped.safe(scoped.base)
-        if not scoped.base.exists():
-            return []
         return [
             scoped.status(p.name)
-            for p in sorted(scoped.base.iterdir())
-            if scoped.safe(p).is_dir() and scoped.file(scoped.path(p.name), "state.json").is_file()
+            for p in scoped.directories(scoped.base)
+            if scoped.file(p, "state.json").is_file()
         ]
 
     def list_all(self) -> Records:

@@ -93,6 +93,25 @@ class MachineRegistry(unittest.TestCase):
                 self.assertFalse((directory / "result.json").exists())
                 self.assertEqual(registry.read(directory, "state.json")["state"], "interrupted")
 
+    def test_enumeration_skips_stray_directories_and_files(self):
+        registry, directory = self.create()
+        registry.finish(directory, {"state": "done"})
+        (registry.base / "stray").mkdir()
+        (registry.base / "stray-file").write_text("fixture")
+        invalid = registry.base / "invalid session"
+        invalid.mkdir()
+        (invalid / "state.json").write_text("{}")
+        (registry.base / "invalid file").write_text("fixture")
+        owners = registry.root / "sessions"
+        (owners / "invalid owner").mkdir()
+        (owners / "stray-file").write_text("fixture")
+        self.assertEqual(registry.parents(), [registry.parent])
+        for rows in (registry.list(), registry.list_all()):
+            self.assertEqual([row["session_id"] for row in rows], [directory.name])
+        scoped, located = registry.locate(directory.name)
+        self.assertEqual(scoped.parent, registry.parent)
+        self.assertEqual(located, directory)
+
     def test_gone_and_reused_process_are_interrupted(self):
         for kind in ("gone", "different_process"):
             registry, directory = self.create()
