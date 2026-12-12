@@ -3,7 +3,7 @@ import unittest
 
 import hermetic  # noqa: F401  (a home of its own for every test)
 
-from delegate.matchers import pieces
+from delegate.matchers import pieces, writes_or_substitutes
 from delegate.shell import read_only_check
 
 CASE_LOOP = '''find src -type f | while IFS= read -r f; do
@@ -26,20 +26,66 @@ PASS = (
 BLOCK = (
     "sed -i 's/a;b/c/' f",
     "echo 'a;b' > f",
-    "cat $(ls)",
     "rm x",
     "echo 'a;b'; rm x",
     "grep 'a|b' f | tee out",
     "for f in a b; do rm $f; done",
     "for f in a b; do cat $f > $f.bak; done",
     "while true; do touch x; done",
-    "for f in $(ls); do cat $f; done",
     "grep 'x' f; sed -i s/a/b/ f",
     "echo 'unterminated",
 )
 
 
 class ReadOnlyShellTest(unittest.TestCase):
+    def test_heredoc_python_body_is_data(self):
+        command = """python3 -B - <<'PY'
+length = 50
+if length>=50: print("length > threshold")
+PY"""
+        self.assertFalse(writes_or_substitutes(command))
+        check = read_only_check(command)
+        self.assertEqual(check.kind, "unclassified")
+        self.assertEqual(check.words, ("python3",))
+
+    def test_heredoc_delimiters_and_following_commands(self):
+        for header, terminator in (("<<EOF", "EOF"), ("<<'EOF'", "EOF"), ('<<"EOF"', "EOF"), ("<<-EOF", "\tEOF")):
+            with self.subTest(header=header):
+                command = f"cat {header}\n\trm x; > f; $(rm x)\n{terminator}\n"
+                self.assertEqual(read_only_check(command).kind, "ok")
+                self.assertEqual(read_only_check(command + "rm x").kind, "fatal")
+                self.assertEqual(read_only_check(command.replace("cat ", "cat > f ", 1)).kind, "fatal")
+        self.assertEqual(read_only_check("cat <<A <<B\n> f\nA\nrm x\nB\necho ok").kind, "ok")
+        self.assertEqual(read_only_check("cat <<EOF\nEOFsuffix\n> f\nEOF").kind, "ok")
+        self.assertEqual(read_only_check("cat <<'END DATA'\n> f\nEND DATA").kind, "ok")
+        self.assertEqual(read_only_check("cat <<\\EOF\n> f\nEOF").kind, "ok")
+        self.assertEqual(read_only_check("cat <<EOF\nEOF\necho x > f").kind, "fatal")
+        self.assertEqual(read_only_check("cat <<< x\nrm x").kind, "fatal")
+
+    def test_quoted_comparisons_are_data_but_substitutions_execute(self):
+        for command, kind in (('rg -n "a>=b" f', "ok"), ("awk '$1>3' f", "unclassified"),
+                              ('echo "a>b"', "ok"), ("echo '$(rm x) `rm x`'", "ok"),
+                              ('echo "$(rm x)"', "fatal"), ('echo "`rm x`"', "fatal")):
+            with self.subTest(command=command):
+                self.assertEqual(read_only_check(command).kind, kind)
+        for command in ("echo x > f", "echo x >> f", "cmd 2> f", 'echo "a>b" > f', "tee f", "cat > f <<EOF\nx\nEOF"):
+            self.assertEqual(read_only_check(command).kind, "fatal", command)
+
+    def test_substitutions_use_the_same_classifier(self):
+        for command, words in (("echo $(date)", ("date",)), ("x=$(cat f)", ()), ("cat $(ls)", ()),
+                               ("for f in $(ls); do cat $f; done", ()), ('echo "$(python3 -V)"', ("python3",)),
+                               ("echo $(echo $(date))", ("date",)), ("echo `date`", ("date",))):
+            with self.subTest(command=command):
+                check = read_only_check(command)
+                self.assertEqual(check.kind, "unclassified" if words else "ok")
+                self.assertEqual(check.words, words)
+        for command in ("echo $(rm x)", "echo $(cat f > out)", "echo $(echo $(rm x))", "x=$(tee f)", "echo $(git reset)"):
+            self.assertEqual(read_only_check(command).kind, "fatal", command)
+        for command in ("echo x >/dev/null", "echo x 2>&1", "echo $(cat f) >/dev/null"):
+            self.assertEqual(read_only_check(command).kind, "ok", command)
+        for command in ("cat <(rm x)", "cat >(tee f)"):
+            self.assertEqual(read_only_check(command).kind, "fatal", command)
+
     def test_case_loop_reports_only_real_unclassified_commands(self):
         self.assertEqual(pieces(CASE_LOOP), [
             ["find", "src", "-type", "f"], ["read", "-r", "f"], ["echo", "ts"], ["echo", "sh"],

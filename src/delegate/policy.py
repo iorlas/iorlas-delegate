@@ -23,9 +23,7 @@ RULES = (
 )
 
 
-def problem(
-    tool: str | None, inputs: dict[str, Any], read_only: bool, unclassified: list[str] | None = None
-) -> agent.Outcome | None:
+def problem(tool: str | None, inputs: dict[str, Any], read_only: bool) -> agent.Outcome | None:
     fields = ("command",) if tool == "Bash" else ("file_path", "path")
     values = [str(inputs.get(k) or "") for k in fields]
     hit = next((hit for value in values if (hit := secret_hit(value if tool == "Bash" else shlex.quote(value)))), None)
@@ -35,11 +33,7 @@ def problem(
         cmd = str(inputs.get("command") or "")
         if read_only:
             check = read_only_check(cmd)
-            if check.kind == "unclassified" and unclassified is not None:
-                for word in check.words:
-                    if word not in unclassified:
-                        unclassified.append(word)
-            elif check.kind != "ok":
+            if check.kind != "ok":
                 return agent.Outcome("read_only", check.detail, "ours")
         elif why := git_write(cmd) or foreign_process(cmd):
             return agent.Outcome("policy", why, "ours")
@@ -48,12 +42,32 @@ def problem(
     return None
 
 
-def stream_policy(event: Any, read_only: bool = False, unclassified: list[str] | None = None) -> agent.Outcome | None:
+def stream_policy(event: Any, read_only: bool = False, findings: list[str] | None = None) -> agent.Outcome | None:
+    """After execution, text findings are evidence to record, never reasons to terminate."""
     if isinstance(event, agent.events.Cmd):
-        return problem("Bash", {"command": event.text}, read_only, unclassified)
+        if hit := secret_hit(event.text):
+            return agent.Outcome("read_only" if read_only else "secrets", hit, "ours")
+        if why := foreign_process(event.text):
+            return agent.Outcome("read_only" if read_only else "policy", why, "ours")
+        check = read_only_check(event.text) if read_only else None
+        detail = check.detail if check and check.kind != "ok" else git_write(event.text) if not read_only else None
+        details = [f"`{word}` is not a reading command" for word in check.words] if check and check.words else [detail]
+        for detail in details:
+            record_finding(findings, detail)
     if isinstance(event, agent.events.Tool):
-        return problem("Edit" if event.name == "edit" else event.name, {"path": event.arg}, read_only)
+        if hit := secret_hit(shlex.quote(event.arg or "")):
+            return agent.Outcome("read_only" if read_only else "secrets", hit, "ours")
+        if read_only and event.name in ("edit", "Edit", "Write", "MultiEdit", "NotebookEdit"):
+            record_finding(findings, "reported file edit in read-only role")
     return None
+
+
+def record_finding(findings: list[str] | None, detail: str | None) -> None:
+    """Bound stored diagnostics as well as the displayed summary; never store full commands."""
+    if findings is not None and detail:
+        detail = " ".join(detail.split())[:160]
+        if detail not in findings and len(findings) < 100:
+            findings.append(detail)
 
 
 class Filter:
@@ -61,12 +75,19 @@ class Filter:
 
     def __init__(self, read_only: bool, after_fact: bool = False) -> None:
         self.read_only = read_only
-        self.unclassified: list[str] = []
+        self.findings: list[str] = []
         self.after_fact = after_fact
         self.hit: agent.Outcome | None = None
 
     def __call__(self, event: Any) -> str | None:
-        hit = stream_policy(event, self.read_only, self.unclassified if self.after_fact else None)
+        if self.after_fact:
+            hit = stream_policy(event, self.read_only, self.findings)
+        elif isinstance(event, agent.events.Cmd):
+            hit = problem("Bash", {"command": event.text}, self.read_only)
+        elif isinstance(event, agent.events.Tool):
+            hit = problem("Edit" if event.name == "edit" else event.name, {"path": event.arg}, self.read_only)
+        else:
+            hit = None
         if hit and self.hit is None:
             self.hit = hit
         return hit.detail if hit else None

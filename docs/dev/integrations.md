@@ -27,10 +27,10 @@ Registry data lives under `app_dirs.data_dir("delegate")` (`DELEGATE_DATA_DIR` o
 `CLAUDE_CODE_SESSION_ID` identifies the parent; absence is explicitly `unscoped`.
 Tool results include parent id, transcript path or unavailability reason, and activity file path.
 The JSON console API and Host/Origin-protected loopback page read the same registry.
-MCP EOF or termination closes its listener, while each detached finite supervisor stays with its worker.
+MCP EOF or termination leaves the detached page listener and each finite supervisor running.
 Stop validates native PID/start/boot identity through stream-proc; unknown identity is never permission to signal.
 A missing result never means success. Strong custody after supervisor SIGKILL remains a shelf limitation.
-Gone processes get a two-second registry grace for the supervisor's final result; reused identities interrupt immediately.
+Gone workers get up to 60 seconds for a matching supervisor to finalize; when the supervisor is gone too, the registry grace is two seconds. Resume waits until the supervisor no longer matches.
 
 Evidence uses any-agent 0.25's `Timeline(output_cap=1500)`: finished command records carry `out` (tail), `out_cut`, and
 `reason`, classified from the full reported output before truncation. Codex supplies combined stdout/stderr as seen by the AI;
@@ -40,8 +40,9 @@ unless the typed reason is denial, crash, missing tool/file or network. Only the
 (including `cd` prefixes); pipeline/background status is left to the typed reason. This rule belongs in any-agent later.
 At finish, recorded command evidence produces up to five diagnostic `problems` strings in `result.json`,
 without changing `done` to `failed`.
-Codex stream policy adds one unclassified-command summary per run, independently of that cap. Command words are unique across attempts
-in first-seen order; at most five appear, followed by ` +N more` when others remain. Attempts retain all words in `unclassified`.
+Codex stream policy adds one `command policy findings: ...` summary per run, independently of that cap. Findings are deduplicated across
+attempts in first-seen order; at most five appear, followed by ` +N more`. Each attempt retains up to 100 findings of 160 characters
+in `policy_findings`; full commands are not copied into these diagnostics.
 Registry rows expose these plus all-attempt `result.json.tokens` (`in`, `cached`, `out`; unknown stays null) and `turns`.
 The backend returns worker strings verbatim as JSON data; the built React client renders Markdown without raw HTML.
 Session detail reads the full final answer from the result, independently of activity capture limits.
@@ -75,20 +76,34 @@ Claude retains `auto` permission mode and its private PreToolUse filter: the ada
 OpenCode retains any-agent's mandatory command sandbox and pinned provider profiles. Unsupported mode changes for these harnesses fail
 by name rather than reporting a mode that was not applied. The AI tool schema has no sandbox option.
 
-Role semantics remain independent of mode: only build permits project writes. Claude's hook checks before execution.
-For open Codex scout/think, detection is after the fact: the Codex exec adapter has no pre-execution hook.
-The worker always binds read-only shell filtering to `not request.write`, retaining secret and git-write stream detection in every mode.
-`shell.read_only_check` returns a typed fatal/unclassified/ok result. Claude and OpenCode deny unclassified commands before execution.
-Only Codex's stream path continues unclassified commands (for example python3 or node), recording
-`ran unclassified commands in read-only role: awk, python3` once per run. Assignments, shell keywords, case arms and bare globs
-are removed before classification; commands inside those constructs are still checked. Explicit writes remain fatal.
-Any-agent gates Codex's callback to `Cmd` events; file-change `Tool` events do not reach it. A fatal command asks the supervisor to stop
-the worker but may already have executed. The existing git snapshots compare HEAD and branch, not ordinary working-tree file changes;
-a non-write run with `git_violation` prepends `wrote files despite read-only role` to `problems`.
-These text filters are accident filters, not credential isolation or guaranteed write prevention. A pre-execution command authorizer is
-future work. Signals go through stream-proc only.
-Read-only stops preserve detail with reason `read_only`, including git mutations, secret paths and foreign-process kills.
-Build stops retain reasons `secrets` (actual path arguments) or `policy` (git/process rules).
+Role semantics remain independent of mode: only build permits project writes. Text heuristics may block only before execution
+(Claude PreToolUse and OpenCode), where a false positive denies one command and lets the worker adapt. Codex's stream callback runs
+after the command has already run: every read-only-filter finding, including redirection, substitution, unknown commands and write verbs,
+only records a problem and never ends the run. Git-write text findings likewise only record after execution, including for build.
+After-the-fact stops require hard evidence: an actual secret-path argument, a foreign-process kill, or a verified filesystem change.
+Currently only secret-path arguments and foreign-process kills stop a Codex run. Verified file changes record problems and leave state
+and outcome unchanged. Signals go through stream-proc only; text filters are accident filters, not isolation or guaranteed prevention.
+
+`shell.read_only_check` returns fatal/unclassified/ok for pre-execution authorization. Heredoc bodies and quoted comparison operators
+are data. Executable substitutions are recursively checked with the same classifier. Assignments, shell keywords, case arms and bare
+globs are removed before classification; commands inside those constructs are still checked. The stream path records all non-ok results.
+Any-agent gates Codex's callback to `Cmd` events; file-change `Tool` events do not reach it. Tool reports alone are not verified writes.
+Read-only hard stops preserve reason `read_only`; build hard stops retain `secrets` or `policy` for foreign-process kills.
+
+`git.snapshot` owns before/after observations. It retains cwd HEAD/branch metadata and, for non-write runs, uses
+`git status --porcelain=v1 -z --untracked-files=all` scoped to cwd, with optional index locking disabled. Dirty paths include mtime/size
+so editing an already-dirty file is visible. Outside a repository it scans cwd mtime/size. Both paths ignore `.git`, `node_modules`,
+`__pycache__`, `.venv` and retain at most 20,000 files. Capped scans compare only retained paths present in both snapshots; unreadable
+snapshots do not invent changes. Changes beyond the cap, ignored paths and writes reverted before the final snapshot may be missed.
+`git_violation` still describes HEAD/branch changes. Observed file or ref changes prepend
+`wrote files despite read-only role: <up to 5 paths> +N more` (refs alone omit paths), without changing state or outcome.
+Concurrent changes are reported as observations without attributing them to the worker.
+
+`tests/fixtures/read_only_corpus.jsonl` contains sanitized real command starts from local session activity. Refresh manually with
+`python tests/harvest_read_only_corpus.py`: only scout/think requests or results with an empty problems list qualify. Commands are
+deduplicated, complete and at most 600 characters; secret-path text, credential/token patterns, other home paths and foreign kills are
+excluded, with at most 300 retained commands. The corpus checks that stream classification never ends a run; separate pre-execution
+tests still deny known writes and foreign-process kills.
 Heredoc source, printed text and search expressions do not count as secret path arguments. Sessions and console show the stop detail.
 `evidence.result_text` shares closing diagnostics between `server.describe` and `__main__.wait`: outcome reason, detail, problems,
 and read-only recovery guidance. That guidance warns that commands may already have executed, asks for inspection before an authorized

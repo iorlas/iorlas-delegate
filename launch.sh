@@ -13,4 +13,4 @@ hash=$(printf '%s\n%s\n' "$root" "$lock" | cksum)
 hash=${hash%% *}
 export PYTHONDONTWRITEBYTECODE=1
 export UV_PROJECT_ENVIRONMENT="${XDG_CACHE_HOME:-$HOME/.cache}/iorlas-delegate/envs/$hash"
-exec uv run --project "$root" --locked --no-dev --python 3.12 python -B "$root/src/delegate/server.py"
+exec uv run --project "$root" --locked --no-dev --python 3.12 python -B "$root/src/delegate/server.py" "$@"

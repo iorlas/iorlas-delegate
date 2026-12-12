@@ -10,12 +10,14 @@ const overview = overviewFixture as Overview, session = sessionFixture as Sessio
 afterEach(() => { vi.restoreAllMocks(); location.hash = ''; });
 it('opens old deep links, remembers only the viewed session, and updates title and current links', async () => {
   location.hash = `#${session.session_id}`;
+  vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: '9.8.7-test' });
   vi.spyOn(api, 'overview').mockResolvedValue(overview);
   vi.spyOn(api, 'session').mockResolvedValue(session);
   render(<App/>);
   expect(await screen.findByRole('heading', { level: 1, name: session.title })).toBeInTheDocument();
   await waitFor(() => expect(JSON.parse(localStorage.getItem('delegate.opened')!)).toEqual([session.session_id]));
   expect(document.title).toBe('(4 running) Delegate');
+  expect(await screen.findAllByText('Delegate console · 9.8.7-test')).toHaveLength(2);
   act(() => { location.hash = '#/'; fireEvent(window, new HashChangeEvent('hashchange')); });
   expect(await screen.findByRole('heading', { name: 'Work, as it happens.' })).toBeInTheDocument();
   expect(screen.getAllByRole('link', { name: 'Overview' })[0]).toHaveAttribute('aria-current', 'page');

@@ -3,7 +3,7 @@ import { api, ApiError } from './api';
 import { appendSession } from './model';
 import type { Overview, Session } from './types';
 
-export interface PollState { overview?: Overview; session?: Session; disconnected: boolean; unknown: boolean; invalid: boolean; loading: boolean }
+interface PollState { overview?: Overview; session?: Session; disconnected: boolean; unknown: boolean; invalid: boolean; loading: boolean }
 // One in-flight poll. Visibility changes abort it and schedule the correct cadence.
 export function startPolling(task: (signal: AbortSignal) => Promise<void>) {
   let timer: ReturnType<typeof setTimeout>;
@@ -24,7 +24,10 @@ export function startPolling(task: (signal: AbortSignal) => Promise<void>) {
   };
   document.addEventListener('visibilitychange', visibility);
   void run();
-  return () => { disposed = true; ++generation; clearTimeout(timer); controller?.abort(); document.removeEventListener('visibilitychange', visibility); };
+  return () => {
+    disposed = true; ++generation; clearTimeout(timer); controller?.abort();
+    document.removeEventListener('visibilitychange', visibility);
+  };
 }
 export function useConsoleData(id?: string) {
   const [state, setState] = useState<PollState>({ disconnected: false, unknown: false, invalid: false, loading: true });
@@ -32,7 +35,10 @@ export function useConsoleData(id?: string) {
   const sessions = useRef(new Map<string, { now: number; data: Session }>());
   useEffect(() => {
     const invalid = !!id && !/^[a-f0-9]{32}$/i.test(id);
-    setState(s => ({ ...s, session: id ? sessions.current.get(id)?.data : undefined, unknown: false, invalid, loading: !overview.current || (!!id && !sessions.current.has(id) && !invalid) }));
+    setState(s => ({
+      ...s, session: id ? sessions.current.get(id)?.data : undefined, unknown: false, invalid,
+      loading: !overview.current || (!!id && !sessions.current.has(id) && !invalid),
+    }));
     return startPolling(async signal => {
       try {
         const next = await api.overview(signal);
@@ -55,7 +61,10 @@ export function useConsoleData(id?: string) {
             }
           }
         }
-        if (!signal.aborted) setState({ overview: overview.current, session, unknown, invalid, disconnected: false, loading: !!id && !invalid && !unknown && !session });
+        if (!signal.aborted) setState({
+          overview: overview.current, session, unknown, invalid, disconnected: false,
+          loading: !!id && !invalid && !unknown && !session,
+        });
       } catch {
         if (!signal.aborted) setState(s => ({ ...s, overview: overview.current, disconnected: true, loading: false }));
       }
@@ -67,7 +76,11 @@ export function useClock(serverNow?: number, frozen = false) {
   const [tick, setTick] = useState(0);
   const anchor = useRef({ server: serverNow, client: Date.now() });
   if (anchor.current.server !== serverNow) anchor.current = { server: serverNow, client: Date.now() };
-  useEffect(() => { if (frozen) return; const timer = setInterval(() => setTick(t => t + 1), 1000); return () => clearInterval(timer); }, [frozen]);
+  useEffect(() => {
+    if (frozen) return;
+    const timer = setInterval(() => setTick(t => t + 1), 1000);
+    return () => clearInterval(timer);
+  }, [frozen]);
   void tick;
   return serverNow == null ? Date.now() / 1000 : serverNow + (frozen ? 0 : (Date.now() - anchor.current.client) / 1000);
 }

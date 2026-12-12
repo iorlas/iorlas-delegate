@@ -17,6 +17,9 @@ from atomic_io import atomic_write_json, atomic_write_text
 from process_lock import ProcessLock
 from stream_proc import OwnedProcess, inspect_process, observe_owned
 
+from . import harnesses
+from .jsonl import complete_records
+
 State = Literal["launching", "running", "done", "failed", "stopped", "interrupted", "unknown"]
 TERMINAL = ("done", "failed", "stopped", "interrupted")  # nothing more will happen; `unknown` is neither terminal nor active
 ANSWER = 4000
@@ -129,7 +132,7 @@ class Registry:
         return ProcessLock.acquire_exclusive(self.file(directory, "state.lock"), timeout=5)
 
     def create(self, request: Request) -> Path:
-        if request.harness not in ("claude", "codex", "opencode", "deepseek", "grok", "zai"):
+        if request.harness not in harnesses.NAMES:
             raise ValueError("unknown harness")
         if request.timeout < 0 or request.activity_cap < 0:
             raise ValueError("negative limit")
@@ -205,8 +208,9 @@ class Registry:
             identities.append(state["worker"])
         seen = [observation(raw) for raw in identities]
         now = time.time()
-        dead = "gone" in seen
-        if "different_process" in seen or (dead and now - state.setdefault("dead_since", now) >= 2):
+        dead = any(kind in ("gone", "different_process") for kind in seen)
+        grace = 2 if seen[0] == "gone" else 60
+        if seen[0] == "different_process" or (dead and now - state.setdefault("dead_since", now) >= grace):
             state.update(state="interrupted", interrupted_at=now)
         elif "unknown" in seen or state["state"] in ("done", "failed", "stopped"):
             state["state"] = "unknown"
@@ -252,18 +256,8 @@ class Registry:
 
     def activity(self, session: str) -> Records:
         path = self.file(self.path(session), "activity.jsonl")
-        if not path.exists():
-            return []
-        lines = path.read_bytes().splitlines(keepends=True)
-        found: Records = []
-        for line in lines:
-            if not line.endswith(b"\n"):
-                continue
-            try:
-                found.append(json.loads(line))
-            except ValueError:
-                continue
-        return found
+        records, _ = complete_records(path)
+        return [item for _, item in records]
 
     def finish(self, directory: Path, result: Record) -> None:
         result = result | {"tokens": token_totals(result)}

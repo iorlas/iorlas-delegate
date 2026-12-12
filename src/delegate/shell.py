@@ -3,9 +3,9 @@
 import shlex
 from typing import Literal, NamedTuple
 
-from .matchers import name_of, pieces, sed_print_only, unwrap, writes_or_substitutes
+from .matchers import name_of, pieces, sed_print_only, shell_text, unwrap, writes_or_substitutes
 
-# Non-write roles allow only reading commands, without output redirection or command substitution.
+# Non-write roles allow only reading commands; substitutions are recursively classified.
 # Claude checks before execution; Codex checks stream events (which can race execution). This text filter is not an OS boundary.
 READ_CMDS = {
     "cat",
@@ -62,7 +62,7 @@ READ_GIT = {
 }
 READ_ONLY_HELP = (
     "this step is read-only: Bash allows only reading commands (git diff/log/show/status/blame/grep/ls-files, rg, grep, cat, "
-    "head, tail, ls, find without -exec/-delete, sed without -i, wc, sort, diff, jq), no '>' and no $(...)."
+    "head, tail, ls, find without -exec/-delete, sed without -i, wc, sort, diff, jq), no output redirection or writes in $(...)."
 )
 GIT_LISTING = (
     "--list",
@@ -169,14 +169,16 @@ def git_problem(t: list[str]) -> str | None:
 def read_only_check(cmd: str) -> ReadOnlyCheck:
     """Classify once; pre-execution callers deny unknown commands, stream callers only report them."""
     cmd = unwrap(cmd)
-    if writes_or_substitutes(cmd):
+    if writes_or_substitutes(cmd, check_substitutions=False):
         return ReadOnlyCheck("fatal", "output redirection or command substitution")
-    if why := git_write(cmd) or foreign_process(cmd):
+    cmd, _, substitutions = shell_text(cmd)
+    checks = [read_only_check(inner) for inner in substitutions]
+    if why := next((check.detail for check in checks if check.kind == "fatal"), None) or git_write(cmd) or foreign_process(cmd):
         return ReadOnlyCheck("fatal", why)
     ps = pieces(cmd)
     if ps is None:
         return ReadOnlyCheck("fatal", "unparsable command")
-    unknown: list[str] = []
+    unknown = list(dict.fromkeys(word for check in checks for word in check.words))
     for t in ps:
         name = name_of(t[0])
         if name not in READ_CMDS and name not in WRITE_CMDS:
@@ -193,6 +195,12 @@ def read_only_check(cmd: str) -> ReadOnlyCheck:
 
 def foreign_process(cmd: str) -> str | None:
     """A worker may stop its own shell jobs, never someone else's processes."""
+    try:
+        cmd, _, substitutions = shell_text(unwrap(cmd))
+    except ValueError:
+        return None
+    if why := next((why for inner in substitutions if (why := foreign_process(inner))), None):
+        return why
     for words in pieces(cmd) or []:
         first = next(
             (i for i, word in enumerate(words) if not (word.partition("=")[1] and word.partition("=")[0].isidentifier())), len(words)

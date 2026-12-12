@@ -9,7 +9,9 @@ The React console (console/, built to console/dist, committed) is the only clien
   - `quota`: as `quota.snapshot` gives today (Codex windows, used_percent, resets_at, label) or `null`.
   - `rows`: every session that is live, or created in the last 30 days, newest first, at most 500. Row fields: `session_id, parent_id, owner_label, title, state, host, harness, model, actual_model, requested, effort, role, created_at, started_at, ended_at, stop_requested, last_activity_at, tokens {in, cached, out} | null, commands {total, failed}, problems [str]`. `title` falls back to the first 60 characters of the brief.
   - `speed`: `[{"model","harness","tokens_per_s","turns","window_days": 7}]`, rolling per-model median of output-tokens-per-second over real turns in the last 7 days; omitted model = no data. Never from benchmarks.
-  - `issues`: `[{"session","kind","text"}]`, kinds: `quiet` (no activity for 2 min while running), `failing` (>=25% failed commands over >=4), `denied`, `crashed`, `expensive` (input tokens > 3x the median for the same model), `limit` (a quota window >= 80%), `spawns` (>= 10 sessions from one owner in 10 min; session = the owner's newest).
+  - `issues`: `[{"session","kind","text"}]`, kinds: `quiet` (no activity for 2 min while running), `failing` (>=25% failed commands over
+  >=4), `denied`, `crashed`, `expensive` (input tokens > 3x the median for the same model and at least 1,000,000 input tokens), `limit` (a
+  quota window >= 80%), `spawns` (>= 10 sessions from one owner in 10 min; session = the owner's newest).
 - `GET /api/spend?days=30` -> `{"now", "days", "rows", "totals"}`. Integer `days` defaults to 30 and clamps to 1..30;
   malformed or repeated values return 400. Includes today and the preceding `days - 1` local calendar days, by session creation
   date (future sessions excluded). Uses the same one-second registry snapshot as overview; no separate disk scan per spend poll.
@@ -40,3 +42,8 @@ The final `summary` remains the final attempt's answer and usage; full attempt r
 Unknown token fields stay null in session detail; aggregate spend counts only reported values.
 The console route is `#/spend`; `#/ledger` redirects there. Command minutes coverage remains a collapsed section because
 it measures elapsed command coverage and unobserved time rather than tokens, fetching details only when opened.
+
+Observed session, attempt and turn token fields (`in`, `cached`, `out`) are numbers or null.
+The client displays missing observations as `unknown`, including cache share when input or cached usage is unknown.
+Command failure classification comes exclusively from the backend typed `reason`; a missing reason stays unknown.
+Speed samples require finite, nonnegative output and a finite positive elapsed interval; missing output has no speed.

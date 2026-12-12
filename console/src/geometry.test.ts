@@ -4,7 +4,9 @@ import { appendSession, steps } from './model';
 import fixture from '../fixtures/session.json';
 import type { Activity, Session } from './types';
 const session = fixture as Session;
-const command = (at: number, d: number, extra: Partial<Activity> = {}): Activity => ({ n: at, k: 'command', s: 'finished', t: 'run', at, d, ...extra });
+const command = (at: number, d: number, extra: Partial<Activity> = {}): Activity => ({
+  n: at, k: 'command', s: 'finished', t: 'run', at, d, ...extra,
+});
 describe('shared timeline geometry', () => {
   it('clips boxes and positions without negative or nonfinite widths', () => {
     expect(position(-1, 0, 100)).toBe(0); expect(position(120, 0, 100)).toBe(100);
@@ -19,7 +21,8 @@ describe('shared timeline geometry', () => {
     expect(gaps([{ start: -50, end: 90 }], 0, 70)).toEqual([]);
   });
   it('uses milliseconds and bounds running command time at the snapshot', () => {
-    expect(commandIntervals([command(10, 5000), command(50, 0, { s: 'running' })], 0, 60).map(({ start, end }) => [start, end])).toEqual([[10, 15], [50, 60]]);
+    expect(commandIntervals([command(10, 5000), command(50, 0, { s: 'running' })], 0, 60)
+      .map(({ start, end }) => [start, end])).toEqual([[10, 15], [50, 60]]);
     expect(commandIntervals([command(70, 500)], 0, 60)).toEqual([]);
   });
   it('counts overlapping command coverage once, clipped to the 7-day window', () => {
@@ -27,10 +30,14 @@ describe('shared timeline geometry', () => {
     expect(coverage(row, [command(0, 120000), command(60, 60000)], 180, 60)).toEqual({ total: 2, observed: 1, unobserved: 1 });
   });
   it('does not label missing durations as observed work', () => {
-    expect(coverage({ ...session, started_at: 0, ended_at: 60 }, [command(10, 0)], 60, 0)).toEqual({ total: 1, observed: 0, unobserved: 1 });
+    expect(coverage({ ...session, started_at: 0, ended_at: 60 }, [command(10, 0)], 60, 0)).toEqual({
+      total: 1, observed: 0, unobserved: 1,
+    });
   });
   it('uses successive real token events, ignoring zero-time intervals and the first event', () => {
-    expect(turnSpeeds([{ at: 0, in: 1, cached: 0, out: 999 }, { at: 10, in: 1, cached: 0, out: 100 }, { at: 10, in: 1, cached: 0, out: 100 }])).toEqual([{ at: 10, speed: 10 }]);
+    expect(turnSpeeds([
+      { at: 0, in: 1, cached: 0, out: 999 }, { at: 10, in: 1, cached: 0, out: 100 }, { at: 10, in: 1, cached: 0, out: 100 },
+    ])).toEqual([{ at: 10, speed: 10 }]);
   });
 });
 describe('incremental activity', () => {
@@ -46,4 +53,17 @@ describe('incremental activity', () => {
     expect(items.find(i => i.id === 'typecheck')).toMatchObject({ s: 'finished', reason: 'ok', o: 'TypeScript: no errors.' });
     expect(items[1].id).toBe('typecheck');
   });
+});
+
+it.each([null, NaN, Infinity, -1])('excludes invalid or unknown output %s from speed samples', out => {
+  expect(turnSpeeds([
+    { at: 0, in: 0, cached: 0, out: 0 },
+    { at: 10, in: 0, cached: 0, out },
+  ])).toEqual([]);
+});
+it('keeps measured zero speed and excludes nonfinite intervals and ratios', () => {
+  const turn = { in: 0, cached: 0, out: 0 };
+  expect(turnSpeeds([{ ...turn, at: 0 }, { ...turn, at: 10 }])).toEqual([{ at: 10, speed: 0 }]);
+  expect(turnSpeeds([{ ...turn, at: 0 }, { ...turn, at: Infinity }])).toEqual([]);
+  expect(turnSpeeds([{ ...turn, at: 0 }, { ...turn, at: Number.MIN_VALUE, out: Number.MAX_VALUE }])).toEqual([]);
 });

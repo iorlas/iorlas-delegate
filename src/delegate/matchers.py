@@ -13,9 +13,12 @@ SECRET_RE = re.compile(
 SHELLS = {"sh", "bash", "zsh", "dash"}
 EXCL_OPTS = {"-g", "--glob", "--iglob", "--exclude", "--exclude-dir", "--exclude-from"}
 EXCL_PATH_OPTS = {"-path", "-ipath", "-name", "-iname", "-wholename", "-iwholename", "-regex", "-iregex"}
-HEREDOC_RE = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1[^\n]*\n.*?(?:\n[ \t]*\2\b|\Z)", re.S)
 QUIET_REDIRECT_RE = re.compile(r"\d?>&\d|&?\d?>\s*/dev/null")
 WRITES_RE = re.compile(r"`|\$\(|[<>]\(|>")
+HEREDOC_TOKEN_RE = re.compile(
+    r"\\[\s\S]|'[^']*'|\"(?:\\.|[^\"\\])*\"|"
+    r"(?P<doc>(?<!<)<<(?!<)(?P<tabs>-)?[ \t]*(?P<word>(?:\\.|'[^']*'|\"(?:\\.|[^\"\\])*\"|[^\s<>;&|'\"\\])+))|\n"
+)
 SHELL_KEYWORDS = {"in", "do", "done", "then", "fi", "if", "elif", "else", "while", "until", "time", "{", "}", "!"}
 ASSIGNMENT_RE = re.compile(r"[a-zA-Z_][a-zA-Z_0-9]*=")
 SHELL_C_RE = re.compile(r"-[a-z]*c[a-z]*")
@@ -93,7 +96,14 @@ def without_excluded(text: str) -> list[str] | None:
 
 def secret_hit(text: str | None) -> str | None:
     """Match path arguments, never source text, heredoc bodies or search patterns."""
-    text = HEREDOC_RE.sub(lambda m: m.group().split("\n", 1)[0] + "\n", unwrap(text or ""))
+    try:
+        text, _, substitutions = shell_text(unwrap(text or ""))
+    except ValueError:
+        return None  # Malformed shell text is not hard evidence of a secret-path argument.
+    return next((hit for inner in substitutions if (hit := secret_hit(inner))), None) or _secret_path_arguments(text)
+
+
+def _secret_path_arguments(text: str) -> str | None:
     cwd = ""
     for segment in split_unquoted(text):
         words = without_excluded(segment)
@@ -250,9 +260,106 @@ def pieces(cmd: str) -> list[list[str]] | None:
     return out
 
 
-def writes_or_substitutes(cmd: str) -> bool:
-    """True when `cmd` redirects output to a file or substitutes a command (redirects to /dev/null and between descriptors do not count)."""
-    return bool(WRITES_RE.search(QUIET_REDIRECT_RE.sub(" ", cmd)))
+def strip_heredocs(text: str) -> str:
+    """Keep shell headers and discard bodies through exact delimiter lines, in declaration order."""
+    out: list[str] = []
+    pending: list[tuple[str, bool]] = []
+    pos = 0
+    while match := HEREDOC_TOKEN_RE.search(text, pos):
+        out.append(text[pos:match.end()])
+        pos = match.end()
+        if match.group("doc"):
+            pending.append((shlex.split(match.group("word"))[0], bool(match.group("tabs"))))
+        elif match.group() == "\n":
+            for delimiter, tabs in pending:
+                pos = _heredoc_end(text, pos, delimiter, tabs)
+            pending.clear()
+    return "".join(out) + text[pos:]
+
+
+def _heredoc_end(text: str, pos: int, delimiter: str, tabs: bool) -> int:
+    for line in text[pos:].splitlines(keepends=True):
+        pos += len(line)
+        if (line.lstrip("\t") if tabs else line).removesuffix("\n") == delimiter:
+            break
+    return pos
+
+
+class _ShellText:
+    """Separate executable substitutions and unquoted operators from shell arguments."""
+
+    def __init__(self, text: str):
+        self.text = text
+        self.pos = 0
+        self.substitutions: list[str] = []
+
+    def substitution(self, closing: str, width: int) -> str:
+        self.pos += width
+        start = self.pos
+        # Balance the inner shell without exporting its substitutions to the outer shell.
+        inner = _ShellText(self.text[start:])
+        inner.scan(closing)
+        self.pos = start + inner.pos
+        self.substitutions.append(self.text[start:self.pos - 1])
+        return "''"
+
+    def single_quote(self) -> str:
+        end = self.text.find("'", self.pos + 1)
+        if end < 0:
+            raise ValueError("unterminated quote")
+        word = self.text[self.pos:end + 1]
+        self.pos = end + 1
+        return word
+
+    def scan(self, closing: str = "", quoted: bool = False) -> tuple[str, str]:
+        shell: list[str] = []
+        exposed: list[str] = []
+        while self.pos < len(self.text):
+            char = self.text[self.pos]
+            if char == closing:
+                self.pos += 1
+                return "".join(shell), "".join(exposed)
+            if char == "\\":
+                word = self.text[self.pos:self.pos + 2]
+                self.pos += len(word)
+                visible = " " * len(word)
+            elif self.text.startswith("$(", self.pos) or char == "`":
+                word = self.substitution(")" if char == "$" else "`", 2 if char == "$" else 1)
+                visible = " "
+            elif char == "'" and not quoted:
+                word, visible = self.single_quote(), " "
+            elif char == '"' and not quoted:
+                self.pos += 1
+                body, _ = self.scan('"', quoted=True)
+                word, visible = '"' + body + '"', " "
+            elif char == "(" and not quoted:
+                self.pos += 1
+                body, operators = self.scan(")")
+                word, visible = "(" + body + ")", "(" + operators + ")"
+            else:
+                word, visible = char, " " if quoted else char
+                self.pos += 1
+            shell.append(word)
+            exposed.append(visible)
+        if closing:
+            raise ValueError("unterminated shell region")
+        return "".join(shell), "".join(exposed)
+
+
+def shell_text(cmd: str) -> tuple[str, str, list[str]]:
+    """Shell commands, exposed operators, and substitution bodies, excluding heredoc data."""
+    scanner = _ShellText(strip_heredocs(cmd))
+    shell, exposed = scanner.scan()
+    return shell, exposed, scanner.substitutions
+
+
+def writes_or_substitutes(cmd: str, *, check_substitutions: bool = True) -> bool:
+    """Detect exposed redirects or substitutions; recursive callers can classify substitutions separately."""
+    try:
+        _, exposed, substitutions = shell_text(cmd)
+    except ValueError:
+        return True
+    return bool((check_substitutions and substitutions) or WRITES_RE.search(QUIET_REDIRECT_RE.sub(" ", exposed)))
 
 
 def name_of(word: str) -> str:

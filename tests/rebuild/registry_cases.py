@@ -61,6 +61,14 @@ class MachineRegistry(unittest.TestCase):
         registry.update(directory, state=state, supervisor=IDENTITY.copy(), worker=IDENTITY.copy(), started_at=10.0, vendor_ref="resume-me")
         return registry, directory
 
+    def test_harness_validation_uses_shared_names(self):
+        with patch("delegate.harnesses.NAMES", ("fixture",)):
+            with self.assertRaisesRegex(ValueError, "unknown harness"):
+                self.registry.create(self.request)
+            request = Request(**(self.request.__dict__ | {"harness": "fixture"}))
+            directory = self.registry.create(request)
+        self.assertEqual(self.registry.read(directory, "request.json")["harness"], "fixture")
+
     def test_list_all_and_parent_filter_same_cwd(self):
         a, first = self.create()
         b, second = self.create("parent_b")
@@ -102,12 +110,14 @@ class MachineRegistry(unittest.TestCase):
         with patch("stream_proc.owned.proctable.boot_id", return_value="new-boot"):
             self.assertEqual(registry.list()[0]["state"], "interrupted")
 
-    def test_dead_harness_interrupts_even_with_matching_supervisor(self):
+    def test_dead_harness_allows_bounded_supervisor_finalization(self):
         registry, directory = self.create()
-        with patch("delegate.registry.observation", side_effect=["matching", "gone"] * 2):
+        with patch("delegate.registry.observation", side_effect=["matching", "gone"] * 3):
             with patch("delegate.registry.time.time", return_value=100):
                 self.assertEqual(registry.status(directory.name)["state"], "running")
-            with patch("delegate.registry.time.time", return_value=102):
+            with patch("delegate.registry.time.time", return_value=105):
+                self.assertEqual(registry.status(directory.name)["state"], "running")
+            with patch("delegate.registry.time.time", return_value=160):
                 self.assertEqual(registry.status(directory.name)["state"], "interrupted")
 
     def test_exit_result_race_never_persists_interrupted(self):

@@ -1,4 +1,4 @@
-# Delegate console · 0.66.0
+# Delegate console
 
 React, TypeScript, Tailwind v4 and Vite. The Python server serves `dist/` at `/`; generated assets are under `/assets/`. Navigation uses hashes (`#/`, `#/session/<id>`, `#/spend`; `#/ledger` redirects), including existing `#<id>` links.
 
@@ -19,7 +19,10 @@ pnpm exec vite build
 
 **dist is committed; never edit it by hand.** Rebuild after changing sources. Node and pnpm are development tools only; the installed plugin needs no Node runtime. The coordinator handles staging and commits.
 
-The production build has external scripts/styles/icons, no external fonts, no eval and no inline scripts. It works with `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'`. The development server's HMR requires Vite's development CSP allowances; those are not needed by dist.
+The production build has external scripts/styles/icons, no external fonts, no eval and no inline scripts. The server currently sends
+`default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; font-src 'self';
+frame-ancestors 'none'; base-uri 'none'; form-action 'none'`. Inline styles support the console's computed geometry. The development
+server's HMR requires Vite's development CSP allowances; those are not needed by dist.
 
 Quota uses the existing `quota.snapshot` shape (`codex.windows[].used`). Session responses do not include `now`: the immediately preceding overview's `now` is the detail freshness watermark. Detail polling is suspended while hidden; the cursor catches up immediately on return. Worker Markdown allows GFM but no raw HTML execution or images. HTML source appears as inert text.
 
@@ -30,3 +33,5 @@ The collapsed command minutes coverage view fetches details only while open, in 
 Spend polls `/api/spend?days=7|30` and uses overview's observed Codex quota. Daily bars and the accessible table group by
 model/harness, role or owner. Solid tokens are output + uncached input; cached input is lighter. Table share includes all
 input + output. A session can belong to multiple fallback model groups; regrouped session counts sum those memberships.
+
+The sidebar reads the installed plugin version from `/api/ping`; the console package has a fixed private version.

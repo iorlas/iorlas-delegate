@@ -21,7 +21,7 @@ if __package__ in (None, ""):
 
 from delegate import harnesses, routing, upgrade, worker
 from delegate.evidence import result_text, tokens_text
-from delegate.registry import _MUTEX, TERMINAL, Record, Registry, Request, owner_label
+from delegate.registry import _MUTEX, TERMINAL, Record, Registry, Request, observation, owner_label
 from delegate.web import Manage
 
 PROPERTIES = {
@@ -129,11 +129,14 @@ class Server:
             brief = scoped.safe(Path(request.brief)).read_text()
         with _MUTEX, scoped.lock(directory):
             current = scoped.read(directory, "state.json")
+            supervisor = current.get("supervisor") or current.get("launcher")
+            if supervisor and observation(supervisor) == "matching":
+                raise ValueError("supervisor still finalizing; wait before resume")
             if current.get("resumed_by"):
                 previous, path = self.registry.locate(current["resumed_by"])
                 if previous.status(path.name)["state"] not in TERMINAL:
                     raise ValueError("a previous resume is still active or unknown")
-            selected = self.launch(replace(request, resume=row["vendor_ref"], role="", fallback=()), brief)
+            selected = self.launch(replace(request, resume=row["vendor_ref"], fallback=()), brief)
             current["resumed_by"] = selected
             scoped.put(directory, "state.json", current)
         return selected
@@ -163,7 +166,6 @@ class Server:
         scope = args.get("scope") if isinstance(args, dict) else None
         try:
             validate(name, args)
-            self.web.start()
             selected, message = self.perform(name, args)
             row = next((r for r in self.registry.list_all() if r["session_id"] == selected), None)
             if row:
@@ -185,9 +187,16 @@ class Server:
         ]
         while len(json.dumps(files).encode()) > 12000:
             files.pop()
+        unavailable = ""
+        try:
+            self.web.start()
+        except (OSError, ValueError, RuntimeError, TypeError) as exc:
+            self.web.url = ""
+            unavailable = " ".join(str(exc).split()) or type(exc).__name__
         link = self.web.url + ("#" + selected if selected else "")
         message = " ".join(message.split())
-        text = (message if name == "sessions" and scope != "models" else message[:3500]) + ". Live view: " + link
+        view = ". Live view unavailable: " + unavailable if unavailable else ". Live view: " + link
+        text = (message if name == "sessions" and scope != "models" else message[:3500]) + view
         if upgrade.pending:
             text += ". Update ready: reconnect the delegate server to apply it."
         if name in ("run", "resume") and selected and not error:

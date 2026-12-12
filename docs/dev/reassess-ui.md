@@ -1,3 +1,8 @@
+> Historical / superseded: the Needs review group and browser resume composer were superseded by 30-day History
+> and continuation through the calling AI. See [design.md](design.md) and [console-api.md](console-api.md) for the current console.
+>
+
+
 # Reassess: the live page (whole UI)
 
 Run on `src/delegate/panel.html`, `panel.py`, `web.py`, `quota.py` at `01db4b3` (main, 0.63.0). Assess and design only; no repo file other than this one was written.

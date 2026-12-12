@@ -345,7 +345,7 @@ class Console(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(json.loads(body), {"root": str(self.registry.root), "version": ".".join(map(str, upgrade.version()))})
         for root, expected in ((str(self.registry.root), True), ("other", False)):
-            response = PingReply(json.dumps({"root": root}).encode())
+            response = PingReply(json.dumps({"root": root, "version": ".".join(map(str, upgrade.version()))}).encode())
             with patch("delegate.web.urllib.request.urlopen", return_value=response) as opening:
                 self.assertEqual(web.reachable("http://fixture/", self.registry), expected)
                 opening.assert_called_once_with("http://fixture/api/ping", timeout=1)

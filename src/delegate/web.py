@@ -1,4 +1,4 @@
-"""One shared, capability-protected loopback server for every session: lazily started, detached, same URL each time."""
+"""One shared, Host/Origin-protected loopback server for every session: lazily started, detached, same URL each time."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from atomic_io import atomic_write_json
 from process_lock import LockHeldError, ProcessLock
-from stream_proc import stop_pid
+from stream_proc import OwnedProcess, observe_owned, stop_pid
 
 from . import console, upgrade, worker
 from .registry import Registry, identity
@@ -61,7 +61,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": (
                 "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
-                "img-src 'self' data:; font-src 'self'; frame-ancestors 'none'"
+                "img-src 'self' data:; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
             ),
         }.items():
             self.send_header(key, val)
@@ -207,7 +207,9 @@ def reachable(url: str, registry: Registry) -> bool:
     """Our own page server answers: a stranger on the same port (a VM's forwarded server, another tool) does not count."""
     try:
         with urllib.request.urlopen(url + "api/ping", timeout=1) as reply:
-            return reply.status == 200 and json.load(reply).get("root") == str(registry.root)
+            record = json.load(reply)
+            version = tuple(int(part) for part in record.get("version", "").split("."))
+            return reply.status == 200 and record.get("root") == str(registry.root) and version >= upgrade.version()
     except (OSError, ValueError, AttributeError):
         return False
 
@@ -224,6 +226,19 @@ def saved_url(registry: Registry) -> str:
     return f"http://127.0.0.1:{port}/" if port else ""
 
 
+def replace_server(raw: dict[str, Any]) -> None:
+    """Signal only the recorded process, and require its exit before replacement."""
+    owned = OwnedProcess(**raw)
+    seen = observe_owned(owned).kind
+    if seen == "gone":
+        return
+    if seen != "matching":
+        raise RuntimeError("cannot replace live page server: process identity " + seen)
+    survivors = stop_pid(owned.pid, owned.start)
+    if survivors or observe_owned(owned).kind != "gone":
+        raise RuntimeError("cannot replace live page server: old process did not stop")
+
+
 class Manage:
     """What an MCP server holds: finds the shared server, starting it detached when it is not running."""
 
@@ -235,7 +250,7 @@ class Manage:
         url = saved_url(self.registry)
         record = saved(self.registry)
         if tuple(record.get("version") or ()) < upgrade.version() and record.get("identity"):
-            stop_pid(record["identity"]["pid"], record["identity"]["start"])  # an older page server: replace it on the same port
+            replace_server(record["identity"])
             live = False
         else:
             live = bool(url) and reachable(url, self.registry)

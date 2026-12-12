@@ -58,8 +58,8 @@ class MCP(unittest.TestCase):
 
     def create(self, parent="parent_a", state="done", title="session"):
         registry = Registry(parent)
-        directory = registry.create(Request("claude", "model", "high", str(self.home), str(self.brief), title=title))
-        registry.update(directory, vendor_ref="vendor-1")
+        directory = registry.create(Request("claude", "model", "high", str(self.home), str(self.brief), title=title, role="think"))
+        registry.update(directory, vendor_ref="vendor-1", launcher=None)
         if state in ("done", "failed", "stopped"):
             registry.finish(directory, {"state": state})
         else:
@@ -250,14 +250,46 @@ class MCP(unittest.TestCase):
                 self.assertTrue(self.server.call("run", invalid)["isError"])
                 spawn.assert_not_called()
 
+    def test_page_failure_preserves_run_and_stop(self):
+        with (
+            patch.object(self.server.web, "start", side_effect=RuntimeError("port busy")),
+            patch("delegate.harnesses.ready", return_value=(True, "", "/fake")),
+            patch("delegate.worker.spawn", side_effect=lambda request: self.registry.create(request).name),
+        ):
+            result = self.server.call("run", {"brief": "fixture", "role": "scout"})
+            self.assertFalse(result["isError"], result)
+            self.assertIn("Live view unavailable: port busy", result["content"][0]["text"])
+            self.assertIn("Notify:", result["content"][0]["text"])
+            session = result["_meta"]["delegate/files"][0]["session"]
+            with patch("delegate.worker.stop", return_value={"survivors": [], "uncertain": False}) as stop:
+                result = self.server.call("stop", {"session": session})
+            stop.assert_called_once_with(session)
+            self.assertFalse(result["isError"], result)
+            self.assertIn("Live view unavailable: port busy", result["content"][0]["text"])
+
+    def test_resume_refuses_matching_finalizing_supervisor(self):
+        registry, directory = self.create(state="done")
+        registry.update(directory, supervisor=NATIVE)
+        with patch.object(self.server, "launch") as launch, patch("delegate.server.observation", return_value="matching"):
+            result = self.server.call("resume", {"session": directory.name})
+        self.assertTrue(result["isError"])
+        self.assertIn("supervisor still finalizing", result["content"][0]["text"])
+        launch.assert_not_called()
+
     def test_resume_retains_reference_and_rejects_active_duplicate(self):
-        _, directory = self.create("parent_b", "interrupted")
-        with patch.object(self.server, "launch", return_value="new-session") as launch:
+        scoped, directory = self.create("parent_b", "interrupted")
+        saved = scoped.read(directory, "request.json")
+        scoped.put(directory, "request.json", saved | {"fallback": [["codex", "other-model"]]})
+        with (
+            patch.object(self.server, "launch", return_value="new-session") as launch,
+            patch("delegate.routing.select", side_effect=AssertionError("resume must not reroute")),
+        ):
             result = self.server.call("resume", {"session": directory.name, "brief": "continue here"})
         self.assertFalse(result["isError"])
         request, text = launch.call_args.args
         self.assertEqual((request.resume, text), ("vendor-1", "continue here"))
-        self.assertEqual((request.role, request.fallback), ("", ()))
+        self.assertEqual((request.harness, request.model, request.effort), ("claude", "model", "high"))
+        self.assertEqual((request.role, request.fallback), ("think", ()))
         _, active = self.create(state="running")
         with patch.object(self.server, "launch") as launch:
             self.assertTrue(self.server.call("resume", {"session": active.name})["isError"])

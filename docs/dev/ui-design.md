@@ -1,3 +1,8 @@
+> Historical / superseded: the Needs review group and browser resume composer were superseded by 30-day History
+> and continuation through the calling AI. See [design.md](design.md) and [console-api.md](console-api.md) for the current console.
+>
+
+
 # Delegate: quiet evidence
 
 Hybrid: Claude Desktop warmth, serif titles, one live pulse. Reject dashboard tiles: they fragment the conversation. Reject theatrical loaders: silence is evidence. Reject a decorative composer: continuation must work.

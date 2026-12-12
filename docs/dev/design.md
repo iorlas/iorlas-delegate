@@ -39,15 +39,18 @@ Decisions are Denis's unless marked `(proposed)`. Inputs: `docs/dev/reassess-ui.
   A model a person has no subscription for is dropped from its tier. Burn order derives from the tier lists.
 
 ## Evidence (backend, 0.64.0)
-- Worker records, per non-zero exit, the first 200 characters of output (cap 20 per session) and a typed reason (denial, crash signal, missing tool, missing file).
+- Worker records, per non-zero exit, up to 1,500 characters of output tail and a typed reason (denial, crash signal, missing tool, missing
+  file).
 - Exit semantics are command-aware: `rg`/`grep` exit 1 (no match) and `diff` exit 1 (differences) are not failures, and a chain's last status is not the whole story. Seen in 4 of 25 sessions, and again in the uv build (a verifying `rg` shown as a red failure with no output). Counts of failed commands and the issues strip use the typed reason, not the raw exit code.
 - Finished session gets a script-computed `problems` list; state stays `done`. The page and `sessions` show "done with problems". Reason: 2 of 25 real sessions were "done" with Chrome crashing, 0 of 60 screenshots captured.
-- Tokens per session (in, cached, out), summed across all attempts, and quota percent; no dollars (`cost` is 0.0 in every session). Expensive = more than 3x the median input tokens for the same model.
+- Tokens per session (in, cached, out), summed across all attempts, and quota percent; no dollars (`cost` is 0.0 in every session).
+  Expensive = more than 3x the median input tokens for the same model and at least 1,000,000 input tokens.
 - Retention: vendor transcripts stay forever; the page shows 30 days; tool results show at most 7 days.
 
 ## Console (0.65.0)
 - Home: limit meters, issues strip, tree orchestrator session to its live workers. Each row: purpose (title, else first 60 characters of the brief), age, last activity, tokens, failed commands. No "Needs review" group: finished sessions go to a 30-day History.
-- Issues v1: quiet 2 min; failure rate at or above 25% over at least 4 commands; any denial or crash; more than 3x median tokens; limit at or above 80%; 10 or more spawns from one owner in 10 minutes. Thresholds tuned after a month.
+- Issues v1: quiet 2 min; failure rate at or above 25% over at least 4 commands; any denial or crash; more than 3x median input tokens and
+  at least 1,000,000 input tokens; limit at or above 80%; 10 or more spawns from one owner in 10 minutes. Thresholds tuned after a month.
 - Drill-down into a session: brief, speed, failing commands, live activity.
 - Markdown: worker messages and results render as Markdown (tables, fences, headings, lists; 8 of 24 stored answers had a table). Adopt `react-markdown` + `remark-gfm` (no raw HTML, no images, links `rel=noopener`); untrusted text stays inert and the hostile-input test moves with it. Replaces the hand-rolled 6-line subset (reassess F6).
 - Stack: React, Tailwind, TypeScript, Vite. Precompiled: `dist/` is committed and served as static files by the stdlib server; install needs no Node. A test rebuilds from source and fails when the committed files differ. Shelf has no front-end packages, so extract from this project later. The mockup becomes the console target.
@@ -63,10 +66,11 @@ Input includes cached input; cached tokens are drawn lighter. No dollars or rese
 short-lived session cache. Command minutes coverage remains collapsed because it measures elapsed time rather than usage.
 
 ## Build order
-1. 0.63.1: `wait` no longer trusts a momentary `interrupted` (grace counted from first sight). Done in branch `fix/wait-race`, not released.
+1. 0.63.1: `wait` no longer trusts a momentary `interrupted` (grace counted from first sight). Implemented; registry grace also prevents the transient state from being persisted.
 2. 0.64.0 backend: roles, tiers, `models.json`, needs preflight, same-tier fallback, failure evidence, `problems`, token roll-up, bug `delegate-l9h`.
 3. 0.65.0 console on Vite.
 4. Later beads: pre-execution authorizer, prune command, MCP strategy. Per-harness sandbox settings are implemented.
 
-## Open
-- Registry race: a supervisor that just exited is persisted as `interrupted` for ~0.1 s before its result lands (seen in session 3ceb0879). The `wait` guard hides it; the registry should not persist it (bead).
+## Completion race (fixed)
+Registry grace allows a just-exited supervisor’s result to land before persisting `interrupted`.
+The short completion race is covered by registry and wait tests.

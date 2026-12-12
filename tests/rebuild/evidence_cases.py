@@ -40,8 +40,10 @@ class Evidence(unittest.TestCase):
         self.addCleanup(identity.stop)
         brief = self.home / "brief.txt"
         brief.write_text("fixture")
+        project = self.home / "project"
+        project.mkdir()
         self.registry = Registry()
-        self.directory = self.registry.create(Request("claude", "model", "high", str(self.home), str(brief), exe="/fixture/claude"))
+        self.directory = self.registry.create(Request("claude", "model", "high", str(project), str(brief), exe="/fixture/claude"))
 
     def test_benign_exit_table_and_only_last_command_word(self):
         for tool, label in evidence.BENIGN.items():
@@ -77,8 +79,8 @@ class Evidence(unittest.TestCase):
             self.assertEqual(evidence.problems([command("cd a && something", reason="missing_tool", out=output)]),
                              ["1 of 1 commands failed", "missing tool: playwright"])
 
-    def test_unclassified_summary_is_unique_ordered_and_capped(self):
-        prefix = "ran unclassified commands in read-only role: "
+    def test_policy_findings_summary_is_unique_ordered_and_capped(self):
+        prefix = "command policy findings: "
         self.assertEqual(evidence.problems([], ["awk", "python3", "awk"]), [prefix + "awk, python3"])
         words = ["awk", "python3", "node", "ruby", "perl", "lua", "awk", "go"]
         self.assertEqual(evidence.problems([], words), [prefix + "awk, python3, node, ruby, perl +2 more"])
