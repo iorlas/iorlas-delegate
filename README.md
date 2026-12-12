@@ -20,6 +20,12 @@ The registry is durable under `~/.local/share/delegate` (XDG_DATA_HOME or DELEGA
 The owner is the calling session: `CLAUDE_CODE_SESSION_ID`, else `CODEX_THREAD_ID` (unverified), else `unscoped`;
 `run` takes an optional `owner` display name, otherwise the page shows host, folder and short id.
 
+Models: `run` takes a required `role` and an optional `model`, the name the user gave: an alias (`sol`, `luna`, `astra`, `sonnet`,
+`haiku`, `opus`, `fable`, `deepseek`, `grok`, `glm`; case-insensitive), a cataloged model id, or `harness:model-id` for anything else.
+The role sets permissions and effort; a named model is never swapped on a limit (no fallback) and fails with its reason when not
+ready. An unknown name returns the valid ones, and `sessions` with `scope=models` lists the catalog with readiness; neither costs
+standing tokens. Sessions show `(asked Sol)` next to the model that ran. The catalog is `CATALOG` in `routing.py`.
+
 Done notice: `run` and `resume` results end with `Notify: python3 -B <server.py> wait <id>`. The calling AI runs it in the background
 (a background Bash command); it exits when the worker ends and prints the state, the closing answer (cut at 4000 characters) and
 the transcript path, so the harness tells the model and the user keeps working. `wait` also takes `--timeout SECONDS`

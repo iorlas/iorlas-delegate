@@ -12,20 +12,23 @@ from .registry import Request
 
 LIMITS = {"rate_limited", "credit_exhausted"}
 DEFAULT_ORDER = ("codex", "deepseek", "grok", "claude")
-# IDs copied from the retired skills/delegate/routing.json (api fields).
-MODELS = {
-    "scout": ("gpt-6-luna", "claude-haiku-5-5"),
-    "implement": ("gpt-6.1-sol", "claude-sonnet-5-5"),
-    "review": ("gpt-6.1-sol", "claude-sonnet-5-5"),
-    "design": ("gpt-6.1-sol", "claude-opus-5-5"),
+# One catalog: alias -> (harness, model id). `fable` is the Claude-native name; its full id is not verified.
+CATALOG = {
+    "sol": ("codex", "gpt-6.1-sol"),
+    "luna": ("codex", "gpt-6-luna"),
+    "astra": ("codex", "gpt-6-astra"),
+    "sonnet": ("claude", "claude-sonnet-5-5"),
+    "haiku": ("claude", "claude-haiku-5-5"),
+    "opus": ("claude", "claude-opus-5-5"),
+    "fable": ("claude", "fable"),
+    "deepseek": ("deepseek", "opencode/deepseek-v4.1-flash-free"),
+    "grok": ("grok", "xai/grok-4.7"),
+    "glm": ("zai", "zai-coding-plan/glm-5.3"),
+    "opencode": ("opencode", ""),
 }
+# Role -> (codex alias, claude alias); other harnesses use their own catalog entry.
+MODELS = {"scout": ("luna", "haiku"), "implement": ("sol", "sonnet"), "review": ("sol", "sonnet"), "design": ("sol", "opus")}
 EFFORT = {"scout": "low", "implement": "medium", "review": "high", "design": "high"}
-PROVIDER_MODELS = {
-    "deepseek": "opencode/deepseek-v4.1-flash-free",
-    "grok": "xai/grok-4.7",
-    "zai": "zai-coding-plan/glm-5.3",
-    "opencode": "",
-}
 
 
 def order(env: Mapping[str, str] | None = None) -> tuple[str, ...]:
@@ -44,12 +47,26 @@ def order(env: Mapping[str, str] | None = None) -> tuple[str, ...]:
     return tuple(names)
 
 
+def resolve(selector: str) -> tuple[str, str]:
+    """Alias (case-insensitive), a cataloged model id, or `harness:model-id` -> (harness, model id)."""
+    key = selector.strip()
+    if key.casefold() in CATALOG:
+        return CATALOG[key.casefold()]
+    head, _, tail = key.partition(":")
+    if tail and head.casefold() in harnesses.NAMES:
+        return head.casefold(), tail
+    for harness, model in CATALOG.values():
+        if model and model == key:
+            return harness, model
+    raise ValueError(f"unknown model {key!r}; use {', '.join(CATALOG)} or harness:model-id")
+
+
 def suggestion(role: str, name: str) -> tuple[str, str, str]:
     if role not in MODELS:
         raise ValueError("unknown role: " + role)
     codex, claude = MODELS[role]
-    model = codex if name == "codex" else claude if name == "claude" else PROVIDER_MODELS[name]
-    return name, model, EFFORT[role]
+    alias = codex if name == "codex" else claude if name == "claude" else {"zai": "glm"}.get(name, name)
+    return name, CATALOG[alias][1], EFFORT[role]
 
 
 def select(role: str, env: dict[str, str] | None = None) -> tuple[str, ...]:
@@ -69,8 +86,9 @@ def select(role: str, env: dict[str, str] | None = None) -> tuple[str, ...]:
     return tuple(candidates)
 
 
-def apply(request: Request, name: str) -> Request:
-    harness, model, effort = suggestion(request.role, name)
+def apply(request: Request, name: str, model: str | None = None) -> Request:
+    harness, suggested, effort = suggestion(request.role, name)
+    model = suggested if model is None else model
     return replace(
         request,
         harness=harness,

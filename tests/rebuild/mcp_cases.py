@@ -23,7 +23,7 @@ from stream_proc import ProcessObservation
 from delegate import __main__ as cli
 from delegate import panel, worker
 from delegate.registry import Registry, Request, owner_label
-from delegate.server import Server
+from delegate.server import DESCRIPTIONS, Server
 
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "fixture"}
@@ -120,6 +120,14 @@ class MCP(unittest.TestCase):
         notify = result["content"][0]["text"].split("Notify: ")[1]
         self.assertTrue(notify.startswith("python3 -B ") and " wait " in notify)
 
+    def test_models_scope_lists_the_catalog_and_descriptions_carry_the_notify_rule(self):
+        with patch("delegate.harnesses.ready", return_value=(False, "not logged in", "")):
+            result = self.server.call("sessions", {"scope": "models"})
+        text = result["content"][0]["text"]
+        self.assertIn("sol = codex/gpt-6.1-sol (not logged in)", text)
+        self.assertIn("Any other: harness:model-id", text)
+        self.assertIn("Notify", DESCRIPTIONS["run"])
+
     def test_scoping_and_cross_parent_stop(self):
         _, a = self.create()
         _, b = self.create("parent_b")
@@ -173,14 +181,14 @@ class MCP(unittest.TestCase):
             directory = self.registry.create(request)
             return directory.name
 
-        args = {"brief": self.brief.read_text(), "harness": "codex", "model": "explicit", "effort": "low", "title": "my title"}
-        with patch("delegate.worker.spawn", side_effect=spawn):
+        args = {"brief": self.brief.read_text(), "role": "scout", "model": "codex:explicit", "title": "my title"}
+        with patch("delegate.worker.spawn", side_effect=spawn), patch("delegate.harnesses.ready", return_value=(True, "", "/x")):
             result = self.server.call("run", args)
         self.assertFalse(result["isError"])
         request, brief = captured[0]
         self.assertEqual((request.model, request.effort, brief), ("explicit", "low", args["brief"]))
         self.assertFalse(Path(request.brief).exists())
-        for invalid in ({"harness": "codex"}, dict(args, unknown="value"), dict(args, role="review")):
+        for invalid in ({"model": "Sol"}, dict(args, unknown="value"), dict(args, role="nobody"), dict(args, model="")):
             with patch("delegate.worker.spawn") as spawn:
                 self.assertTrue(self.server.call("run", invalid)["isError"])
                 spawn.assert_not_called()
@@ -272,7 +280,8 @@ real=worker.spawn
 def fake(request):
  return Registry().create(request).name
 with patch('delegate.registry.identity',return_value={NATIVE!r}), patch('delegate.registry.observation',return_value='matching'), \\
-     patch('delegate.web.Manage.start',return_value=''), patch('delegate.worker.spawn',side_effect=fake):
+     patch('delegate.web.Manage.start',return_value=''), patch('delegate.worker.spawn',side_effect=fake), \\
+     patch('delegate.harnesses.ready',return_value=(True,'','/x')):
  main()
 """
         proc = subprocess.Popen(
@@ -289,9 +298,7 @@ with patch('delegate.registry.identity',return_value={NATIVE!r}), patch('delegat
 
         self.assertIn("serverInfo", call("initialize"))
         self.assertEqual(len(call("tools/list")["tools"]), 4)
-        result = call(
-            "tools/call", {"name": "run", "arguments": {"brief": "do work", "harness": "claude", "model": "fake", "effort": "low"}}
-        )
+        result = call("tools/call", {"name": "run", "arguments": {"brief": "do work", "role": "scout", "model": "claude:fake"}})
         session = result["_meta"]["delegate/files"][0]["session"]
         for scope in ("all", "this"):
             self.assertIn(session, call("tools/call", {"name": "sessions", "arguments": {"scope": scope}})["content"][0]["text"])

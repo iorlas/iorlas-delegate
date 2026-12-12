@@ -174,9 +174,7 @@ class LoopbackTests(unittest.TestCase):
 
         self.assertIn("serverInfo", call("initialize", {"capabilities": {"extensions": {"io.modelcontextprotocol/ui": {}}}}))
         self.assertEqual(len(call("tools/list")["tools"]), 4)
-        result = call(
-            "tools/call", {"name": "run", "arguments": {"brief": "fake task", "harness": "claude", "model": "fixture", "effort": "low"}}
-        )
+        result = call("tools/call", {"name": "run", "arguments": {"brief": "fake task", "role": "scout", "model": "claude:fixture"}})
         self.assertFalse(result["isError"], result)
         session = result["_meta"]["delegate/files"][0]["session"]
         self.addCleanup(lambda: stop(session))

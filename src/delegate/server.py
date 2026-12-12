@@ -24,53 +24,39 @@ from delegate.web import Manage
 PROPERTIES = {
     "run": {
         "brief": {"type": "string", "minLength": 1},
-        "harness": {"type": "string", "enum": list(harnesses.NAMES)},
-        "model": {"type": "string"},
-        "effort": {"type": "string"},
         "role": {"type": "string", "enum": list(routing.MODELS)},
+        "model": {"type": "string"},
         "cwd": {"type": "string"},
         "title": {"type": "string"},
         "owner": {"type": "string"},
     },
-    "sessions": {"scope": {"type": "string", "enum": ["this", "all"], "default": "this"}},
+    "sessions": {"scope": {"type": "string", "enum": ["this", "all", "models"], "default": "this"}},
     "stop": {"session": {"type": "string"}},
     "resume": {"session": {"type": "string"}, "brief": {"type": "string", "minLength": 1}},
 }
-REQUIRED: dict[str, list[str]] = {"run": ["brief"], "sessions": [], "stop": ["session"], "resume": ["session"]}
+REQUIRED: dict[str, list[str]] = {"run": ["brief", "role"], "sessions": [], "stop": ["session"], "resume": ["session"]}
 DESCRIPTIONS = {
     "run": (
-        "Start a detached delegate by role. Set harness/model/effort (all three; model may be empty) only if the user names one. "
-        "Pass cwd and owner (your session title). Show the result's Live view link; run its Notify command in the background "
-        "to be told when done. Workers leave git changes uncommitted."
+        "Start a detached delegate by role; set model only when the user names one. Pass cwd and owner (your session title). "
+        "Show the result's Live view link; run its Notify command in the background to be told when done. "
+        "Workers leave git changes uncommitted."
     ),
-    "sessions": {"scope": {"type": "string", "enum": ["this", "all"], "default": "this"}},
-    "stop": {"session": {"type": "string"}},
-    "resume": {"session": {"type": "string"}, "brief": {"type": "string", "minLength": 1}},
-}
-REQUIRED: dict[str, list[str]] = {"run": ["brief"], "sessions": [], "stop": ["session"], "resume": ["session"]}
-DESCRIPTIONS = {
-    "run": (
-        "Start a detached delegate by role. Never choose harness/model/effort unless the user names one (then pass all three; "
-        "empty model = native default). Always pass cwd (the project directory) and owner (your session title). "
-        "Show the user the result's Live view link. Workers leave git changes uncommitted."
-    ),
-    "sessions": "Snapshot delegate sessions; scope this parent (default) or all machine sessions.",
+    "sessions": "Snapshot delegate sessions; scope this parent (default), all, or models.",
     "stop": "Request identity-validated stop of a delegate from any parent.",
     "resume": "Resume an inactive delegate vendor session as a new run, optionally with a new brief.",
 }
 
 
 def run_request(args: Record, cwd: str) -> Request:
-    explicit = {"harness", "model", "effort"}
-    request = Request("", "", "", cwd, "", title=args.get("title", ""), owner=args.get("owner", ""))
-    if "role" in args:
-        if explicit & set(args):
-            raise ValueError("use role OR explicit harness/model/effort")
+    request = Request("", "", "", cwd, "", title=args.get("title", ""), owner=args.get("owner", ""), role=args["role"])
+    if "model" not in args:
         names = routing.select(args["role"])
-        return replace(routing.apply(replace(request, role=args["role"]), names[0]), fallback=names[1:])
-    if not explicit <= set(args) or args["harness"] not in harnesses.NAMES:
-        raise ValueError("provide a role or explicit harness/model/effort")
-    return replace(request, harness=args["harness"], model=args["model"], effort=args["effort"], write=True)
+        return replace(routing.apply(request, names[0]), fallback=names[1:])
+    harness, model = routing.resolve(args["model"])  # a named model is never swapped for another on a limit: no fallback
+    ready, why, _exe = harnesses.ready(harness, model, dict(os.environ))
+    if not ready:
+        raise ValueError(f"{args['model'].strip()} unavailable: {why}")
+    return replace(routing.apply(request, harness, model), requested=args["model"].strip())
 
 
 def validate(name: Any, args: Any) -> None:
@@ -78,14 +64,26 @@ def validate(name: Any, args: Any) -> None:
         raise ValueError("unknown tool or invalid arguments")
     if set(args) - set(PROPERTIES[name]) or set(REQUIRED[name]) - set(args):
         raise ValueError("unexpected or missing arguments")
-    if any(not isinstance(v, str) or (not v.strip() and not (v == "" and k in ("model", "effort"))) for k, v in args.items()):
-        raise ValueError("arguments must be nonempty strings (model/effort may be empty)")
+    if any(not isinstance(v, str) or not v.strip() for v in args.values()):
+        raise ValueError("arguments must be nonempty strings")
     if any(len(v) > (32000 if k == "brief" else 1000) for k, v in args.items()):
         raise ValueError("argument too long")
 
 
+def models_text() -> str:
+    """The catalog with readiness, for `sessions scope=models`: costs tokens only when asked."""
+    env = dict(os.environ)
+    seen: dict[str, str] = {}
+    for harness, model in dict(routing.CATALOG.values()).items():
+        ok, why, _exe = harnesses.ready(harness, model, env)
+        seen[harness] = "ready" if ok else why or "not ready"
+    lines = [f"{alias} = {harness}/{model or 'native'} ({seen[harness]})" for alias, (harness, model) in routing.CATALOG.items()]
+    return "Models: " + "; ".join(lines) + ". Any other: harness:model-id."
+
+
 def describe(row: Record) -> str:
-    text = f"{row['session_id']} {row['state']} {row['harness']}/{row['model']} · {owner_label(row)}"
+    asked = f" (asked {row['requested']})" if row.get("requested") else ""
+    text = f"{row['session_id']} {row['state']} {row['harness']}/{row['model']}{asked} · {owner_label(row)}"
     done = row["state"] in TERMINAL
     return text + (f" · transcript: {row['transcript'].get('path') or row['transcript'].get('unavailable')}" if done else "")
 
@@ -137,8 +135,10 @@ class Server:
         if name == "stop":
             report = worker.stop(args["session"])
             return args["session"], f"Stop requested; survivors={report['survivors']}; uncertain={report['uncertain']}"
-        if args.get("scope", "this") not in ("this", "all"):
-            raise ValueError("scope must be this or all")
+        if args.get("scope", "this") not in ("this", "all", "models"):
+            raise ValueError("scope must be this, all or models")
+        if args.get("scope") == "models":
+            return None, models_text()
         rows = self.registry.list_all() if args.get("scope") == "all" else self.registry.list()
         return None, ("Sessions: " + "; ".join(describe(row) for row in rows))[:3000] if rows else "No sessions"
 
