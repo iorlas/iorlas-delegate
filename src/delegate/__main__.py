@@ -3,10 +3,37 @@
 import argparse
 import json
 import sys
+import time
 from collections.abc import Sequence
 
-from .registry import Registry
+from .registry import TERMINAL, Registry, owner_label
 from .worker import stop
+
+ANSWER = 4000
+
+
+def wait(session: str, timeout: float) -> int:
+    """Block until the session stops moving, then print its closing answer: run this in the background to be told when a worker ends."""
+    scoped, directory = Registry().locate(session)
+    began = time.monotonic()
+    while True:
+        row = scoped.status(directory.name)
+        if row["state"] in TERMINAL or row["state"] == "unknown":
+            break
+        if timeout and time.monotonic() - began >= timeout:
+            print(f"{session} still {row['state']} after {timeout:g}s")
+            return 2
+        time.sleep(1)
+    print(f"{session} {row['state']} {row['harness']}/{row.get('actual_model') or row['model']} · {owner_label(row)}")
+    try:
+        answer = str(scoped.read(directory, "result.json")["summary"]["text"])
+    except (OSError, ValueError, KeyError, TypeError):
+        answer = ""
+    if answer:
+        print(answer[:ANSWER] + (f"\n[cut at {ANSWER} characters]" if len(answer) > ANSWER else ""))
+    path = row["transcript"].get("path")
+    print(f"full record: {path}" if path else f"no transcript: {row['transcript'].get('unavailable')}")
+    return 0 if row["state"] == "done" else 1
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -19,6 +46,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     sessions.add_argument("--json", action="store_true")
     stopping = commands.add_parser("stop")
     stopping.add_argument("session")
+    waiting = commands.add_parser("wait")
+    waiting.add_argument("session")
+    waiting.add_argument("--timeout", type=float, default=0, help="seconds; 0 waits until the session ends")
     args = parser.parse_args(argv)
     try:
         if args.command == "stop":
@@ -26,6 +56,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             survivors = ",".join(map(str, report["survivors"])) or "none"
             print(f"survivors={survivors} uncertain={str(report['uncertain']).lower()}")
             return int(bool(report["survivors"] or report["uncertain"]))
+        if args.command == "wait":
+            return wait(args.session, args.timeout)
         registry = Registry()
         records = registry.list_all() if args.all else registry.list(parent=args.parent)
         if args.json:

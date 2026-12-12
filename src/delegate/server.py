@@ -18,7 +18,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from delegate import harnesses, routing, worker
-from delegate.registry import _MUTEX, Record, Registry, Request, owner_label
+from delegate.registry import _MUTEX, TERMINAL, Record, Registry, Request, owner_label
 from delegate.web import Manage
 
 PROPERTIES = {
@@ -32,6 +32,17 @@ PROPERTIES = {
         "title": {"type": "string"},
         "owner": {"type": "string"},
     },
+    "sessions": {"scope": {"type": "string", "enum": ["this", "all"], "default": "this"}},
+    "stop": {"session": {"type": "string"}},
+    "resume": {"session": {"type": "string"}, "brief": {"type": "string", "minLength": 1}},
+}
+REQUIRED: dict[str, list[str]] = {"run": ["brief"], "sessions": [], "stop": ["session"], "resume": ["session"]}
+DESCRIPTIONS = {
+    "run": (
+        "Start a detached delegate by role. Set harness/model/effort (all three; model may be empty) only if the user names one. "
+        "Pass cwd and owner (your session title). Show the result's Live view link; run its Notify command in the background "
+        "to be told when done. Workers leave git changes uncommitted."
+    ),
     "sessions": {"scope": {"type": "string", "enum": ["this", "all"], "default": "this"}},
     "stop": {"session": {"type": "string"}},
     "resume": {"session": {"type": "string"}, "brief": {"type": "string", "minLength": 1}},
@@ -75,7 +86,7 @@ def validate(name: Any, args: Any) -> None:
 
 def describe(row: Record) -> str:
     text = f"{row['session_id']} {row['state']} {row['harness']}/{row['model']} · {owner_label(row)}"
-    done = row["state"] in ("done", "failed", "stopped", "interrupted")
+    done = row["state"] in TERMINAL
     return text + (f" · transcript: {row['transcript'].get('path') or row['transcript'].get('unavailable')}" if done else "")
 
 
@@ -94,7 +105,7 @@ class Server:
     def resume(self, args: Record) -> str:
         scoped, directory = self.registry.locate(args["session"])
         row = scoped.status(directory.name)
-        if row["state"] not in {"interrupted", "done", "failed", "stopped"}:
+        if row["state"] not in TERMINAL:
             raise ValueError("session still active or identity unknown; inspect or stop first")
         if not row.get("vendor_ref"):
             raise ValueError("no vendor session reference available for resume")
@@ -106,7 +117,7 @@ class Server:
             current = scoped.read(directory, "state.json")
             if current.get("resumed_by"):
                 previous, path = self.registry.locate(current["resumed_by"])
-                if previous.status(path.name)["state"] not in {"done", "failed", "stopped", "interrupted"}:
+                if previous.status(path.name)["state"] not in TERMINAL:
                     raise ValueError("a previous resume is still active or unknown")
             selected = self.launch(replace(request, resume=row["vendor_ref"], role="", fallback=()), brief)
             current["resumed_by"] = selected
@@ -158,6 +169,8 @@ class Server:
             files.pop()
         link = self.web.url + ("#" + selected if selected else "")
         text = " ".join(message.split())[:3500] + ". Live view: " + link
+        if name in ("run", "resume") and selected and not error:
+            text += f". Notify: python3 -B {Path(__file__).resolve()} wait {selected}"
         return {
             "content": [{"type": "text", "text": text}],
             "isError": error,
@@ -231,4 +244,8 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["wait"]:  # the notify command: same entry point, so no PYTHONPATH is needed
+        from delegate.__main__ import main as cli
+
+        sys.exit(cli(sys.argv[1:]))
     main()

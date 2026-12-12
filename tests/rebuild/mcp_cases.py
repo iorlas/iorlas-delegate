@@ -8,6 +8,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -18,6 +20,7 @@ import delegate  # noqa: F401  (puts the vendored shelf packages on sys.path)
 import any_agent as agent
 from stream_proc import ProcessObservation
 
+from delegate import __main__ as cli
 from delegate import panel, worker
 from delegate.registry import Registry, Request, owner_label
 from delegate.server import Server
@@ -90,6 +93,32 @@ class MCP(unittest.TestCase):
         with patch("delegate.worker.subprocess.run") as run, env, patch("sys.platform", "darwin"):
             worker.notify(row | {"state": "done", "session_id": "s" * 32, "title": 'a"b'})
         self.assertIn("done · Codex · repo · abcdef", run.call_args.args[0][2])
+
+    def test_wait_prints_the_closing_answer_and_run_hands_out_the_command(self):
+        _, directory = self.create(state="running")
+        out = StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(cli.wait(directory.name, 0.2), 2)  # still running after the timeout
+        self.assertIn("still running", out.getvalue())
+        done = {"state": "done", "transcript": {"path": "/x/t.jsonl", "unavailable": None}, "summary": {"text": "ANSWER " * 800}}
+        self.registry.finish(directory, done)
+        out = StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(cli.wait(directory.name, 0), 0)
+        text = out.getvalue()
+        self.assertIn(f"{directory.name} done claude/model", text)
+        self.assertIn("ANSWER ANSWER", text)
+        self.assertIn("[cut at 4000 characters]", text)
+        self.assertIn("full record: /x/t.jsonl", text)
+        _, failed = self.create(state="failed")
+        with redirect_stdout(StringIO()):
+            self.assertEqual(cli.wait(failed.name, 0), 1)
+        spawn = patch("delegate.worker.spawn", side_effect=lambda request: self.registry.create(request).name)
+        with patch("delegate.routing.select", return_value=("codex",)), spawn:
+            result = self.server.call("run", {"role": "scout", "brief": "go"})
+        self.assertFalse(result["isError"], result)
+        notify = result["content"][0]["text"].split("Notify: ")[1]
+        self.assertTrue(notify.startswith("python3 -B ") and " wait " in notify)
 
     def test_scoping_and_cross_parent_stop(self):
         _, a = self.create()
