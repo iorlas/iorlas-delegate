@@ -79,16 +79,17 @@ class Fallback(unittest.TestCase):
     def test_cancellation_finalizes_session_after_attempt_and_cleanup(self):
         for cleanup_error in (None, OSError("cleanup failed")):
             directory = self.registry.create(self.request)
-            harness = self.real_harness(env=dict(os.environ))
+            harness = agent.CodexHarness(env=dict(os.environ))
             with (
                 self.subTest(cleanup_error=cleanup_error),
                 patch("delegate.harnesses.make", return_value=harness),
                 patch("delegate.harnesses.ready", return_value=(True, "", "/fake/cli")),
-                patch("delegate.worker.agent.run", side_effect=KeyboardInterrupt),
+                patch("delegate.worker.agent.run", side_effect=KeyboardInterrupt) as run,
                 patch.object(harness, "cleanup", side_effect=cleanup_error) as cleanup,
                 self.assertRaises(BaseExceptionGroup if cleanup_error else KeyboardInterrupt),
             ):
                 worker.execute(directory)
+            run.assert_called_once()
             cleanup.assert_called_once()
             result = self.registry.read(directory, "result.json")
             self.assertEqual(result["state"], "interrupted")
