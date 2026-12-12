@@ -52,12 +52,19 @@ export const stateLabel = (row: Pick<SessionRow, 'state' | 'problems'>) =>
 export const sessionTitle = (row: Pick<SessionRow, 'title'>) => row.title || 'Untitled session';
 export const name = (raw: string) => raw ? raw[0].toUpperCase() + raw.slice(1) : 'Unknown';
 const models: Record<string, string> = {
-  sol: 'GPT-6.1 Sol', 'gpt-6.1-sol': 'GPT-6.1 Sol', luna: 'GPT-6 Luna', 'gpt-6-luna': 'GPT-6 Luna',
-  astra: 'GPT-6.3 Astra', 'gpt-6.3-astra': 'GPT-6.3 Astra', sonnet: 'Sonnet 5.5', 'claude-sonnet-5-5': 'Sonnet 5.5',
-  haiku: 'Haiku 5.5', 'claude-haiku-5-5': 'Haiku 5.5', opus: 'Opus 5.5', 'claude-opus-5-5': 'Opus 5.5',
+  sol: 'GPT-6.1 Sol', luna: 'GPT-6 Luna', astra: 'GPT-6.3 Astra',
+  sonnet: 'Claude Sonnet 5.5', haiku: 'Claude Haiku 5.5', opus: 'Claude Opus 5.5',
   fable: 'Fable', deepseek: 'DeepSeek', grok: 'Grok', glm: 'GLM', default: 'Default model',
 };
-export const modelName = (raw: string) => models[raw.toLowerCase()] ?? name(raw.replace(/[-_]/g, ' ')).replace(/^Gpt\b/, 'GPT');
+export function modelName(raw: string): string {
+  const key = raw.toLowerCase();
+  if (Object.hasOwn(models, key)) return models[key];
+  const gpt = /^gpt-(\d+(?:\.\d+)*)(?:-([a-z]+))?$/i.exec(raw);
+  if (gpt) return `GPT-${gpt[1]}${gpt[2] ? ` ${name(gpt[2].toLowerCase())}` : ''}`;
+  const claude = /^claude-(sonnet|haiku|opus)-(\d+)(?:[.-](\d+))?$/i.exec(raw);
+  if (claude) return `Claude ${name(claude[1].toLowerCase())} ${claude[2]}${claude[3] ? `.${claude[3]}` : ''}`;
+  return raw;
+}
 export const modelDisplay = (model: string, harness: string) => `${modelName(model || 'default')} · ${name(harness)}`;
 export const modelLabel = (row: Pick<SessionRow, 'model' | 'actual_model' | 'harness' | 'requested'>) =>
   modelDisplay(row.actual_model || row.model, row.harness)

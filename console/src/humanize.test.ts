@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  age, calendarDate, duration, exact, modelLabel, modelDisplay, number, ownerLabel, percentage, plural,
+  age, calendarDate, duration, exact, modelLabel, modelDisplay, modelName, number, ownerLabel, percentage, plural,
   reasonLabel, sessionTitle, share, speedLabel, stateLabel,
 } from './humanize';
 describe('readable measurements', () => {
@@ -54,4 +54,15 @@ it('names models, states, owners and reasons without exposing a session ID as th
   expect(reasonLabel('unclassified')).toBe('The command could not be categorized.');
   expect(sessionTitle({ title: '' })).toBe('Untitled session');
   expect(ownerLabel('Owner ' + 'a'.repeat(32))).toBe('Owner session');
+});
+
+it.each([
+  ['gpt-6-astra', 'GPT-6 Astra'], ['gpt-6.3-astra', 'GPT-6.3 Astra'], ['gpt-6.1-terra', 'GPT-6.1 Terra'],
+  ['gpt-6-luna', 'GPT-6 Luna'], ['gpt-6.1-sol', 'GPT-6.1 Sol'], ['GPT-6-ASTRA', 'GPT-6 Astra'],
+  ['claude-sonnet-5-5', 'Claude Sonnet 5.5'], ['claude-haiku-5-5', 'Claude Haiku 5.5'],
+  ['claude-opus-5-5', 'Claude Opus 5.5'], ['claude-sonnet-4.6', 'Claude Sonnet 4.6'], ['sonnet', 'Claude Sonnet 5.5'],
+  ['custom_Model-v2', 'custom_Model-v2'], ['vendor/model-name', 'vendor/model-name'],
+  ['constructor', 'constructor'], ['__proto__', '__proto__'],
+])('formats model %s as %s', (raw, expected) => {
+  expect(modelName(raw)).toBe(expected);
 });

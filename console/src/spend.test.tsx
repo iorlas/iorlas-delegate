@@ -104,15 +104,15 @@ it('sorts comparable tokens, sessions and measured model speed, keeping unknown 
     { harness: 'codex', model: 'small', tokens_per_s: 80, turns: 5, window_days: 7 },
     { harness: 'codex', model: 'large', tokens_per_s: 20, turns: 5, window_days: 7 },
   ] } as Overview}/>);
-  await screen.findByRole('rowheader', { name: 'Large · Codex' });
+  await screen.findByRole('rowheader', { name: 'large · Codex' });
   const order = () => screen.getAllByRole('rowheader').map(el => el.textContent);
-  expect(order()).toEqual(['Large · Codex', 'Small · Codex', 'Missing · Codex']);
+  expect(order()).toEqual(['large · Codex', 'small · Codex', 'missing · Codex']);
   fireEvent.click(screen.getByRole('button', { name: 'Sessions' }));
-  expect(order()[0]).toBe('Small · Codex');
+  expect(order()[0]).toBe('small · Codex');
   fireEvent.click(screen.getByRole('button', { name: 'Speed (out tokens/s)' }));
-  expect(order()).toEqual(['Small · Codex', 'Large · Codex', 'Missing · Codex']);
+  expect(order()).toEqual(['small · Codex', 'large · Codex', 'missing · Codex']);
   fireEvent.click(screen.getByRole('button', { name: 'Speed (out tokens/s)' }));
-  expect(order()).toEqual(['Large · Codex', 'Small · Codex', 'Missing · Codex']);
+  expect(order()).toEqual(['large · Codex', 'small · Codex', 'missing · Codex']);
 });
 it('uses server top-session known sums even with missing usage and truncated overview history', async () => {
   const { concentration } = await import('./spendModel');
@@ -148,12 +148,12 @@ it('shows the known total, known shares and partial day bars alongside entirely 
     in: 1000, out: 500, cached: 600, unknown_sessions: 2, top_session_tokens: [600, 600, 300],
   } });
   const { container } = render(<Spend overview={{ ...overview, rows: [], history_truncated: true } as Overview}/>);
-  await screen.findByRole('rowheader', { name: 'Partial · Codex' });
+  await screen.findByRole('rowheader', { name: 'partial · Codex' });
   expect(screen.getByText(/≥ 1,500 tokens · 2 sessions with unknown usage/)).toBeInTheDocument();
   expect(screen.getByText('Top 3 sessions = 100% of known usage.')).toBeInTheDocument();
   expect(screen.getByText('80%')).toBeInTheDocument();
   expect(screen.getByText('20%')).toBeInTheDocument();
   expect(container.querySelectorAll('.spend-segment')).toHaveLength(2);
   expect(container.querySelector('.partial-day')).toBeInTheDocument();
-  expect(screen.getByRole('rowheader', { name: 'Missing · Codex' }).closest('tr')).toHaveTextContent('unknown');
+  expect(screen.getByRole('rowheader', { name: 'missing · Codex' }).closest('tr')).toHaveTextContent('unknown');
 });

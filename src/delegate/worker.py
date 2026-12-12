@@ -123,13 +123,25 @@ def attempt_result(final: agent.AttemptResult, guard: policy.Filter) -> Record:
     }
 
 
+def model_effort(harness: agent.Harness, model: str, effort: str) -> str:
+    levels = harness.effort_levels(model)
+    if levels is None or not effort:
+        return effort
+    order = ("low", "medium", "high")
+    offered = [level for level in order if level in levels]
+    if not offered:
+        raise ValueError(f"model {model!r} offers no role effort level")
+    # Nearest low/medium/high level wins; ties prefer lower effort, never vendor-only levels.
+    return min(offered, key=lambda level: abs(order.index(level) - order.index(effort)))
+
+
 def launch_spec(harness: agent.Harness, request: Request, state: Record, env: dict[str, str], exe: str, brief: str) -> agent.LaunchSpec:
     spec = harness.launch_spec(
         agent.LaunchInputs(
             exe=exe,
             cwd=request.cwd,
             model=request.model,
-            effort=request.effort,
+            effort=model_effort(harness, request.model, request.effort),
             prompt=policy.RULES + policy.instructions(request.cwd, request.write) + "\n" + brief,
             env=env,
             session=state["attempt_id"],
