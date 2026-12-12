@@ -1497,3 +1497,26 @@ button:focus-visible,summary:focus-visible,.range button:focus-visible{
   stroke:var(--accent);
   stroke-width:3
 }
+
+.icon{width:16px;height:16px;display:inline-block;vertical-align:-3px;flex-shrink:0;margin-right:5px}
+
+.session-row.compact{display:flex;align-items:center;gap:8px;padding:7px 10px}
+.compact .row-title{flex:1;min-width:0;font-size:12px}
+.compact-state{max-width:45%;font-size:11px;color:var(--dim);text-align:right}
+.owner-counts{font-size:11px}
+
+.command.selected-command{outline:2px solid var(--accent);outline-offset:3px}
+.shortcut-hint{font-size:12px;margin:0 0 12px 34px}
+.shortcut-hint>summary{width:32px;text-align:center;padding:5px;cursor:pointer}
+
+.command-meta{flex-basis:100%;display:flex;flex-wrap:wrap;gap:4px 14px;padding-left:24px;font-size:12px}
+.command-actions{display:flex;flex-wrap:wrap;gap:0 4px;padding:4px}
+.command-actions .copy-control{margin:4px}
+.output-label{padding:4px 16px;margin:4px 0}
+.output-label button{margin-left:12px}
+.tail-toggle{margin:8px 16px}
+.recorded-diff code{display:block;white-space:pre}
+.recorded-diff code>span{white-space:pre}
+.diff-added{color:var(--ok)}
+.diff-removed{color:var(--bad)}
+.output-full pre{max-height:560px}

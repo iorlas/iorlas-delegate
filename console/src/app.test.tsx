@@ -94,3 +94,14 @@ it('leads overview with current workers, then attention, limits and shared-clock
   expect(screen.getByText(/Nothing running/)).toBeInTheDocument();
   expect(screen.getByText(/Ask your agent to delegate/)).toBeInTheDocument();
 });
+
+it('parses durable command routes independently of the session ID', async () => {
+  const command = session.activity.find(item => item.k === 'command')!;
+  location.hash = `#/session/${session.session_id}?cmd=${command.n}`;
+  vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: 'test' });
+  vi.spyOn(api, 'overview').mockResolvedValue(overview);
+  const detail = vi.spyOn(api, 'session').mockResolvedValue(session);
+  const { container } = render(<App/>);
+  await waitFor(() => expect(container.querySelector('.selected-command')).toBeInTheDocument());
+  expect(detail).toHaveBeenCalledWith(session.session_id, 0, expect.any(AbortSignal));
+});

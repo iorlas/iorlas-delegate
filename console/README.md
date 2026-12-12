@@ -35,3 +35,10 @@ model/harness, role or owner. Solid tokens are output + uncached input; cached i
 input + output. A session can belong to multiple fallback model groups; regrouped session counts sum those memberships.
 
 The sidebar reads the installed plugin version from `/api/ping`; the console package has a fixed private version.
+
+Command links use `#/session/<id>?cmd=<n>`, where `n` is the command’s first recorded activity line.
+Opening a link expands, highlights and focuses that command; unavailable recordings show a notice.
+In a session, `j`/`k` move between commands, `f` moves to the next failed command (wrapping), and `End` follows the latest activity.
+The `?` disclosure lists these shortcuts. Typing, modifier keys and selected text suspend shortcuts.
+Output previews show a bounded tail; “Show full tail” reveals up to 1,500 recorded characters, not omitted output.
+Recognizable unified diffs retain their `+`/`-` signs and offer a plain-text view.

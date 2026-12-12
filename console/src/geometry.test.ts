@@ -67,3 +67,9 @@ it('keeps measured zero speed and excludes nonfinite intervals and ratios', () =
   expect(turnSpeeds([{ ...turn, at: 0 }, { ...turn, at: Infinity }])).toEqual([]);
   expect(turnSpeeds([{ ...turn, at: 0 }, { ...turn, at: Number.MIN_VALUE, out: Number.MAX_VALUE }])).toEqual([]);
 });
+
+it('keeps the first activity line as the durable command number through completion', () => {
+  const initial = { n: 2, k: 'command' as const, s: 'running' as const, at: 10, t: 'run', id: 'stable' };
+  const finished = { ...initial, n: 9, s: 'finished' as const, reason: 'ok' as const };
+  expect(steps([initial, finished])[0]).toMatchObject({ n: 2, s: 'finished', reason: 'ok' });
+});

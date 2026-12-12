@@ -1,4 +1,5 @@
 import { plural } from './polish';
+import { Icon } from './icons';
 import { useEffect, useState } from 'react';
 import { api } from './api';
 import { QuotaLimits } from './components';
@@ -30,7 +31,7 @@ export function Spend({ overview }: { overview: Overview }) {
   const max = Math.max(1, ...daily.map(entries => entries.reduce((sum, entry) => sum + volume(entry), 0)));
   const total = data ? volume(data.totals) : 0;
   return <div className="page spend">
-    <header className="page-header"><p className="eyebrow">Tokens from every attempt</p><h1>Spend</h1>
+    <header className="page-header"><p className="eyebrow">Tokens from every attempt</p><h1><Icon name="spend"/>Spend</h1>
       <p className="muted">Reported usage, including failed attempts. Input includes its cached portion.</p></header>
     <div className="spend-top"><div>
       <div className="range" role="group" aria-label="Spend period">
@@ -65,7 +66,7 @@ export function Spend({ overview }: { overview: Overview }) {
     <div className="spend-table"><table><caption>Reported tokens by {by === 'owner_label' ? 'owner' : by}</caption>
       <thead><tr>{['Group', 'Sessions', 'In (% cached)', 'Out', 'Share of total'].map(label =>
         <th key={label} scope="col">{label}</th>)}</tr></thead>
-      <tbody>{groups.map(group => <tr key={group.label}><th scope="row">{group.label}</th>
+      <tbody>{groups.map(group => <tr key={group.label}><th scope="row">{by === 'model' && <Icon name="model"/>}{group.label}</th>
         <td>{count(group.sessions)}</td><td>{count(group.in)} ({percent(group.cached, group.in).toFixed(1)}% cached)</td>
         <td>{count(group.out)}</td><td>{percent(volume(group), total).toFixed(1)}%</td></tr>)}</tbody>
     </table></div>

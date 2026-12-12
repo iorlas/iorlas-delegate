@@ -6,13 +6,15 @@ import {
   activityKey, age, benign, duration, end, failed, live, modelLabel, number, resetDuration, start, stateLabel, steps, troubled,
 } from './model';
 import { api } from './api';
+import { Icon, commandIcon, issueIcon, stateIcon } from './icons';
+import { RecordedOutput } from './RecordedOutput';
 import { barLayout, groupIssues, issueEvidence, plural, quietLabel, stripSummary } from './polish';
 import { box, commandIntervals, gaps, position, turnSpeeds } from './geometry';
 
 export const SafeMarkdown = memo(function SafeMarkdown({ text }: { text: string }) {
   return <div className="markdown"><Markdown remarkPlugins={[remarkGfm]} components={{
     img: ({ alt }) => <span className="muted">[image omitted{alt ? `: ${alt}` : ''}]</span>,
-    a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>,
+    a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}<Icon name="external"/></a>,
   }}>{text}</Markdown></div>;
 });
 export function Copy({ text, label = 'Copy' }: { text: string; label?: string }) {
@@ -26,12 +28,12 @@ export function Copy({ text, label = 'Copy' }: { text: string; label?: string })
     () => setStatus('Copied'), () => setStatus('Copy failed'),
   ) ?? setStatus('Copy unavailable');
   return <span className="copy-control">
-    <button onClick={copy}>{label}</button><span role="status">{status}</span>
+    <button onClick={copy}><Icon name="copy"/>{label}</button><span role="status">{status}</span>
   </span>;
 }
 export function StateBadge({ row }: { row: SessionRow }) {
   const problems = row.state === 'done' && row.problems.length ? 'state-problems' : '';
-  return <span className={`state state-${row.state} ${problems}`}>{stateLabel(row)}</span>;
+  return <span className={`state state-${row.state} ${problems}`}><Icon name={stateIcon(row.state)}/>{stateLabel(row)}</span>;
 }
 export function Tokens({ row }: { row: SessionRow }) {
   if (!row.tokens) return <span>unknown token usage</span>;
@@ -68,7 +70,7 @@ export function Issues({ issues, rows = [] }: { issues: Overview['issues']; rows
           {row && <span className="meta">{live(row) ? 'Current worker' : 'Historical session'}</span>}
         </div>
         {reasons.map((issue, i) => <div className="issue-reason" key={`${issue.kind}:${i}`}>
-          <span className="issue-kind">{issue.kind}</span>
+          <span className="issue-kind"><Icon name={issueIcon(issue.kind)}/>{issue.kind}</span>
           {['denied', 'crashed', 'failing'].includes(issue.kind) && session
             ? <IssueDetail issue={issue}/> : <span className="meta">{issue.text}</span>}
         </div>)}
@@ -123,7 +125,7 @@ export function Metrics({ data, now }: { data: Overview; now: number }) {
     <QuotaLimits quota={data.quota} now={now}/>
     <section className="speeds" aria-label="Measured speed"><h2 className="eyebrow">Measured speed</h2>
       {sampled.map(speed => <div className="speed-tile" key={`${speed.harness}:${speed.model}`}>
-        <span className="meta">{speed.harness} / {speed.model || 'default'}</span>
+        <span className="meta"><Icon name="model"/>{speed.harness} / {speed.model || 'default'}</span>
         <strong>{speed.tokens_per_s!.toFixed(1)} tokens/s median</strong>
         <small>{plural(speed.turns, 'turn')} · last {plural(speed.window_days, 'day')}</small>
       </div>)}
@@ -138,37 +140,59 @@ export function Metrics({ data, now }: { data: Overview; now: number }) {
 }
 interface TreeProps { rows: SessionRow[]; now: number; opened: string[]; selected?: string; compact?: boolean }
 function SessionLink({ row, now, opened, selected, compact }: Omit<TreeProps, 'rows'> & { row: SessionRow }) {
-  return <a className="session-row" href={`#/session/${row.session_id}`} aria-current={selected === row.session_id ? 'page' : undefined}>
+  return <a className={`session-row ${compact ? 'compact' : ''}`} href={`#/session/${row.session_id}`}
+    aria-current={selected === row.session_id ? 'page' : undefined}>
     <span className="row-title">
-      {troubled(row) && !opened.includes(row.session_id) && <span className="amber-dot" aria-label="Unopened problem"/>}
+      {!compact && troubled(row) && !opened.includes(row.session_id) && <span className="amber-dot" aria-label="Unopened problem"/>}
       {row.title || row.session_id}
     </span>
-    <span className="row-model">{modelLabel(row)}{!compact && ` · ${row.role} · ${row.effort}`}</span>
+    {compact ? <span className="compact-state">
+      <Icon name={stateIcon(row.state)}/><span>{stateLabel(row)} · </span>
+      <span aria-label="Elapsed">{duration(end(row, now) - start(row))}</span>
+    </span> : <>
+    <span className="row-model"><Icon name="model"/>{modelLabel(row)} · {row.role} · {row.effort}</span>
     <span className="row-state"><StateBadge row={row}/><span>
       elapsed {duration(end(row, now) - start(row))} · {quietLabel(row, now)
         ? <span className="warn">{quietLabel(row, now)}</span>
         : <>activity {row.last_activity_at ? age(row.last_activity_at, now) : 'unrecorded'}</>}
-    </span></span>
+    </span></span></>}
     {!compact && <span className="row-stats">
       <Tokens row={row}/> · {row.commands.failed} failed / {plural(row.commands.total, 'command')}
     </span>}
   </a>;
 }
 export function SessionTree({ rows, ...props }: TreeProps) {
-  const sorted = [...rows].sort((a, b) => Number(live(b)) - Number(live(a)) || b.created_at - a.created_at);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const sorted = [...rows].sort((a, b) => Number(live(b)) - Number(live(a))
+    || b.created_at - a.created_at || a.session_id.localeCompare(b.session_id));
   const roots = sorted.filter(row => !row.parent_id || !rows.some(r => r.session_id === row.parent_id));
   const groups = new Map<string, SessionRow[]>();
   for (const row of roots) groups.set(row.owner_label || 'Unknown owner', [...groups.get(row.owner_label || 'Unknown owner') ?? [], row]);
+  const descendants = (roots: SessionRow[], seen = new Set<string>()): SessionRow[] => roots.flatMap(row => {
+    if (seen.has(row.session_id)) return [];
+    seen.add(row.session_id);
+    return [row, ...descendants(sorted.filter(child => child.parent_id === row.session_id), seen)];
+  });
   const render = (row: SessionRow, ancestors: Set<string>): React.ReactNode => <li key={row.session_id}>
     <SessionLink row={row} {...props}/>
     {!ancestors.has(row.session_id) && sorted.some(r => r.parent_id === row.session_id) && <ul>
       {sorted.filter(r => r.parent_id === row.session_id).map(child => render(child, new Set([...ancestors, row.session_id])))}
     </ul>}
   </li>;
-  return <div className="session-tree">{[...groups].map(([owner, children]) => <details className="owner" key={owner} open>
-    <summary>{owner} <span className="muted">({children.length})</span></summary>
-    <ul>{children.map(row => render(row, new Set()))}</ul>
-  </details>)}</div>;
+  return <div className="session-tree">{[...groups].sort(([a], [b]) => a.localeCompare(b)).map(([owner, children]) => {
+    const workers = descendants(children);
+    return <details className="owner" key={owner} open={expanded[owner] ?? true}
+      onToggle={event => {
+        const value = event.currentTarget.open;
+        setExpanded(previous => (previous[owner] ?? true) === value ? previous : { ...previous, [owner]: value });
+      }}>
+      <summary>{owner} <span className="muted">({workers.length})</span>
+        {!props.compact && <span className="owner-counts"> · {workers.filter(live).length} running
+          {' · '}{workers.filter(troubled).length} with problems</span>}
+      </summary>
+      <ul>{children.map(row => render(row, new Set()))}</ul>
+    </details>;
+  })}</div>;
 }
 export function History({ rows, omitted = 0, ...props }: TreeProps & { omitted?: number }) {
   const [query, setQuery] = useState('');
@@ -183,26 +207,33 @@ export function History({ rows, omitted = 0, ...props }: TreeProps & { omitted?:
     {matches.length ? <SessionTree rows={matches} {...props}/> : <p className="muted empty-small">No matching sessions.</p>}
   </details>;
 }
-export const CommandCard = memo(function CommandCard({ item, offset }: { item: Activity; offset: number }) {
+export const CommandCard = memo(function CommandCard({ item, offset, sessionId, selected = false }: {
+  item: Activity; offset: number; sessionId?: string; selected?: boolean;
+}) {
   const [open, setOpen] = useState(failed(item));
   const [touched, setTouched] = useState(false);
   useEffect(() => { if (failed(item) && !touched) setOpen(true); }, [item.reason, item.x, item.s, touched]);
   const label = item.s === 'running' ? 'running' : benign(item) ? `${item.reason} · neutral` : item.reason ?? 'unknown';
-  return <details id={`activity-${activityKey(item)}`} className={`command ${failed(item) ? 'failed' : ''}`} open={open}
+  return <details id={`activity-${activityKey(item)}`}
+    className={`command ${failed(item) ? 'failed' : ''} ${selected ? 'selected-command' : ''}`} open={open}
     onToggle={e => {
       const value = e.currentTarget.open;
       if (value !== open) { setTouched(true); setOpen(value); }
     }}>
     <summary>
-      <span aria-hidden="true">{failed(item) ? '×' : item.reason === 'ok' ? '✓' : '·'}</span><code>{item.t}</code>
+      <Icon name={commandIcon(item)}/><code>{item.t}</code>
       <span className="command-meta">
-        {label} · +{duration(item.at - offset)}{item.d != null ? ` · ${duration(item.d / 1000)}` : ''}
-        {' · '}{item.x == null ? 'exit unknown' : `exit ${item.x}`}
+        <span>{label}</span><span>+{duration(item.at - offset)}</span>
+        <span>{item.d != null ? `duration ${duration(item.d / 1000)}` : 'duration unrecorded'}</span>
+        <span>{item.x == null ? 'exit unknown' : `exit ${item.x}`}{benign(item) ? ' (neutral)' : ''}</span>
+        <span>{item.o === undefined ? 'size unrecorded' : `${item.o.length.toLocaleString()} recorded chars`}</span>
       </span>
     </summary>
-    <pre>{item.o === undefined ? 'no output recorded' : item.o || '(empty output)'}</pre>
+    <RecordedOutput output={item.o}/>
     {item.cut && <p className="cut-note">cut · showing the recorded output tail (up to 1,500 characters)</p>}
+    <div className="command-actions"><Copy text={item.t} label="Copy command"/>
     <Copy text={item.o ?? ''} label="Copy output"/>
+    {sessionId && <Copy text={`${location.href.split('#')[0]}#/session/${sessionId}?cmd=${item.n}`} label="Copy link"/>}</div>
   </details>;
 });
 function Axis({ from, to, elapsed = false }: { from: number; to: number; elapsed?: boolean }) {
