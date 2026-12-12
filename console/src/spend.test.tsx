@@ -130,9 +130,9 @@ it('scales measured segments within the chart when the same day also has unknown
     { ...fixture.rows[0], day, in: 1000, out: 200 },
     { ...fixture.rows[0], day, model: 'unknown', in: null, out: null },
   ] });
-  const { container } = render(<Spend overview={overview as Overview}/>);
+  render(<Spend overview={overview as Overview}/>);
   await screen.findByRole('rowheader', { name: 'GPT-6.1 Sol · Codex' });
-  const segments = [...container.querySelectorAll<HTMLElement>('.spend-segment')];
+  const segments = screen.getAllByRole('img').flatMap(track => [...track.children] as HTMLElement[]);
   expect(segments).toHaveLength(1);
   expect(segments[0].style.width).toBe('100%');
 });
@@ -147,13 +147,14 @@ it('shows the known total, known shares and partial day bars alongside entirely 
   vi.spyOn(api, 'spend').mockResolvedValue({ ...fixture, rows, totals: { ...fixture.totals,
     in: 1000, out: 500, cached: 600, unknown_sessions: 2, top_session_tokens: [600, 600, 300],
   } });
-  const { container } = render(<Spend overview={{ ...overview, rows: [], history_truncated: true } as Overview}/>);
+  render(<Spend overview={{ ...overview, rows: [], history_truncated: true } as Overview}/>);
   await screen.findByRole('rowheader', { name: 'partial · Codex' });
   expect(screen.getByText(/≥ 1,500 tokens · 2 sessions with unknown usage/)).toBeInTheDocument();
   expect(screen.getByText('Top 3 sessions = 100% of known usage.')).toBeInTheDocument();
   expect(screen.getByText('80%')).toBeInTheDocument();
   expect(screen.getByText('20%')).toBeInTheDocument();
-  expect(container.querySelectorAll('.spend-segment')).toHaveLength(2);
-  expect(container.querySelector('.partial-day')).toBeInTheDocument();
+  const track = screen.getAllByRole('img').find(el => el.getAttribute('aria-label')?.startsWith(day))!;
+  expect(track.children).toHaveLength(2);
+  expect(track).toHaveAccessibleName(/partial.*≥ 300 tokens.*missing.*unknown tokens/);
   expect(screen.getByRole('rowheader', { name: 'missing · Codex' }).closest('tr')).toHaveTextContent('unknown');
 });
