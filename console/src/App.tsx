@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { History, Issues, Metrics, SessionTree, Swimlanes, TimelineDefinitions } from './components';
 import { api } from './api';
+import { Icon } from './icons';
 import { plural } from './polish';
 import { age, live } from './model';
 import { useClock, useConsoleData } from './polling';
@@ -19,7 +20,10 @@ function route() {
   }
   if (hash === '#/spend') return { view: 'spend' };
   if (hash.startsWith('#/session/')) {
-    try { return { view: 'session', id: decodeURIComponent(hash.slice(10)) }; }
+    try {
+      const [id, query] = hash.slice(10).split('?');
+      return { view: 'session', id: decodeURIComponent(id), cmd: new URLSearchParams(query).get('cmd') ?? undefined };
+    }
     catch { return { view: 'session', id: 'invalid' }; }
   }
   // Preserve existing links shared by the delegate tools.
@@ -54,8 +58,8 @@ function Sidebar({ current, running, rows, now, opened, loading, theme, version,
     <div className="brand"><span aria-hidden="true">✻</span> Delegate</div>
     <p className="sidebar-caption">A quiet view of delegated work.</p>
     <nav aria-label="Console">
-      <a href="#/" aria-current={current.view === 'overview' ? 'page' : undefined}>Overview</a>
-      <a href="#/spend" aria-current={current.view === 'spend' ? 'page' : undefined}>Spend</a>
+      <a href="#/" aria-current={current.view === 'overview' ? 'page' : undefined}><Icon name="overview"/>Overview</a>
+      <a href="#/spend" aria-current={current.view === 'spend' ? 'page' : undefined}><Icon name="spend"/>Spend</a>
     </nav>
     <div className="session-nav">
       <h2 className="section-heading">Running <span className="muted">{running.length}</span></h2>
@@ -81,7 +85,7 @@ export function OverviewPage({ data, running, now, opened }: {
       </p>
     </header>
     <section className="workers" aria-label="Current workers">
-      {running.length ? <SessionTree rows={running} now={now} opened={opened} compact/> :
+      {running.length ? <SessionTree rows={running} now={now} opened={opened}/> :
         !data.rows.length && <p className="muted">No sessions yet. Ask your agent to delegate something.</p>}
     </section>
     <Issues issues={data.issues} rows={data.rows}/><Metrics data={data} now={now}/>
@@ -100,7 +104,8 @@ function Page({ current, state, now, running, opened }: {
       <p>It may have been removed. <a href="#/">Back to overview</a></p>
     </div>;
     if (state.session?.session_id === current.id && state.session && state.overview) return <SessionView
-      key={current.id} session={state.session} overview={state.overview} now={now} disconnected={state.disconnected}/>;
+      key={current.id} session={state.session} overview={state.overview} now={now}
+      disconnected={state.disconnected} commandTarget={current.cmd}/>;
     return <div className="center-state"><h1>Session unavailable</h1><p>Waiting for the server to reconnect.</p></div>;
   }
   if (!state.overview) return <div className="center-state">

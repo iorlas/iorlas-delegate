@@ -8,7 +8,7 @@ import type { Overview, Session } from './types';
 import overviewFixture from '../fixtures/overview.json';
 import sessionFixture from '../fixtures/session.json';
 const overview = overviewFixture as Overview, session = sessionFixture as Session;
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); window.getSelection()?.removeAllRanges(); });
 it('shows silence honestly, stops safely, and disables Stop while disconnected', async () => {
   const stop = vi.spyOn(api, 'stop').mockResolvedValue({ survivors: [], uncertain: true });
   const running = { ...session, state: 'running' as const, ended_at: null, last_activity_at: overview.now - 180 };
@@ -38,6 +38,7 @@ it('keeps focused command cards, selection and scroll across polling updates; En
   expect(scroll.scrollTop).toBe(100); expect(summary).toHaveFocus(); expect(window.getSelection()!.toString()).toBe(selected);
   const input = document.createElement('input'); container.append(input);
   fireEvent.keyDown(input, { key: 'End' }); expect(scroll.scrollTop).toBe(100);
+  window.getSelection()!.removeAllRanges();
   fireEvent.keyDown(window, { key: 'End' }); expect(scroll.scrollTop).toBe(2000);
 });
 it('loads ledger details through incremental API and toggles absolute / percent coverage', async () => {
@@ -163,4 +164,40 @@ it('follows appended live activity only while the reader is at the bottom', () =
   rerender(<SessionView session={{ ...running, next: running.next + 1, activity: [...running.activity] }}
     overview={overview} now={overview.now} disconnected={false}/>);
   expect(scroll.scrollTop).toBe(2300);
+});
+
+it('resolves delayed command links, highlights and focuses once across subsequent polls', () => {
+  const command = session.activity.find(item => item.k === 'command')!;
+  const scroll = vi.fn(); HTMLElement.prototype.scrollIntoView = scroll;
+  const { container, rerender } = render(<SessionView session={{ ...session, activity: [] }}
+    overview={overview} now={overview.now} disconnected={false} commandTarget={String(command.n)}/>);
+  expect(screen.getByText(/Linked command is unavailable/)).toBeInTheDocument();
+  rerender(<SessionView session={session} overview={overview} now={overview.now}
+    disconnected={false} commandTarget={String(command.n)}/>);
+  const card = container.querySelector('.selected-command') as HTMLDetailsElement;
+  expect(card.open).toBe(true); expect(card.querySelector('summary')).toHaveFocus();
+  expect(scroll).toHaveBeenCalledTimes(1);
+  rerender(<SessionView session={{ ...session, activity: [...session.activity], next: session.next + 1 }}
+    overview={overview} now={overview.now} disconnected={false} commandTarget={String(command.n)}/>);
+  expect(scroll).toHaveBeenCalledTimes(1);
+});
+it('navigates commands and failures while protecting typing, modifiers and selections', () => {
+  const { container } = render(<SessionView session={session} overview={overview} now={overview.now} disconnected={false}/>);
+  const cards = [...container.querySelectorAll<HTMLDetailsElement>('.command')];
+  fireEvent.keyDown(window, { key: 'j' }); expect(cards[0].querySelector('summary')).toHaveFocus();
+  fireEvent.keyDown(window, { key: 'j' }); expect(cards[1].querySelector('summary')).toHaveFocus();
+  fireEvent.keyDown(window, { key: 'k' }); expect(cards[0].querySelector('summary')).toHaveFocus();
+  fireEvent.keyDown(window, { key: 'f' });
+  expect(container.querySelector('.selected-command')).toHaveClass('failed');
+  const active = document.activeElement;
+  const range = document.createRange(); range.selectNodeContents(active!);
+  window.getSelection()!.removeAllRanges(); window.getSelection()!.addRange(range);
+  fireEvent.keyDown(window, { key: 'j' }); expect(document.activeElement).toBe(active);
+  window.getSelection()!.removeAllRanges();
+  fireEvent.keyDown(window, { key: 'j', ctrlKey: true }); expect(document.activeElement).toBe(active);
+  const input = document.createElement('textarea'); container.append(input);
+  fireEvent.keyDown(input, { key: 'k' }); expect(document.activeElement).toBe(active);
+  const editable = document.createElement('div'); editable.setAttribute('contenteditable', ''); container.append(editable);
+  fireEvent.keyDown(editable, { key: 'j' }); expect(document.activeElement).toBe(active);
+  expect(screen.getByLabelText('Keyboard shortcuts')).toBeInTheDocument();
 });

@@ -2,7 +2,8 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import type { Activity, Overview, Session } from './types';
 import { plural } from './polish';
 import { api } from './api';
-import { activityKey, age, duration, end, live, modelLabel, start, steps } from './model';
+import { Icon } from './icons';
+import { activityKey, age, duration, end, failed, live, modelLabel, start, steps } from './model';
 import { CommandCard, Copy, SafeMarkdown, SessionStrip, StateBadge, Swimlanes, Tokens, TurnChart } from './components';
 const Message = memo(function Message({ item }: { item: Activity }) {
   return <article id={`activity-${activityKey(item)}`} className="message">
@@ -30,14 +31,16 @@ function Outcome({ session }: { session: Session }) {
     {session.answer ? <Answer text={session.answer}/> : <p className="muted">No closing answer recorded.</p>}
   </section>;
 }
-export function SessionView({ session, overview, now, disconnected }: {
-  session: Session; overview: Overview; now: number; disconnected: boolean;
+export function SessionView({ session, overview, now, disconnected, commandTarget }: {
+  session: Session; overview: Overview; now: number; disconnected: boolean; commandTarget?: string;
 }) {
   const [allProblems, setAllProblems] = useState(false);
   const [info, setInfo] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [stopNotice, setStopNotice] = useState('');
   const [jump, setJump] = useState(false);
+  const [selected, setSelected] = useState<number>();
+  const resolvedTarget = useRef<string | undefined>(undefined);
   const scroller = useRef<HTMLDivElement>(null);
   const sticky = useRef(live(session));
   const following = useRef(false);
@@ -66,11 +69,11 @@ export function SessionView({ session, overview, now, disconnected }: {
     if (el) { el.scrollTop = el.scrollHeight; sticky.current = true; setJump(false); }
   };
   const onCommand = (item: Activity) => {
-    sticky.current = false; setJump(true);
+    sticky.current = false; following.current = false; setJump(true); setSelected(item.n);
     const el = document.getElementById(`activity-${activityKey(item)}`);
     if (el instanceof HTMLDetailsElement) el.open = true;
-    el?.scrollIntoView({ block: 'center' });
-    el?.querySelector('summary')?.focus();
+    el?.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+    el?.querySelector('summary')?.focus({ preventScroll: true });
   };
   useLayoutEffect(() => {
     if (sticky.current && (live(session) || wasLive.current || following.current)) jumpToLatest();
@@ -81,15 +84,29 @@ export function SessionView({ session, overview, now, disconnected }: {
     wasLive.current = live(session);
     rememberPosition();
   }, [session.next, session.answer, session.activity, session.state]);
+  useLayoutEffect(() => {
+    if (commandTarget === undefined) { resolvedTarget.current = undefined; return; }
+    if (resolvedTarget.current === commandTarget) return;
+    const item = items.find(item => item.k === 'command' && String(item.n) === commandTarget);
+    if (item) { onCommand(item); resolvedTarget.current = commandTarget; }
+  }, [commandTarget, items]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const editing = event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable="true"]');
-      if (event.key === 'End' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !editing) {
-        event.preventDefault(); jumpToLatest(true);
-      }
+      const editing = event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]');
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || editing || window.getSelection()?.toString()) return;
+      if (event.key === 'End') { event.preventDefault(); jumpToLatest(true); return; }
+      if (!['j', 'k', 'f'].includes(event.key)) return;
+      const commands = items.filter(item => item.k === 'command');
+      const focused = document.activeElement?.closest('.command');
+      const index = commands.findIndex(item => focused ? focused.id === `activity-${activityKey(item)}` : item.n === selected);
+      const target = event.key === 'f'
+        ? [...commands.slice(index + 1), ...commands.slice(0, index + 1)].find(failed)
+        : commands[index < 0 ? (event.key === 'k' ? commands.length - 1 : 0)
+          : Math.max(0, Math.min(commands.length - 1, index + (event.key === 'j' ? 1 : -1)))];
+      if (target) { event.preventDefault(); onCommand(target); }
     };
     addEventListener('keydown', onKey); return () => removeEventListener('keydown', onKey);
-  }, []);
+  }, [items, selected]);
   async function stop() {
     if (stopping || disconnected) return;
     setStopping(true);
@@ -115,12 +132,13 @@ export function SessionView({ session, overview, now, disconnected }: {
             </button>
           </li>}
         </ul>
-        <p className="meta">{modelLabel(session)} · {session.effort} · <Tokens row={session}/></p>
+        <p className="meta"><Icon name="model"/>{modelLabel(session)} · {session.effort} · <Tokens row={session}/></p>
       </div>
       <div className="header-actions">
         <button aria-expanded={info} onClick={() => setInfo(value => !value)}>Info</button>
         {live(session) && <button className="stop" disabled={disconnected || stopping || session.stop_requested}
-          onClick={() => void stop()}>{stopping ? 'Sending stop…' : session.stop_requested ? 'Stop requested' : 'Stop'}</button>}
+          onClick={() => void stop()}><Icon name="stop"/>
+          {stopping ? 'Sending stop…' : session.stop_requested ? 'Stop requested' : 'Stop'}</button>}
       </div>
     </header>
     <div role="status" aria-live="polite">
@@ -161,10 +179,17 @@ export function SessionView({ session, overview, now, disconnected }: {
           <Swimlanes rows={overview.rows} now={now} session={session} onCommand={onCommand}/>
         </details>
         <section aria-label="Activity story"><h2 className="story-heading">Activity</h2>
+          <details className="shortcut-hint"><summary aria-label="Keyboard shortcuts">?</summary>
+            <p><kbd>j</kbd> next command · <kbd>k</kbd> previous · <kbd>f</kbd> next failed · <kbd>End</kbd> latest</p>
+            <p>Shortcuts pause while typing or selecting text.</p>
+          </details>
+          {commandTarget !== undefined && !items.some(item => item.k === 'command' && String(item.n) === commandTarget)
+            && <p className="notice warn" role="status">Linked command is unavailable in the loaded recording.</p>}
           {session.capped && <p className="notice warn">Recording capped. Some activity is unavailable; gaps are unobserved.</p>}
           {!items.length && <p className="muted">No activity recorded yet.</p>}
           {items.map(item => item.k === 'command'
-            ? <CommandCard key={activityKey(item)} item={item} offset={start(session)}/>
+            ? <CommandCard key={activityKey(item)} item={item} offset={start(session)}
+              sessionId={session.session_id} selected={item.n === selected}/>
             : <Message key={activityKey(item)} item={item}/>)}
         </section>
         {live(session) && session.answer && <Answer text={session.answer}/>}

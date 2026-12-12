@@ -199,10 +199,12 @@ it('keeps narrow state labels whole, outside bars, with complete accessible timi
   expect(container.querySelector('.span')).toHaveAttribute('aria-label',
     expect.stringMatching(/done with problems · start .* · end .* · duration 1s/));
 });
-it('shows quiet sidebar status in amber and omits the redundant owner prefix', () => {
+it('keeps sidebar navigation compact and omits the redundant owner prefix', () => {
   render(<SessionTree rows={[{ ...session, state: 'running', started_at: data.now - 180, last_activity_at: data.now - 120 }]}
     now={data.now} opened={[]} compact/>);
-  expect(screen.getByText('quiet 2m')).toHaveClass('warn');
+  expect(screen.queryByText('quiet 2m')).toBeNull();
+  expect(screen.queryByText(/codex \/ /)).toBeNull();
+  expect(screen.getByText('running ·')).toBeVisible();
   expect(screen.getByText(/Console release/).closest('summary')).not.toHaveTextContent('Orchestrator ·');
 });
 
@@ -286,4 +288,87 @@ it('shows measured median speed with its sample count and actual observation win
   expect(screen.queryByText('0.0 tokens/s median')).toBeNull();
   rerender(<Metrics data={{ ...data, speed: [] }} now={data.now}/>);
   expect(screen.getByText('No measured speed yet.')).toBeInTheDocument();
+});
+
+it('counts nested workers, preserves owner collapse and keeps group order across polls', () => {
+  const root = { ...session, session_id: 'root', parent_id: null, owner_label: 'Alpha', state: 'running' as const };
+  const child = { ...root, session_id: 'child', parent_id: 'root' };
+  const grandchild = { ...child, session_id: 'grandchild', parent_id: 'child', state: 'failed' as const };
+  const other = { ...root, session_id: 'other', owner_label: 'Zulu', created_at: root.created_at + 1 };
+  const rows = [root, child, grandchild, other];
+  const { container, rerender } = render(<SessionTree rows={rows} now={data.now} opened={[]}/>);
+  const groups = container.querySelectorAll<HTMLDetailsElement>('.owner');
+  expect(groups[0].querySelector('summary')).toHaveTextContent('Alpha (3)');
+  expect(groups[0].querySelector('summary')).toHaveTextContent('2 running');
+  expect(groups[0].querySelectorAll('.session-row')).toHaveLength(3);
+  groups[0].open = false; fireEvent(groups[0], new Event('toggle'));
+  rerender(<SessionTree rows={[...rows].reverse()} now={data.now + 2} opened={[]}/>);
+  expect(container.querySelector('.owner')).toBe(groups[0]);
+  expect(groups[0].open).toBe(false);
+});
+it('shows detailed worker evidence only in the main tree', () => {
+  const { container, rerender } = render(<SessionTree rows={[session]} now={data.now} opened={[]} compact/>);
+  expect(container.querySelector('.row-model, .row-stats, .row-state')).toBeNull();
+  expect(container.querySelector('.compact-state')).toHaveTextContent('done with problems');
+  rerender(<SessionTree rows={[session]} now={data.now} opened={[]}/>);
+  expect(container.querySelector('.row-model')).toHaveTextContent(session.harness);
+  expect(container.querySelector('.row-stats')).toHaveTextContent('failed');
+});
+
+it('separates metadata from command text and copies the exact command and durable link', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  const { container } = render(<CommandCard item={{ ...base, d: 1200, reason: 'no_match', x: 1 }}
+    offset={90} sessionId={session.session_id}/>);
+  const card = container.querySelector('details')!;
+  card.open = true; fireEvent(card, new Event('toggle'));
+  expect(container.querySelector('summary > code')).toHaveTextContent('COMMAND HEADER');
+  const meta = container.querySelector('.command-meta')!;
+  expect(meta).toHaveTextContent('duration 1s'); expect(meta).toHaveTextContent('exit 1 (neutral)');
+  expect(meta).toHaveTextContent('13 recorded chars');
+  fireEvent.click(screen.getByRole('button', { name: 'Copy command' }));
+  expect(writeText).toHaveBeenLastCalledWith(base.t);
+  await screen.findByText('Copied');
+  fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
+  expect(writeText).toHaveBeenLastCalledWith(`${location.href.split('#')[0]}#/session/${session.session_id}?cmd=0`);
+});
+it('bounds a long output preview and exposes only the recorded full tail on demand', () => {
+  const output = Array.from({ length: 40 }, (_, i) => `line ${i} with evidence`).join('\n');
+  const { container, rerender } = render(<CommandCard item={{ ...base, o: output }} offset={90}/>);
+  expect(container.querySelector('pre')!.textContent!.length).toBeLessThanOrEqual(600);
+  expect(container.querySelector('pre')).not.toHaveTextContent('line 0 with evidence');
+  fireEvent.click(screen.getByRole('button', { name: 'Show full tail' }));
+  expect(container.querySelector('pre')!.textContent).toBe(output);
+  fireEvent.click(screen.getByRole('button', { name: 'Show less tail' }));
+  expect(container.querySelector('pre')!.textContent!.length).toBeLessThanOrEqual(600);
+  rerender(<CommandCard item={{ ...base, o: 'x'.repeat(10000) }} offset={90}/>);
+  fireEvent.click(screen.getByRole('button', { name: 'Show full tail' }));
+  expect(container.querySelector('pre')!.textContent).toHaveLength(1500);
+  expect(screen.getByText(/Display limited/)).toBeInTheDocument();
+});
+it('renders recognizable recorded diffs with signs and a plain text fallback', () => {
+  const output = '--- a/file\n+++ b/file\n@@ -1 +1 @@\n-old <script>\n+new <img>';
+  const { container, rerender } = render(<CommandCard item={{ ...base, o: output, cut: true }} offset={90}/>);
+  expect(container.querySelector('.diff-added')).toHaveTextContent('+++ b/file');
+  expect(container.querySelector('.diff-removed')).toHaveTextContent('--- a/file');
+  expect(container.querySelector('script, img')).toBeNull();
+  expect(screen.getByText(/partial evidence/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Plain text' }));
+  expect(container.querySelector('pre')!.textContent).toBe(output);
+  expect(container.querySelector('.recorded-diff')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Diff view' }));
+  expect(container.querySelector('.recorded-diff')).toBeInTheDocument();
+  rerender(<CommandCard item={{ ...base, o: '+a partial fragment\n-not a recognizable diff' }} offset={90}/>);
+  expect(container.querySelector('.recorded-diff')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Plain text' })).toBeNull();
+});
+
+it('distinguishes empty recorded output from missing output without a full-tail toggle', () => {
+  const { container, rerender } = render(<CommandCard item={{ ...base, o: '' }} offset={90}/>);
+  expect(container.querySelector('pre')).toHaveTextContent('(empty output)');
+  expect(container.querySelector('.command-meta')).toHaveTextContent('0 recorded chars');
+  expect(screen.queryByRole('button', { name: 'Show full tail' })).toBeNull();
+  rerender(<CommandCard item={{ ...base, o: undefined }} offset={90}/>);
+  expect(container.querySelector('pre')).toHaveTextContent('no output recorded');
+  expect(container.querySelector('.command-meta')).toHaveTextContent('size unrecorded');
 });

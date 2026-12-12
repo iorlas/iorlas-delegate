@@ -21,7 +21,10 @@ export const activityKey = (item: Activity) => item.id ? `${item.k}:${item.id}` 
 // Lines are append-only; a command's completion line updates its original card.
 export function steps(items: Activity[]): Activity[] {
   const result = new Map<string, Activity>();
-  for (const item of items) { const key = activityKey(item); result.set(key, { ...result.get(key), ...item }); }
+  for (const item of items) {
+    const key = activityKey(item), previous = result.get(key);
+    result.set(key, { ...previous, ...item, n: previous?.n ?? item.n });
+  }
   return [...result.values()];
 }
 export function appendSession(previous: Session | undefined, incoming: Session): Session {
