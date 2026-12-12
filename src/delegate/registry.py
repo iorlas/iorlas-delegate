@@ -203,6 +203,8 @@ class Registry:
                     "reported": self.file(directory, "reported").exists(),
                     "answer_preview": (result.get("summary", {}).get("text") or "")[:300],
                     "outcome": result.get("outcome"),
+                    "harness_version": result.get("harness_version", ""),
+                    "harness_update": result.get("harness_update"),
                     "full_answer": str(result_path) if len(result.get("summary", {}).get("text") or "") > ANSWER else None,
                     "tokens": result.get("tokens") or token_counts(total_usage(result)),
                     "usage_incomplete": result.get("usage_incomplete"),

@@ -7,8 +7,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 import hermetic  # noqa: F401
+from any_agent.readiness import Readiness
+from any_agent.version import harness_version
 
-from delegate import evidence, routing, worker
+from delegate import console, evidence, routing, worker
 from delegate.registry import Registry, Request
 from delegate.server import run_request
 from delegate.worker import agent
@@ -48,11 +50,38 @@ class Fallback(unittest.TestCase):
                 "delegate.harnesses.make",
                 side_effect=lambda name, env, root: (agent.CodexHarness if name == "codex" else self.real_harness)(env=env),
             ),
-            patch("delegate.harnesses.ready", return_value=(True, "", "/fake/cli"), side_effect=readiness),
+            patch("delegate.harnesses.ready",
+                return_value=(True, "", Readiness(state="ready", executable="/fake/cli")), side_effect=readiness),
             patch("delegate.worker.agent.run", side_effect=run),
         ):
             worker.execute(directory)
         return directory, self.registry.read(directory, "result.json"), seen
+
+    def test_unsupported_model_retains_version_and_complete_upgrade_advice(self):
+        versions = harness_version("codex", "0.1.0", "0.2.0")
+        probe = Readiness(state="ready", executable="/fake/cli", version="0.1.0", harness_version=versions)
+        for reported in ("", "0.1.1"):
+            with self.subTest(reported=reported):
+                directory, result, seen = self.execute(
+                    [agent.Summary(rc=1, vendor="model_not_found", harness_version=reported)],
+                    readiness=lambda *args: (True, "", probe),
+                )
+                version = reported or "0.1.0"
+                advice = f"model unsupported by codex {version}; upgrade: codex update; then retry"
+                self.assertEqual(len(seen), 1)
+                self.assertEqual(result["state"], "failed")
+                self.assertEqual(result["harness_version"], version)
+                self.assertEqual(result["harness_update"]["latest"], "0.2.0")
+                self.assertEqual(result["outcome"]["reason"], "model_unsupported")
+                self.assertIn(advice, result["outcome"]["detail"])
+                self.assertIn("model_not_found", result["outcome"]["detail"])
+                self.assertEqual(result["attempts"][0]["harness_version"], version)
+                row = self.registry.status(directory.name)
+                self.assertEqual(row["harness_version"], version)
+                self.assertIn(advice, evidence.result_text(row))
+                api = console.Data(self.registry).row(row)
+                self.assertEqual(api["harness_version"], version)
+                self.assertTrue(api["harness_update"]["behind"])
 
     def test_limits_with_partial_work_fall_back_and_preserve_attempts(self):
         first = agent.Summary(rc=1, vendor="rate limit exceeded", work=True, text="edited a file", res={"ref": "old-ref"})
@@ -83,7 +112,7 @@ class Fallback(unittest.TestCase):
             with (
                 self.subTest(cleanup_error=cleanup_error),
                 patch("delegate.harnesses.make", return_value=harness),
-                patch("delegate.harnesses.ready", return_value=(True, "", "/fake/cli")),
+                patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/cli"))),
                 patch("delegate.worker.agent.run", side_effect=KeyboardInterrupt) as run,
                 # Hook setup first clears stale overlay state; inject failure only at final cleanup.
                 patch.object(harness, "cleanup", side_effect=[None, cleanup_error]) as cleanup,
@@ -174,7 +203,7 @@ class Fallback(unittest.TestCase):
 
     def test_candidates_becoming_unavailable_are_recorded_and_skipped(self):
         def ready(harness, model, env):
-            return model == "claude-opus-5-5", "login expired", "/fake/cli"
+            return model == "claude-opus-5-5", "login expired", Readiness(state="ready", executable="/fake/cli")
 
         directory, result, seen = self.execute([agent.Summary(rc=0, res={"ref": "last-ref"})], readiness=ready)
         self.assertEqual(result["state"], "done")
@@ -184,7 +213,7 @@ class Fallback(unittest.TestCase):
         self.assertEqual(self.registry.status(directory.name)["vendor_ref"], "last-ref")
 
     def test_named_limit_chain_exhausts_same_tier_and_keeps_build_permissions(self):
-        with patch("delegate.harnesses.ready", return_value=(True, "", "/fake/cli")):
+        with patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/cli"))):
             request = run_request({"role": "build", "model": "opus"}, str(Path.home()))
         request = replace(request, brief=str(self.brief))
         summaries = [agent.Summary(rc=1, vendor="rate limit exceeded") for _ in range(4)]

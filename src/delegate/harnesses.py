@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import any_agent as agent
-from any_agent.readiness import readiness
+from any_agent.readiness import Readiness, readiness
 
 NAMES = ("codex", "deepseek", "grok", "claude", "opencode", "zai", "pi")
 PROFILES = {
@@ -36,10 +36,10 @@ def make(
     raise ValueError("unknown harness: " + name)
 
 
-def ready(name: str, model: str, env: dict[str, str]) -> tuple[bool, str, str]:
+def ready(name: str, model: str, env: dict[str, str]) -> tuple[bool, str, Readiness]:
     evidence = readiness(make(name, env), env, model=model)
     if evidence.state == "ready":
-        return True, "", evidence.executable or ""
+        return True, "", evidence
     if name == "pi" and evidence.state == "unverified":
-        return True, "provider login unverified: " + evidence.reason, evidence.executable or ""
-    return False, evidence.reason, ""
+        return True, "provider login unverified: " + evidence.reason, evidence
+    return False, evidence.reason, evidence

@@ -21,7 +21,7 @@ ACTIVE = {"running", "launching"}
 DAY = 86400
 FIELDS = (
     "session_id", "parent_id", "title", "state", "host", "harness", "model", "actual_model", "requested", "effort", "role",
-    "created_at", "started_at", "ended_at",
+    "created_at", "started_at", "ended_at", "harness_version", "harness_update",
 )
 
 

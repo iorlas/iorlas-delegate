@@ -8,6 +8,7 @@ from typing import Any
 from unittest.mock import patch
 
 import hermetic  # noqa: F401
+from any_agent.readiness import Readiness
 
 from delegate import harnesses, worker
 from delegate.registry import Registry, Request
@@ -50,7 +51,7 @@ class Profiles(unittest.TestCase):
                 return agent.RunOutcome(rc=0, summary=agent.Summary(rc=0, res={"ref": "saved"}))
 
             with (
-                patch("delegate.harnesses.ready", return_value=(True, "", "/fake/opencode")),
+                patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/opencode"))),
                 patch("delegate.harnesses.make", side_effect=make),
                 patch("delegate.worker.agent.run", side_effect=run),
             ):

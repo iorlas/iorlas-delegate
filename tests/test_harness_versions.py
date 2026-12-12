@@ -1,0 +1,60 @@
+"""Release advice stays advisory, cached and shared across model profiles."""
+
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import hermetic  # noqa: F401
+from any_agent.readiness import Readiness
+from any_agent.version import harness_version
+from any_agent.version_check import check_version
+
+from delegate import harnesses
+from delegate.server import models_text
+
+
+class HarnessVersions(unittest.TestCase):
+    def test_cached_release_checks_and_offline_misses_preserve_admission(self):
+        exe = Path.home() / "pi"
+        exe.write_text("#!/bin/sh\nprintf '1.8.0\\n'\n")
+        exe.chmod(0o755)
+        env = {"HOME": str(Path.home()), "PATH": str(exe.parent)}
+        fetch, clock = Mock(return_value="1.9.0"), Mock(return_value=100.0)
+
+        def check(kind, installed, env, **kwargs):
+            self.assertLessEqual(kwargs["timeout"], 1)
+            return check_version(kind, installed, env, fetch=fetch, now=clock)
+
+        with patch("any_agent.readiness.check_version", side_effect=check):
+            for latest, behind, stamp in (("1.9.0", True, 100.0), ("1.8.0", False, 3701.0),
+                                          (None, False, 7302.0)):
+                clock.return_value, fetch.return_value = stamp, latest
+                for _ in range(2):
+                    ok, reason, evidence = harnesses.ready("pi", "", env)
+                    self.assertTrue(ok)
+                    self.assertIn("login unverified", reason)
+                    self.assertEqual(evidence.version, "1.8.0")
+                    self.assertEqual(evidence.harness_version, harness_version("pi", "1.8.0", latest))
+                    assert evidence.harness_version is not None
+                    self.assertEqual(evidence.harness_version.behind, behind)
+            self.assertEqual(fetch.call_count, 3)
+
+    def test_models_groups_shared_opencode_profiles_and_exposes_exact_advice(self):
+        def probe(harness, env, **kwargs):
+            return Readiness(state="ready", version="1.0.0", executable="/cli",
+                             harness_version=harness_version(harness.kind, "1.0.0", "2.0.0"))
+
+        with patch("delegate.harnesses.readiness", side_effect=probe):
+            text = models_text()
+        for kind, command in (("codex", "codex update"), ("claude", "claude update"),
+                              ("opencode", "opencode upgrade"), ("pi", "pi update --self")):
+            line = f"{kind}: installed 1.0.0; latest 2.0.0; behind; upgrade: {command}"
+            self.assertEqual(text.count(line), 1)
+        self.assertNotIn("grok: installed", text)
+        self.assertIn("grok = grok/xai/grok-4.7", text)
+
+    def test_unknown_release_does_not_claim_behind_or_hide_upgrade_command(self):
+        with patch("delegate.harnesses.readiness", return_value=Readiness(state="not_ready", reason="absent")):
+            text = models_text()
+        self.assertIn("pi: installed unknown; latest unknown; upgrade: pi update --self", text)
+        self.assertNotIn("; behind", text)

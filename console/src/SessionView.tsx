@@ -145,6 +145,8 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
         </ul>
         <p className="meta" title={`${session.harness} / ${session.actual_model || session.model}; ${session.effort}`}>
           <Icon name="model"/>{modelLabel(session)} · {session.effort} effort · <Tokens row={session}/></p>
+        {session.harness_version && <p className="meta" title={session.harness_update?.upgrade || undefined}>
+          {session.harness} {session.harness_version}{session.harness_update?.behind && ' · behind'}</p>}
       </div>
       <div className="header-actions">
         {live(session) && <a className="button" href={`#/watch/${session.session_id}`}>Watch</a>}
