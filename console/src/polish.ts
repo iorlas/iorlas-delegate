@@ -1,9 +1,7 @@
+import { duration } from './humanize';
 import type { Activity, Issue, SessionRow } from './types';
 import { failed, live, start, steps } from './model';
 import { commandIntervals, union } from './geometry';
-
-export const plural = (count: number, singular: string, multiple = `${singular}s`) =>
-  `${count.toLocaleString()} ${count === 1 ? singular : multiple}`;
 
 // All coordinates and the conservative character estimate are in rendered pixels.
 export function barLayout(left: number, width: number, viewport: number, label: string) {
@@ -29,7 +27,7 @@ export function stripSummary(activity: Activity[], from: number, to: number) {
 
 export function quietLabel(row: SessionRow, now: number) {
   const seconds = now - (row.last_activity_at ?? start(row));
-  return live(row) && now - start(row) >= 120 && seconds >= 120 ? `quiet ${Math.floor(seconds / 60)}m` : null;
+  return live(row) && now - start(row) >= 120 && seconds >= 120 ? `No activity for ${duration(seconds)}` : null;
 }
 export function issueEvidence(activity: Activity[], kind: Issue['kind']) {
   const item = steps(activity).find(item => item.k === 'command' &&

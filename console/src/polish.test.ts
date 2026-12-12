@@ -1,5 +1,6 @@
+import { plural } from './humanize';
 import { describe, expect, it } from 'vitest';
-import { barLayout, issueEvidence, plural, quietLabel, stripSummary } from './polish';
+import { barLayout, issueEvidence, quietLabel, stripSummary } from './polish';
 import fixture from '../fixtures/session.json';
 import type { Activity, Session } from './types';
 const row = fixture as Session;
@@ -48,8 +49,8 @@ describe('console polish helpers', () => {
   it('marks only live sessions with two minutes of silence as quiet', () => {
     const live = { ...row, state: 'running' as const, started_at: 0, last_activity_at: 60 };
     expect(quietLabel(live, 179)).toBeNull();
-    expect(quietLabel(live, 180)).toBe('quiet 2m');
-    expect(quietLabel({ ...live, last_activity_at: null }, 120)).toBe('quiet 2m');
+    expect(quietLabel(live, 180)).toBe('No activity for 2 min');
+    expect(quietLabel({ ...live, last_activity_at: null }, 120)).toBe('No activity for 2 min');
     expect(quietLabel({ ...live, state: 'done' }, 300)).toBeNull();
   });
   it('finds the first matching failure or denial after merging updates', () => {

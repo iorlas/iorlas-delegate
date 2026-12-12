@@ -1,7 +1,9 @@
+import { reasonLabel } from './humanize';
+import { CopyButton } from './ui/CopyButton';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  CommandCard, Copy, History, Issues, Metrics, QuotaLimits, SafeMarkdown, SessionTree, Timeline, Tokens, TurnChart,
+  CommandCard, History, Issues, Metrics, QuotaLimits, SafeMarkdown, SessionTree, Timeline, Tokens, TurnChart,
 } from './components';
 import { markOpened, readOpened, useOpened } from './storage';
 import overviewFixture from '../fixtures/overview.json';
@@ -33,18 +35,18 @@ describe('command cards', () => {
     expect(container.querySelector('summary')).toHaveTextContent('COMMAND HEADER');
     expect(container.querySelector('pre')).toHaveTextContent('ACTUAL OUTPUT');
     expect(container.querySelector('pre')).not.toHaveTextContent('COMMAND HEADER');
-    expect(screen.getByText(/cut ·/)).toBeInTheDocument();
-    expect(container.querySelector('summary')).toHaveTextContent('failed');
+    expect(screen.getByText(/Only the last 1,500/)).toBeInTheDocument();
+    expect(container.querySelector('summary')).toHaveTextContent('did not succeed');
   });
   it.each(['no_match', 'differs', 'false'] as const)('marks %s as neutral despite exit 1, and keeps it collapsed', reason => {
     const { container } = render(<CommandCard item={{ ...base, reason, x: 1 }} offset={90}/>);
     expect(container.querySelector('details')).not.toHaveAttribute('open');
-    expect(container.querySelector('summary')).toHaveTextContent(`${reason} · neutral`);
+    expect(container.querySelector('summary')).toHaveTextContent(reasonLabel(reason));
     expect(container.querySelector('details')).not.toHaveClass('failed');
   });
   it('shows missing output and unknown exit honestly; successful cards are collapsed', () => {
     const { container, rerender } = render(<CommandCard item={{ ...base, o: undefined, x: null, reason: undefined }} offset={90}/>);
-    expect(container.querySelector('pre')).toHaveTextContent('no output recorded');
+    expect(container.querySelector('pre')).toHaveTextContent('No output was recorded.');
     expect(container.querySelector('summary')).toHaveTextContent('exit unknown');
     rerender(<CommandCard item={{ ...base, reason: 'ok', x: 0 }} offset={90}/>);
     expect(container.querySelector('details')).not.toHaveAttribute('open');
@@ -61,8 +63,8 @@ describe('overview navigation', () => {
   it('links each issue to its session and shows a calm empty state', () => {
     const { rerender } = render(<Issues issues={data.issues}/>);
     expect(screen.getAllByRole('link')[0]).toHaveAttribute('href', `#/session/${data.issues[0].session}`);
-    expect(screen.getByText('quiet')).toBeInTheDocument();
-    rerender(<Issues issues={[]}/>); expect(screen.getByText('No recorded issues')).toBeInTheDocument();
+    expect(screen.getByText('No activity has been recorded for a while.')).toBeInTheDocument();
+    rerender(<Issues issues={[]}/>); expect(screen.getByText('No issues have been recorded.')).toBeInTheDocument();
   });
   it('keeps History collapsed by default and searches title, owner and ID without losing state on polls', () => {
     const { container, rerender } = render(<History rows={data.rows} now={data.now} opened={[]}/>);
@@ -89,10 +91,10 @@ describe('overview navigation', () => {
   it('uses observed quota and keeps unsampled models behind disclosure', () => {
     const { rerender } = render(<Metrics data={data} now={data.now}/>);
     expect(screen.getAllByRole('progressbar')[0]).toHaveAttribute('value', '38');
-    expect(screen.getByText('48.2 tokens/s median')).toBeInTheDocument();
+    expect(screen.getByText('48 tokens/s median')).toBeInTheDocument();
     expect(screen.getByText(/without speed samples/).closest('details')).not.toHaveAttribute('open');
     rerender(<Metrics data={{ ...data, quota: null }} now={data.now}/>);
-    expect(screen.getByText('Limit data unavailable')).toBeInTheDocument();
+    expect(screen.getByText('Limit data is unavailable.')).toBeInTheDocument();
   });
 });
 describe('opened memory and copying', () => {
@@ -113,7 +115,7 @@ describe('opened memory and copying', () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     const answer = `${session.answer}${'x'.repeat(7000)}END`;
-    render(<Copy text={answer} label="Copy answer"/>);
+    render(<CopyButton text={answer} label="Copy answer"/>);
     fireEvent.click(screen.getByRole('button', { name: 'Copy answer' }));
     expect(writeText).toHaveBeenCalledWith(answer);
     expect(await screen.findByText('Copied')).toBeInTheDocument();
@@ -131,10 +133,10 @@ it('groups attention by session with actionable reasons first and global limits 
   const worker = list.children[0];
   expect(within(worker as HTMLElement).getAllByRole('link')).toHaveLength(1);
   expect(worker).toHaveTextContent(data.rows[0].title);
-  expect([...worker.querySelectorAll('.issue-kind')].map(node => node.textContent))
+  expect([...worker.querySelectorAll('.issue-kind')].map(node => node.getAttribute('title')))
     .toEqual(['denied', 'crashed', 'failing', 'quiet', 'expensive']);
   expect(list.children[1]).toHaveTextContent('Codex limits');
-  expect(list.children[1]).toHaveTextContent('Window almost used');
+  expect(list.children[1]).toHaveTextContent('An observed usage limit is nearly reached.');
 });
 it('prioritizes current workers and expands overflow by affected session without losing reasons', () => {
   const rows = Array.from({ length: 7 }, (_, i) => ({ ...data.rows[0], session_id: String(i),
@@ -152,7 +154,7 @@ it('hatches only proven overview tails and labels the state inside solid spans',
   const row = { ...session, state: 'done' as const, started_at: 0, ended_at: 100, last_activity_at: 100 };
   const { container, rerender } = render(<Timeline row={row} from={0} to={100}/>);
   expect(container.querySelector('rect[fill="url(#hatch)"]')).toBeNull();
-  expect(container.querySelector('.span-label')).toHaveTextContent('done');
+  expect(container.querySelector('.span-label')).toHaveTextContent('Finished');
   rerender(<Timeline row={{ ...row, last_activity_at: 80 }} from={0} to={100}/>);
   expect(container.querySelector('rect[fill="url(#hatch)"]')).toHaveAttribute('width', '200');
   rerender(<Timeline row={{ ...row, state: 'running', ended_at: null, last_activity_at: 80 }} from={0} to={100}/>);
@@ -167,10 +169,10 @@ it('counts measured turns, starts at zero, and draws proportional speed bars', (
   ));
   const { container } = render(<TurnChart session={{ ...session, turns }}/>);
   expect(screen.getByText(/3 measured turns from 4 token events/)).toHaveTextContent('few turns');
-  expect(screen.getByText('40.0 tokens/s')).toBeInTheDocument();
+  expect(screen.getByText('40 tokens/s')).toBeInTheDocument();
   expect(screen.getByText('0')).toBeInTheDocument();
   expect([...container.querySelectorAll('.turn-bar')].map(bar => Number(bar.getAttribute('height')))).toEqual([15, 30, 60]);
-  expect(container.querySelector('.turn-bar title')).toHaveTextContent('10.0 tokens/s');
+  expect(container.querySelector('.turn-bar title')).toHaveTextContent('10 tokens/s');
 });
 
 it('loads command evidence only when an attention chip is expanded', async () => {
@@ -197,16 +199,16 @@ it('keeps narrow state labels whole, outside bars, with complete accessible timi
   const { container } = render(<Timeline row={{ ...session, started_at: 99, ended_at: 100 }} from={0} to={100}/>);
   expect(container.querySelector('.span')).toHaveAttribute('width', '10');
   expect(container.querySelector('.span-label')).toHaveAttribute('data-placement', 'left');
-  expect(container.querySelector('.span-label')).toHaveTextContent('done with problems');
+  expect(container.querySelector('.span-label')).toHaveTextContent('Finished with notes');
   expect(container.querySelector('.span')).toHaveAttribute('aria-label',
-    expect.stringMatching(/done with problems · start .* · end .* · duration 1s/));
+    expect.stringMatching(/Finished with notes · start .* · end .* · duration 1 sec/));
 });
 it('keeps sidebar navigation compact and omits the redundant owner prefix', () => {
   render(<SessionTree rows={[{ ...session, state: 'running', started_at: data.now - 180, last_activity_at: data.now - 120 }]}
     now={data.now} opened={[]} compact/>);
-  expect(screen.queryByText('quiet 2m')).toBeNull();
+  expect(screen.queryByText('No activity for 2 min')).toBeNull();
   expect(screen.queryByText(/codex \/ /)).toBeNull();
-  expect(screen.getByText('running ·')).toBeVisible();
+  expect(screen.getByText('Working ·')).toBeVisible();
   expect(screen.getByText(/Console release/).closest('summary')).not.toHaveTextContent('Orchestrator ·');
 });
 
@@ -214,7 +216,7 @@ it('keeps an unclassified nonzero exit unknown and follows typed reasons over ex
   const { container, rerender } = render(<CommandCard item={{ ...base, reason: undefined, x: 2 }} offset={90}/>);
   expect(container.querySelector('details')).not.toHaveClass('failed');
   expect(container.querySelector('details')).not.toHaveAttribute('open');
-  expect(container.querySelector('summary')).toHaveTextContent('unknown');
+  expect(container.querySelector('summary')).toHaveTextContent('No outcome was recorded.');
   rerender(<CommandCard item={{ ...base, reason: 'ok', x: 2 }} offset={90}/>);
   expect(container.querySelector('details')).not.toHaveClass('failed');
   rerender(<CommandCard item={{ ...base, reason: 'denied', x: 0 }} offset={90}/>);
@@ -222,11 +224,11 @@ it('keeps an unclassified nonzero exit unknown and follows typed reasons over ex
 });
 it.each([
   [null, 'unknown token usage'],
-  [{ in: null, cached: null, out: null }, 'unknown in (unknown cached) / unknown out'],
-  [{ in: 100, cached: null, out: 0 }, '100 in (unknown cached) / 0 out'],
-  [{ in: null, cached: 0, out: 12 }, 'unknown in (unknown cached) / 12 out'],
-  [{ in: 0, cached: 0, out: 0 }, '0 in (unknown cached) / 0 out'],
-  [{ in: 100, cached: 0, out: 12 }, '100 in (0% cached) / 12 out'],
+  [{ in: null, cached: null, out: null }, 'unknown input (unknown cached) / unknown output'],
+  [{ in: 100, cached: null, out: 0 }, '100 input (unknown cached) / 0 output'],
+  [{ in: null, cached: 0, out: 12 }, 'unknown input (unknown cached) / 12 output'],
+  [{ in: 0, cached: 0, out: 0 }, '0 input (0% cached) / 0 output'],
+  [{ in: 100, cached: 0, out: 12 }, '100 input (0% cached) / 12 output'],
 ])('renders observed usage without filling missing fields with zeros: %j', (tokens, expected) => {
   const { container } = render(<Tokens row={{ ...session, tokens }}/>);
   expect(container).toHaveTextContent(expected);
@@ -236,7 +238,7 @@ it.each([NaN, Infinity, -1])('omits invalid overview speed %s', tokens_per_s => 
     model: 'invalid-speed', harness: 'codex', tokens_per_s, turns: 4, window_days: 7,
   }] }} now={data.now}/>);
   expect(container.querySelectorAll('.speed-tile')).toHaveLength(0);
-  expect(container.querySelector('.speed-missing')).toHaveTextContent('invalid-speed · no data');
+  expect(container.querySelector('.speed-missing')).toHaveTextContent('Invalid speed · Codex · no data');
 });
 
 it('shows a quiet history omission note only when older sessions were omitted', () => {
@@ -254,9 +256,9 @@ it('shows quota headroom, observation age and readable per-window resets', () =>
   const { container } = render(<QuotaLimits quota={quota} now={data.now}/>);
   expect(screen.getByText('94% remaining')).toBeInTheDocument();
   expect(screen.getByText('15% remaining')).toBeInTheDocument();
-  expect(screen.getAllByText('observed 1m 0s ago')).toHaveLength(2);
+  expect(screen.getAllByText((_, el) => el?.tagName === 'SMALL' && el.textContent === 'observed 1 min ago')).toHaveLength(2);
   expect(screen.getByText('resets in 6d 20h')).toHaveAttribute('datetime');
-  expect(screen.getByText('resets in 2h 0m')).toHaveAttribute('title');
+  expect(screen.getByText('resets in 2h')).toHaveAttribute('title');
   expect(container.querySelector('.limit-low')).toHaveTextContent('Weekly');
   expect(container.querySelector('.limit-stale, .limit-unknown')).toBeNull();
 });
@@ -264,7 +266,7 @@ it('distinguishes stale and missing quota evidence from low headroom, including 
   const { container, rerender } = render(<QuotaLimits quota={{ codex: {
     at: data.now - 300, reached: null, windows: [{ label: 'Weekly', used: 85, resets_at: data.now + 86400 }],
   } }} now={data.now}/>);
-  expect(container.querySelector('.limit-stale')).toHaveTextContent('Stale · observed 5m 0s ago');
+  expect(container.querySelector('.limit-stale')).toHaveTextContent('Stale · observed 5 min ago');
   expect(container.querySelector('.limit-low')).toBeNull();
   rerender(<QuotaLimits quota={{ codex: { at: data.now, reached: null, windows: [
     { label: 'Passed', used: 6, resets_at: data.now - 1 },
@@ -277,14 +279,14 @@ it('distinguishes stale and missing quota evidence from low headroom, including 
   expect(screen.getByText('100% remaining')).toBeInTheDocument();
   expect(screen.getByText('Reset time unknown')).toBeInTheDocument();
   rerender(<QuotaLimits quota={{}} now={data.now}/>);
-  expect(screen.getByText('Limit data unavailable')).toBeInTheDocument();
+  expect(screen.getByText('Limit data is unavailable.')).toBeInTheDocument();
 });
 it('shows measured median speed with its sample count and actual observation window', () => {
   const { container, rerender } = render(<Metrics data={{ ...data, speed: [
     { harness: 'codex', model: 'sampled', tokens_per_s: 12.5, turns: 1, window_days: 3 },
     { harness: 'codex', model: 'empty', tokens_per_s: 0, turns: 0, window_days: 7 },
   ] }} now={data.now}/>);
-  expect(screen.getByText('12.5 tokens/s median')).toBeInTheDocument();
+  expect(screen.getByText('13 tokens/s median')).toBeInTheDocument();
   expect(screen.getByText('1 turn · last 3 days')).toBeInTheDocument();
   expect(container.querySelectorAll('.speed-tile')).toHaveLength(1);
   expect(screen.queryByText('0.0 tokens/s median')).toBeNull();
@@ -312,9 +314,9 @@ it('counts nested workers, preserves owner collapse and keeps group order across
 it('shows detailed worker evidence only in the main tree', () => {
   const { container, rerender } = render(<SessionTree rows={[session]} now={data.now} opened={[]} compact/>);
   expect(container.querySelector('.row-model, .row-stats, .row-state')).toBeNull();
-  expect(container.querySelector('.compact-state')).toHaveTextContent('done with problems');
+  expect(container.querySelector('.compact-state')).toHaveTextContent('Finished with notes');
   rerender(<SessionTree rows={[session]} now={data.now} opened={[]}/>);
-  expect(container.querySelector('.row-model')).toHaveTextContent(session.harness);
+  expect(container.querySelector('.row-model')).toHaveTextContent('Claude');
   expect(container.querySelector('.row-stats')).toHaveTextContent('failed');
 });
 
@@ -327,8 +329,8 @@ it('separates metadata from command text and copies the exact command and durabl
   card.open = true; fireEvent(card, new Event('toggle'));
   expect(container.querySelector('summary > code')).toHaveTextContent('COMMAND HEADER');
   const meta = container.querySelector('.command-meta')!;
-  expect(meta).toHaveTextContent('duration 1s'); expect(meta).toHaveTextContent('exit 1 (neutral)');
-  expect(meta).toHaveTextContent('13 recorded chars');
+  expect(meta).toHaveTextContent('Took 1 sec'); expect(meta).toHaveTextContent('exit 1 (neutral)');
+  expect(meta).toHaveTextContent('13 recorded characters');
   fireEvent.click(screen.getByRole('button', { name: 'Copy command' }));
   expect(writeText).toHaveBeenLastCalledWith(base.t);
   await screen.findByText('Copied');
@@ -368,10 +370,10 @@ it('renders recognizable recorded diffs with signs and a plain text fallback', (
 
 it('distinguishes empty recorded output from missing output without a full-tail toggle', () => {
   const { container, rerender } = render(<CommandCard item={{ ...base, o: '' }} offset={90}/>);
-  expect(container.querySelector('pre')).toHaveTextContent('(empty output)');
-  expect(container.querySelector('.command-meta')).toHaveTextContent('0 recorded chars');
+  expect(container.querySelector('pre')).toHaveTextContent('The command produced no output.');
+  expect(container.querySelector('.command-meta')).toHaveTextContent('0 recorded characters');
   expect(screen.queryByRole('button', { name: 'Show full tail' })).toBeNull();
   rerender(<CommandCard item={{ ...base, o: undefined }} offset={90}/>);
-  expect(container.querySelector('pre')).toHaveTextContent('no output recorded');
+  expect(container.querySelector('pre')).toHaveTextContent('No output was recorded.');
   expect(container.querySelector('.command-meta')).toHaveTextContent('size unrecorded');
 });

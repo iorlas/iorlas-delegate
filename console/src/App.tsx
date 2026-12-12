@@ -1,9 +1,11 @@
+import { duration, plural } from './humanize';
+import { Empty } from './ui/Empty';
+import { TimeAgo } from './ui/TimeAgo';
 import { useEffect, useState } from 'react';
 import { History, Issues, Metrics, SessionTree, Swimlanes, TimelineDefinitions } from './components';
 import { api } from './api';
 import { Icon } from './icons';
-import { plural } from './polish';
-import { age, live } from './model';
+import { live } from './model';
 import { useClock, useConsoleData } from './polling';
 import { useOpened } from './storage';
 import { SessionView } from './SessionView';
@@ -84,7 +86,7 @@ function Sidebar({ current, running, rows, now, opened, loading, theme, density,
       <h2 className="section-heading">Running <span className="muted">{running.length}</span></h2>
       {running.length
         ? <SessionTree rows={running} now={now} opened={opened} selected={current.id} compact/>
-        : <p className="empty-small muted">{loading ? 'Loading…' : 'Nothing running.'}</p>}
+        : <Empty>{loading ? 'Loading your sessions…' : 'Nothing is running right now.'}</Empty>}
       <History omitted={omitted} rows={rows} now={now} opened={opened} selected={current.id} compact/>
     </div>
     <div className="sidebar-footer">
@@ -99,8 +101,8 @@ export function OverviewPage({ data, running, now, opened }: {
     <header className="page-header">
       <h1>Now</h1>
       <p className="muted">
-        {running.length ? `${plural(running.length, 'worker')} running or starting` : 'Nothing running'}
-        {' · '}snapshot {age(data.now, now)}
+        {running.length ? `${plural(running.length, 'worker')} working or starting` : 'Nothing is running right now.'}
+        {' · '}updated <TimeAgo at={data.now} now={now}/>
       </p>
     </header>
     <section className="workers" aria-label="Current workers">
@@ -116,7 +118,7 @@ function Page({ current, state, now, running, opened }: {
   current: ReturnType<typeof route>; state: ReturnType<typeof useConsoleData>; now: number;
   running: SessionRow[]; opened: string[];
 }) {
-  if (state.loading && !state.session) return <div className="center-state"><h1>Loading…</h1></div>;
+  if (state.loading && !state.session) return <div className="center-state"><h1>Loading your sessions…</h1></div>;
   if (current.view === 'session') {
     if (state.invalid || state.unknown) return <div className="center-state">
       <h1>{state.invalid ? 'Invalid session link' : 'Unknown session'}</h1>
@@ -179,9 +181,8 @@ export default function App() {
       </details>
       <main id="main" tabIndex={-1}>
         <div className="connection" role="status" aria-live="polite">{state.disconnected && <p>
-          Disconnected · stale: no response for {Math.max(0, Math.floor(wallNow - state.lastResponseAt / 1000))}s.
-          Showing last known data;
-          retrying every 2 seconds while visible.
+          Connection lost. Last response {duration(Math.max(.001, wallNow - state.lastResponseAt / 1000))} ago.
+          Showing the last known data. Retrying every 2 seconds while this tab is visible.
         </p>}</div>
         <Page current={current} state={state} now={now} running={running} opened={opened}/>
       </main>

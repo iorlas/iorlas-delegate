@@ -88,8 +88,10 @@ it('shows failed and successful attempt tokens with explicit unknown usage', () 
     { harness: 'claude', model: 'second', state: 'done', reason: null, tokens: { in: null, cached: null, out: null } },
   ] }}
     overview={overview} now={overview.now} disconnected={false}/>);
-  expect(screen.getByText('100 in (60 cached) / 20 out')).toBeInTheDocument();
-  expect(screen.getByText('unknown in (unknown cached) / unknown out')).toBeInTheDocument();
+  expect(screen.getByText((_, el) =>
+    el?.tagName === 'TD' && el.textContent === '100 in (60 cached) / 20 out')).toBeInTheDocument();
+  expect(screen.getByText((_, el) =>
+    el?.tagName === 'TD' && el.textContent === 'unknown in (unknown cached) / unknown out')).toBeInTheDocument();
   expect(screen.getByText('rate_limited')).toBeInTheDocument();
 });
 
@@ -151,7 +153,7 @@ it('preserves live reading position, focus and selection through appended activi
   expect(summary).toHaveFocus(); expect(window.getSelection()!.toString()).toBe(selected);
   const announcement = container.querySelector('.session-view > [role="status"]');
   expect(announcement).toHaveAttribute('aria-live', 'polite');
-  expect(announcement).toHaveTextContent('Worker done. Outcome is available at the top.');
+  expect(announcement).toHaveTextContent('Worker finished with notes. Outcome is available at the top.');
   fireEvent.keyDown(window, { key: 'End', shiftKey: true }); expect(scroll.scrollTop).toBe(400);
 });
 
@@ -217,4 +219,14 @@ it('mounts the shared clock only while expanded and keeps the selected command w
   rerender(<SessionView session={{ ...session }} overview={{ ...overview }} now={overview.now + 2} disconnected={false}/>);
   expect(disclosure.querySelector('.swimlanes')).toBeNull();
   expect(command).toHaveFocus();
+});
+
+it('keeps the full session ID in copyable details and uses a sentence when its title is missing', () => {
+  const { container } = render(<SessionView session={{ ...session, title: '' }}
+    overview={overview} now={overview.now} disconnected={false}/>);
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Untitled session');
+  expect(container.querySelector('.session-header')).not.toHaveTextContent(session.session_id);
+  fireEvent.click(screen.getByRole('button', { name: 'Info' }));
+  expect(screen.getByRole('button', { name: 'Copy session ID' })).toBeVisible();
+  expect(screen.getByRole('region', { name: 'Session information' })).toHaveTextContent(session.session_id);
 });
