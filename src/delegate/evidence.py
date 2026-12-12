@@ -11,6 +11,33 @@ BENIGN = {"rg": "no match", "grep": "no match", "egrep": "no match", "fgrep": "n
 OK = {"ok", *BENIGN.values()}
 DIAGNOSTICS = {"denied": "sandbox denial", "crashed": "crash", "missing_tool": "missing tool",
                "missing_file": "missing file", "network": "network failure"}
+STOP_LABELS = {"read_only": "read-only violation", "secrets": "secret path", "policy": "policy violation"}
+
+
+def failure_text(outcome: Record | None) -> str:
+    if not outcome:
+        return ""
+    label = STOP_LABELS.get(outcome["reason"], outcome["reason"].replace("_", " "))
+    return label + (": " + outcome["detail"] if outcome.get("detail") else "")
+
+
+def result_text(row: Record) -> str:
+    """Shared closing diagnostics for sessions and the background Notify command."""
+    parts = []
+    outcome = row.get("outcome")
+    if outcome:
+        parts.append(outcome["reason"] + " · " + failure_text(outcome))
+        if outcome["reason"] == "read_only":
+            parts.append(
+                f"Read-only policy stopped this run: {outcome.get('detail') or 'read-only step'}. "
+                "Commands may already have executed. For an authorized file write, start a new run with role=build "
+                "and inspect partial work first. For analysis, request final text. Plain resume keeps the same restriction."
+            )
+    if row.get("problems"):
+        parts.append("problems: " + "; ".join(row["problems"]))
+    if row["state"] == "done" and row.get("full_answer"):
+        parts.append("full answer: " + row["full_answer"])
+    return " · ".join(parts)
 
 
 def command_word(text: str) -> str:
@@ -45,10 +72,15 @@ def command_result(item: Record) -> str | None:
     return reason
 
 
-def problems(activity: list[Record]) -> list[str]:
-    """Count finished commands once per id, then summarize their typed failures (at most five strings)."""
+def finished_commands(activity: list[Record]) -> list[Record]:
+    """Count finished commands once per id, matching the timeline's start/end pairs."""
     commands = {item.get("id") or i: item for i, item in enumerate(activity) if item.get("k") == "command"}
-    finished = [item for item in commands.values() if item.get("s") == "finished"]
+    return [item for item in commands.values() if item.get("s") == "finished"]
+
+
+def problems(activity: list[Record]) -> list[str]:
+    """Summarize typed command failures (at most five strings)."""
+    finished = finished_commands(activity)
     failed = [item for item in finished if command_result(item) not in OK | {None}]
     if not failed:
         return []

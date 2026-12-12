@@ -89,7 +89,11 @@ class MachineRegistry(unittest.TestCase):
         for kind in ("gone", "different_process"):
             registry, directory = self.create()
             with patch("delegate.registry.observe_owned", return_value=ProcessObservation(kind)):
-                self.assertEqual(registry.status(directory.name)["state"], "interrupted")
+                with patch("delegate.registry.time.time", return_value=100):
+                    first = registry.status(directory.name)
+                self.assertEqual(first["state"], "running" if kind == "gone" else "interrupted")
+                with patch("delegate.registry.time.time", return_value=102):
+                    self.assertEqual(registry.status(directory.name)["state"], "interrupted")
 
     def test_unreadable_boot_is_unknown_and_rechecked_on_list(self):
         registry, _directory = self.create()
@@ -100,8 +104,30 @@ class MachineRegistry(unittest.TestCase):
 
     def test_dead_harness_interrupts_even_with_matching_supervisor(self):
         registry, directory = self.create()
-        with patch("delegate.registry.observe_owned", side_effect=[ProcessObservation("matching"), ProcessObservation("gone")]):
-            self.assertEqual(registry.status(directory.name)["state"], "interrupted")
+        with patch("delegate.registry.observation", side_effect=["matching", "gone"] * 2):
+            with patch("delegate.registry.time.time", return_value=100):
+                self.assertEqual(registry.status(directory.name)["state"], "running")
+            with patch("delegate.registry.time.time", return_value=102):
+                self.assertEqual(registry.status(directory.name)["state"], "interrupted")
+
+    def test_exit_result_race_never_persists_interrupted(self):
+        for seen in (("gone", "gone"), ("matching", "gone")):
+            registry, directory = self.create()
+            with patch("delegate.registry.observation", side_effect=seen), patch("delegate.registry.time.time", return_value=100):
+                self.assertEqual(registry.status(directory.name)["state"], "running")
+                self.assertNotEqual(registry.read(directory, "state.json")["state"], "interrupted")
+            with patch("delegate.registry.time.time", return_value=100.1):
+                registry.finish(directory, {"state": "done", "summary": {"text": "finished"}})
+            with patch("delegate.registry.time.time", return_value=100.2):
+                self.assertEqual(registry.status(directory.name)["state"], "done")
+            self.assertNotIn("interrupted_at", registry.read(directory, "state.json"))
+
+    def test_recovered_process_clears_dead_observation(self):
+        registry, directory = self.create()
+        for now, observed, expected in ((100, "gone", "running"), (101, "matching", "running"),
+                                        (102, "gone", "running"), (104, "gone", "interrupted")):
+            with patch("delegate.registry.observation", return_value=observed), patch("delegate.registry.time.time", return_value=now):
+                self.assertEqual(registry.status(directory.name)["state"], expected)
 
     def test_result_is_required_and_wins_over_stale_process(self):
         registry, directory = self.create(state="done")

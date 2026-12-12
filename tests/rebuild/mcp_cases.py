@@ -2,9 +2,7 @@
 
 import json
 import os
-import re
 import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,9 +16,9 @@ import any_agent as agent
 from stream_proc import ProcessObservation
 
 from delegate import __main__ as cli
-from delegate import panel, routing, worker
+from delegate import console, routing, worker
 from delegate.registry import Registry, Request, owner_label
-from delegate.server import DESCRIPTIONS, Server
+from delegate.server import DESCRIPTIONS, Server, describe
 
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "fixture"}
@@ -31,8 +29,6 @@ class MCP(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.home = Path(self.tmp.name)
-        self.node_env = dict(os.environ)
-        self.node = self.node_env.get("NODE_BIN") or shutil.which("node") or "node"
         env = patch.dict(
             os.environ,
             {
@@ -107,6 +103,9 @@ class MCP(unittest.TestCase):
         self.assertIn("ANSWER ANSWER", text)
         self.assertIn("[cut at 4000 characters]", text)
         self.assertIn("full record: /x/t.jsonl", text)
+        full_answer = f"full answer: {directory / 'result.json'}"
+        self.assertIn(full_answer, text)
+        self.assertIn(full_answer, describe(self.registry.status(directory.name)))
         _, failed = self.create(state="failed")
         with redirect_stdout(StringIO()):
             self.assertEqual(cli.wait(failed.name, 0), 1)
@@ -118,6 +117,37 @@ class MCP(unittest.TestCase):
         command = shlex.split(notify)
         self.assertEqual(command, [sys.executable, "-B", str(ROOT / "src/delegate/server.py"), "wait", command[-1]])
         self.assertTrue((self.registry.path(command[-1]) / "request.json").is_file())
+
+    def test_read_only_recovery_is_identical_in_describe_and_notify(self):
+        _, directory = self.create(state="failed")
+        detail = "output redirection or command substitution"
+        self.registry.finish(directory, {
+            "state": "failed", "outcome": {"reason": "read_only", "detail": detail},
+            "problems": ["partial work possible"], "summary": {"text": "partial answer"},
+        })
+        recovery = (
+            f"Read-only policy stopped this run: {detail}. Commands may already have executed. "
+            "For an authorized file write, start a new run with role=build and inspect partial work first. "
+            "For analysis, request final text. Plain resume keeps the same restriction."
+        )
+        output = StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(cli.wait(directory.name, 0), 1)
+        for text in (output.getvalue(), describe(self.registry.status(directory.name))):
+            self.assertIn(recovery, text)
+            self.assertIn("read_only", text)
+            self.assertIn(detail, text)
+            self.assertIn("problems: partial work possible", text)
+
+    def test_full_answer_path_is_only_shown_for_long_done_answers(self):
+        _, directory = self.create()
+        for state, length in (("done", 4000), ("done", 4001), ("failed", 4001)):
+            self.registry.finish(directory, {"state": state, "summary": {"text": "x" * length}})
+            output = StringIO()
+            with redirect_stdout(output):
+                cli.wait(directory.name, 0)
+            for text in (output.getvalue(), describe(self.registry.status(directory.name))):
+                self.assertEqual("full answer: " in text, state == "done" and length > 4000)
 
     def test_notify_quotes_the_project_interpreter_and_script(self):
         _, directory = self.create(state="running")
@@ -132,17 +162,16 @@ class MCP(unittest.TestCase):
         notify = result["content"][0]["text"].split("Notify: ")[1]
         self.assertEqual(shlex.split(notify), [interpreter, "-B", str(script.resolve()), "wait", directory.name])
 
-    def test_wait_does_not_believe_a_momentary_interrupted(self):
+    def test_wait_uses_registry_grace_for_a_late_result(self):
         _, directory = self.create(state="running")
-        state = self.registry.read(directory, "state.json")
-        self.registry.put(directory, "state.json", state | {"state": "interrupted"})
         done = {"state": "done", "transcript": {"path": "/x/t.jsonl", "unavailable": None}, "summary": {"text": "LATE ANSWER"}}
 
         def land(_seconds):  # the worker's own result arrives while wait is still in doubt
             self.registry.finish(directory, done)
 
         out = StringIO()
-        with patch("delegate.__main__.time.sleep", side_effect=land), redirect_stdout(out):
+        with (patch("delegate.registry.observation", return_value="gone"),
+              patch("delegate.__main__.time.sleep", side_effect=land), redirect_stdout(out)):
             self.assertEqual(cli.wait(directory.name, 0), 0)
         self.assertIn("LATE ANSWER", out.getvalue())
 
@@ -153,7 +182,14 @@ class MCP(unittest.TestCase):
         self.assertIn("sol = codex/gpt-6.1-sol (mid/high; not logged in)", text)
         self.assertIn("Any other: harness:model-id", text)
         self.assertIn("high=[sol,opus,astra,fable]", text)
+        for name, mode in routing.SANDBOX.items():
+            self.assertIn(f"{name}: {mode}", text)
         self.assertIn("Notify", DESCRIPTIONS["run"])
+        self.assertEqual(DESCRIPTIONS["run"], (
+            "scout=find facts; think=analyze/plan/review; both return text only. build=write any file, even reports. "
+            "Set model only if user-named. Pass cwd and owner. Show Live view; run Notify in background for completion. "
+            "Workers must not run git mutations."
+        ))
         tools = self.server.handle({"method": "tools/list"})["tools"]
         self.assertEqual(tools[0]["inputSchema"]["properties"]["role"]["enum"], ["scout", "build", "think"])
         self.assertIn("think=analyze/plan/review", DESCRIPTIONS["run"])
@@ -161,11 +197,12 @@ class MCP(unittest.TestCase):
     def test_models_scope_uses_local_overrides_and_model_specific_readiness(self):
         config = self.home / "config" / "delegate" / "models.json"
         config.parent.mkdir(parents=True)
-        config.write_text(json.dumps({"tiers": {"high": ["astra", "sol"]}}))
+        config.write_text(json.dumps({"tiers": {"high": ["astra", "sol"]}, "sandbox": {"codex": "sandboxed"}}))
         with patch("delegate.harnesses.ready", side_effect=lambda h, m, e: (m == "gpt-6-astra", "no login", "/x")):
             result = self.server.call("sessions", {"scope": "models"})
         text = result["content"][0]["text"]
         self.assertIn("high=[astra,sol]", text)
+        self.assertIn("codex: sandboxed", text)
         self.assertIn("astra = codex/gpt-6-astra (high; ready)", text)
         self.assertIn("sol = codex/gpt-6.1-sol (mid/high; no login)", text)
         self.assertIn("opus = claude/claude-opus-5-5 (unavailable; no login)", text)
@@ -179,7 +216,7 @@ class MCP(unittest.TestCase):
             text = result["content"][0]["text"]
             self.assertIn(a.name, text)
             self.assertEqual(b.name in text, scope == "all")
-            self.assertIn(b.name, panel.snapshot(Registry("parent_a")))  # machine drawer
+            self.assertIn(b.name, {r["session_id"] for r in console.Data(Registry("parent_a")).overview()["rows"]})
         with (
             patch("delegate.worker.observe_owned", return_value=ProcessObservation("different_process")),
             patch("delegate.worker.stop_pid") as signal,
@@ -189,28 +226,6 @@ class MCP(unittest.TestCase):
         signal.assert_not_called()
         scoped = Registry("parent_b")
         self.assertTrue(scoped.read(b, "state.json")["stop_requested"])
-
-    def test_hostile_title_activity_and_brief_are_inert(self):
-        hostile = '</script><img src=x onerror="alert(1)"> &'
-        registry, directory = self.create(title=hostile)
-        (directory / "activity.jsonl").write_text(json.dumps({"text": hostile}) + "\n")
-        fragment = panel.snapshot(registry)
-        self.assertNotIn("<img", fragment)
-        self.assertIn("&lt;", fragment)
-        self.assertIn("\\u003c", fragment)
-        found = re.search(r'id="snapshot">(.*?)</script>', fragment)
-        assert found is not None
-        data = json.loads(found.group(1))
-        self.assertEqual(data["rows"][0]["title"], hostile)
-        self.assertEqual(json.loads(data["rows"][0]["activity"][0]["t"])["text"], hostile)
-        # User brief is never interpolated as markup (only its path appears).
-        self.assertNotIn(self.brief.read_text(), fragment)
-
-    def test_bounded_tail_and_torn_line(self):
-        registry, directory = self.create()
-        (directory / "activity.jsonl").write_bytes(b"old\n" * 9000 + b"last\n" * 50 + b"torn")
-        lines = [item["t"] for item in panel.tail(registry.status(directory.name))]
-        self.assertEqual(lines, ["last"] * 40)
 
     def test_run_explicit_inputs_and_temporary_brief(self):
         captured = []
@@ -353,18 +368,3 @@ with patch('delegate.registry.identity',return_value={NATIVE!r}), patch('delegat
         self.assertEqual(proc.wait(timeout=5), 0, stderr.read())
         stdout.close()
         stderr.close()
-
-    def test_live_page_js_syntax(self):
-        try:
-            version = subprocess.run([self.node, "--version"], env=self.node_env, capture_output=True, text=True, timeout=10, check=False)
-        except (OSError, subprocess.TimeoutExpired) as error:
-            self.skipTest(f"node --version failed under preserved environment: {error}")
-        if version.returncode:
-            self.skipTest(f"node --version failed under preserved environment: {version.stderr}")
-        html = panel.page(panel.snapshot(self.registry))
-        scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
-        file = self.home / "panel.js"
-        file.write_text("\n".join(scripts))
-        run = subprocess.run([self.node, "--check", str(file)], env=self.node_env, capture_output=True, text=True, timeout=10, check=False)
-        self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertIn("setInterval(poll,2000)", html)

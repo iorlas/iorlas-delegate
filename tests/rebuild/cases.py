@@ -171,6 +171,8 @@ class Core(unittest.TestCase):
         self.assertEqual(proc.wait(timeout=15), 19)
         self.assertFalse((directory / "result.json").exists())
         state = self.registry.status(directory.name)
+        with patch("delegate.registry.time.time", return_value=state["dead_since"] + 2):
+            state = self.registry.status(directory.name)
         self.assertEqual(state["state"], "interrupted")
         worker = state["worker"]
         self.assertEqual(inspect_process(worker["pid"]).kind, "matching")

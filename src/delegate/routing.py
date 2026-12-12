@@ -33,17 +33,40 @@ TIERS = {
     "high": ["sol", "opus", "astra", "fable"],
 }
 
+SANDBOX = {name: "sandboxed" if name in harnesses.PROFILES else "open" for name in harnesses.NAMES}
 
-def tiers(env: Mapping[str, str] | None = None) -> dict[str, list[str]]:
+
+def settings(env: Mapping[str, str] | None = None) -> tuple[dict[str, list[str]], dict[str, str]]:
+    modes = dict(SANDBOX)
     effective = {name: list(aliases) for name, aliases in TIERS.items()}
     path = config_dir("delegate", env=env) / "models.json"
     try:
         value = json.loads(path.read_text())
     except FileNotFoundError:
-        return effective
-    if not isinstance(value, dict) or set(value) != {"tiers"} or not isinstance(value["tiers"], dict):
-        raise ValueError("models.json must contain only a tiers object")
-    for name, aliases in value["tiers"].items():
+        return effective, modes
+    if not isinstance(value, dict) or set(value) - {"tiers", "sandbox"}:
+        raise ValueError("models.json must contain only tiers and sandbox objects")
+    for key in ("tiers", "sandbox"):
+        if not isinstance(value.get(key, {}), dict):
+            raise ValueError("models.json must contain a " + key + " object")
+    modes.update(sandbox_overrides(value.get("sandbox", {})))
+    effective.update(tier_overrides(value.get("tiers", {})))
+    return effective, modes
+
+
+def sandbox_overrides(value: dict) -> dict[str, str]:
+    for name, mode in value.items():
+        if name not in harnesses.NAMES:
+            raise ValueError("unknown sandbox harness: " + name)
+        if mode not in ("open", "sandboxed"):
+            raise ValueError("sandbox must be open or sandboxed: " + name)
+        if name != "codex" and mode != SANDBOX[name]:
+            raise ValueError("sandbox mode unsupported by harness: " + name + ": " + mode)
+    return value
+
+
+def tier_overrides(value: dict) -> dict[str, list[str]]:
+    for name, aliases in value.items():
         if name not in TIERS:
             raise ValueError("unknown tier: " + name)
         if not isinstance(aliases, list):
@@ -51,11 +74,17 @@ def tiers(env: Mapping[str, str] | None = None) -> dict[str, list[str]]:
         for alias in aliases:
             if not isinstance(alias, str) or alias not in CATALOG:
                 raise ValueError(f"unknown alias: {alias!r}")
-        effective[name] = aliases
-    for name, aliases in effective.items():
         if len(set(aliases)) != len(aliases):
             raise ValueError("duplicate alias in tier: " + name)
-    return effective
+    return value
+
+
+def tiers(env: Mapping[str, str] | None = None) -> dict[str, list[str]]:
+    return settings(env)[0]
+
+
+def sandbox(env: Mapping[str, str] | None = None) -> dict[str, str]:
+    return settings(env)[1]
 
 
 def resolve(selector: str) -> tuple[str, str]:
@@ -101,8 +130,9 @@ def select(role: str, env: dict[str, str] | None = None, selector: str = "") -> 
     return tuple(ready_models)
 
 
-def apply(request: Request, pair: tuple[str, str]) -> Request:
+def apply(request: Request, pair: tuple[str, str], env: Mapping[str, str] | None = None) -> Request:
     harness, model = pair
+    mode = sandbox(env)[harness]
     return replace(
         request,
         harness=harness,
@@ -112,5 +142,9 @@ def apply(request: Request, pair: tuple[str, str]) -> Request:
         resume=None,
         harness_root="",
         write=request.role == "build",
-        sandbox="workspace-write" if request.role == "build" else "read-only",
+        sandbox=(
+            "danger-full-access"
+            if harness == "codex" and mode == "open"
+            else ("workspace-write" if request.role == "build" else "read-only")
+        ),
     )

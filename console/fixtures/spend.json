@@ -1,0 +1,45 @@
+{
+  "now": 1797066000.0,
+  "days": 30,
+  "rows": [
+    {
+      "day": "2026-12-12",
+      "role": "build",
+      "model": "sol",
+      "harness": "codex",
+      "owner_label": "Console work",
+      "sessions": 2,
+      "in": 1000,
+      "cached": 600,
+      "out": 200
+    },
+    {
+      "day": "2026-12-11",
+      "role": "think",
+      "model": "astra",
+      "harness": "codex",
+      "owner_label": "Review",
+      "sessions": 1,
+      "in": 400,
+      "cached": 100,
+      "out": 100
+    },
+    {
+      "day": "2026-12-12",
+      "role": "unknown",
+      "model": "default",
+      "harness": "claude",
+      "owner_label": "Research",
+      "sessions": 1,
+      "in": 0,
+      "cached": 0,
+      "out": 0
+    }
+  ],
+  "totals": {
+    "in": 1400,
+    "cached": 700,
+    "out": 300,
+    "sessions": 4
+  }
+}

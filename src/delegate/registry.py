@@ -19,6 +19,7 @@ from stream_proc import OwnedProcess, inspect_process, observe_owned
 
 State = Literal["launching", "running", "done", "failed", "stopped", "interrupted", "unknown"]
 TERMINAL = ("done", "failed", "stopped", "interrupted")  # nothing more will happen; `unknown` is neither terminal nor active
+ANSWER = 4000
 Record = dict[str, Any]
 Records = list[Record]  # `Registry.list` shadows the builtin inside the class body
 _MUTEX = threading.RLock()
@@ -36,6 +37,26 @@ def host_kind() -> str:
 def owner_label(row: Record) -> str:
     """The owning session as a person reads it: the name the caller gave, else host, folder and short id."""
     return row.get("owner") or f"{row.get('host') or 'Unknown'} · {Path(row.get('cwd') or '.').name} · {str(row['parent_id'])[:6]}"
+
+
+def usage(result: Record) -> Record:
+    return result.get("summary", {}).get("res", {}).get("tokens") or {}
+
+
+def token_totals(result: Record) -> Record:
+    attempts = result.get("attempts") or [result]
+    totals = {}
+    for key in ("in", "cached", "out"):
+        values = [usage(attempt)[key] for attempt in attempts if usage(attempt).get(key) is not None]
+        totals[key] = sum(values) if values else None
+    return totals
+
+
+def attempt_rows(result: Record) -> Records:
+    return [{"harness": a.get("harness"), "model": a.get("actual_model") or a.get("model") or "default",
+             "state": a.get("state"), "reason": (a.get("outcome") or {}).get("reason"),
+             "tokens": {key: usage(a).get(key) for key in ("in", "cached", "out")}}
+            for a in result.get("attempts", [])]
 
 
 def component(value: str) -> str:
@@ -167,8 +188,10 @@ class Registry:
                     "session_dir": str(directory),
                     "transcript": result.get("transcript", {"path": None, "unavailable": "no result recorded"}),
                     "problems": result.get("problems", []),
-                    "tokens": {key: (result.get("summary", {}).get("res", {}).get("tokens") or {}).get(key)
-                               for key in ("in", "cached", "out")},
+                    "outcome": result.get("outcome"),
+                    "full_answer": str(result_path) if len(result.get("summary", {}).get("text") or "") > ANSWER else None,
+                    "tokens": result.get("tokens") or token_totals(result),
+                    "attempts": attempt_rows(result),
                     "turns": result.get("summary", {}).get("res", {}).get("turns"),
                 }
             )
@@ -181,11 +204,15 @@ class Registry:
         if state.get("worker"):
             identities.append(state["worker"])
         seen = [observation(raw) for raw in identities]
-        if any(kind in ("gone", "different_process") for kind in seen):
-            state.update(state="interrupted", interrupted_at=time.time())
+        now = time.time()
+        dead = "gone" in seen
+        if "different_process" in seen or (dead and now - state.setdefault("dead_since", now) >= 2):
+            state.update(state="interrupted", interrupted_at=now)
         elif "unknown" in seen or state["state"] in ("done", "failed", "stopped"):
             state["state"] = "unknown"
-        state["updated_at"] = time.time()
+        if not dead:
+            state.pop("dead_since", None)
+        state["updated_at"] = now
         self.put(directory, "state.json", state)
 
     def parents(self) -> list[str]:
@@ -239,6 +266,7 @@ class Registry:
         return found
 
     def finish(self, directory: Path, result: Record) -> None:
+        result = result | {"tokens": token_totals(result)}
         with _MUTEX, self.lock(directory):
             state = self.read(directory, "state.json")
             state.update(

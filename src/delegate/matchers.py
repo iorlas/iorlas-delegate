@@ -10,12 +10,6 @@ SECRET_RE = re.compile(
     r"\.ssh\b|\.gnupg\b|\.aws\b|\.azure\b|\.config/gh\b|\.docker/config\.json|\.netrc\b|\.git-credentials\b|"
     r"\.codex/auth\.json|Library/Keychains|(?<![\w.-])\.env(?:\.(?!(?:example|sample|template|dist)\b)[\w-]+)?(?![\w.-])"
 )
-# Arguments that keep a path OUT of a search or listing (rg --glob '!**/.env*', grep --exclude, find -not -path, git ':!x'): a worker
-# avoiding a secret must not trip the guard.
-EXCLUDED_RE = re.compile(
-    r"""(?:--i?glob|-g)[=\s]+(?:(['"])!.*?\1|!\S+)|--exclude(?:-dir)?[=\s]+(?:(['"]).*?\2|\S+)"""
-    r"""|(?:-not|!)\s+-i?(?:path|name|wholename|regex)\s+(?:(['"]).*?\3|\S+)|(['"]):(?:!|\(exclude\))[^'"]*\4|(?<!\S):(?:!|\(exclude\))\S+"""
-)
 SHELLS = {"sh", "bash", "zsh", "dash"}
 EXCL_OPTS = {"-g", "--glob", "--iglob", "--exclude", "--exclude-dir", "--exclude-from"}
 EXCL_PATH_OPTS = {"-path", "-ipath", "-name", "-iname", "-wholename", "-iwholename", "-regex", "-iregex"}
@@ -68,16 +62,18 @@ def unwrap(cmd: str, depth: int = 3) -> str:
     return cmd
 
 
-def without_excluded(text: str) -> str | None:
+def without_excluded(text: str) -> list[str] | None:
     """`text` as shell words with the arguments that keep a path OUT of a search removed (quote splicing collapsed); None if unparsable."""
     try:
-        t = shlex.split(unwrap(text))
+        lexer = shlex.shlex(unwrap(text), posix=True, punctuation_chars="<>")
+        lexer.whitespace_split = True
+        t = list(lexer)
     except ValueError:
         return None
     out: list[str] = []
     prev, prev2 = "", ""
     for x in t:
-        glob_excl = prev in EXCL_OPTS and (x.startswith("!") or prev.startswith("--exclude"))
+        glob_excl = prev in EXCL_OPTS
         path_excl = prev in EXCL_PATH_OPTS and prev2 in ("-not", "!")
         inline = EXCLUDE_WORD_RE.match(x)
         if not (
@@ -91,21 +87,60 @@ def without_excluded(text: str) -> str | None:
         ):
             out.append(x)
         prev2, prev = prev, x
-    return " ".join(out)
+    return out
 
 
 def secret_hit(text: str | None) -> str | None:
-    """The secret path `text` names, ignoring paths it only excludes; None when there is none."""
-    text = text or ""
-    stripped = without_excluded(text)
-    m = SECRET_RE.search(stripped if stripped is not None else EXCLUDED_RE.sub(" ", text))
-    return m.group() if m else None
+    """Match path arguments, never source text, heredoc bodies or search patterns."""
+    text = HEREDOC_RE.sub(lambda m: m.group().split("\n", 1)[0] + "\n", unwrap(text or ""))
+    cwd = ""
+    for segment in split_unquoted(text):
+        words = without_excluded(segment)
+        if not words:
+            continue
+        name = posixpath.basename(words[0])
+        if name in {"echo", "printf"}:
+            # Output text is data, but a redirection target is still a path.
+            words = words[next((i + 1 for i, word in enumerate(words) if word in {"<", ">", ">>", "<>"}), len(words)):]
+        elif name in {"rg", "grep", "egrep", "fgrep"}:
+            words = search_paths(words[1:])
+        for word in words:
+            path = word.partition("=")[2] if word.startswith("-") and "=" in word else word
+            path = path.replace("${HOME}/", "$HOME/")
+            if any(c in path for c in "\n\r\t'\"(){};") or (" " in path and not path.startswith(("/", "~/", "$HOME/"))):
+                continue
+            path = posixpath.normpath(posixpath.join(cwd, path))
+            for match in SECRET_RE.finditer(path):
+                if (match.start() == 0 or path[match.start() - 1] == "/") and path[match.end():match.end() + 1] in {"", "/"}:
+                    return match.group()
+        if name == "cd" and len(words) == 2:
+            cwd = posixpath.normpath(posixpath.join(cwd, words[1]))
+    return None
 
 
-def heredoc_only_hit(cmd: str | None) -> bool:
-    """True when `cmd` names a secret path only inside a heredoc body (code being written), not in the command itself."""
-    cmd = unwrap(cmd or "")
-    return bool(secret_hit(cmd) and not secret_hit(HEREDOC_RE.sub(lambda m: m.group().split("\n", 1)[0] + "\n", cmd)))
+def search_paths(words: list[str]) -> list[str]:
+    """Remove search expressions; retain file arguments, including pattern-file reads."""
+    paths = []
+    pattern = False
+    option = ""
+    for word in words:
+        if option:
+            if option in {"-f", "--file"}:
+                paths.append(word)
+            pattern = pattern or option in {"-e", "--regexp", "-f", "--file"}
+            option = ""
+        elif word in {"-e", "--regexp", "-f", "--file", "-A", "-B", "-C", "-m", "--max-count"}:
+            option = word
+        elif word.startswith(("--regexp=", "-e")):
+            pattern = True
+        elif word.startswith(("--file=", "-f")):
+            paths.append(word[2:] if word.startswith("-f") else word.partition("=")[2])
+            pattern = True
+        elif not word.startswith("-"):
+            if pattern:
+                paths.append(word)
+            pattern = True
+    return paths
 
 
 def split_unquoted(text: str) -> list[str]:

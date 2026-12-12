@@ -20,7 +20,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from delegate import harnesses, routing, upgrade, worker
-from delegate.evidence import tokens_text
+from delegate.evidence import result_text, tokens_text
 from delegate.registry import _MUTEX, TERMINAL, Record, Registry, Request, owner_label
 from delegate.web import Manage
 
@@ -40,9 +40,9 @@ PROPERTIES = {
 REQUIRED: dict[str, list[str]] = {"run": ["brief", "role"], "sessions": [], "stop": ["session"], "resume": ["session"]}
 DESCRIPTIONS = {
     "run": (
-        "scout=find facts, build=change files, think=analyze/plan/review. Set model only when the user names one. Pass cwd and owner. "
-        "Show the result's Live view link; run its Notify command in the background to be told when done. "
-        "Workers leave git changes uncommitted."
+        "scout=find facts; think=analyze/plan/review; both return text only. build=write any file, even reports. "
+        "Set model only if user-named. Pass cwd and owner. Show Live view; run Notify in background for completion. "
+        "Workers must not run git mutations."
     ),
     "sessions": "Snapshot delegate sessions; scope this parent (default), all, or models.",
     "stop": "Request identity-validated stop of a delegate from any parent.",
@@ -71,14 +71,15 @@ def validate(name: Any, args: Any) -> None:
 def models_text() -> str:
     """The catalog with readiness, for `sessions scope=models`: costs tokens only when asked."""
     env = dict(os.environ)
-    effective = routing.tiers(env)
+    effective, sandbox = routing.settings(env)
     lines = []
     for alias, (harness, model) in routing.CATALOG.items():
         tier = "/".join(name for name, aliases in effective.items() if alias in aliases) or "unavailable"
         ok, why, _exe = harnesses.ready(harness, model, env)
         lines.append(f"{alias} = {harness}/{model or 'native'} ({tier}; {'ready' if ok else why or 'not ready'})")
     lists = "; ".join(f"{name}=[{','.join(aliases)}]" for name, aliases in effective.items())
-    return "Tiers: " + lists + ". Models: " + "; ".join(lines) + ". Any other: harness:model-id."
+    modes = "; ".join(f"{name}: {mode}" for name, mode in sandbox.items())
+    return "Tiers: " + lists + ". Sandbox: " + modes + ". Models: " + "; ".join(lines) + ". Any other: harness:model-id."
 
 
 def describe(row: Record) -> str:
@@ -86,8 +87,8 @@ def describe(row: Record) -> str:
     text = f"{row['session_id']} {row['state']} {row['harness']}/{row['model']}{asked} · {owner_label(row)}"
     done = row["state"] in TERMINAL
     text += tokens_text(row.get("tokens", {}))
-    if done and row.get("problems"):
-        text += " · problems: " + "; ".join(row["problems"])
+    if done and (closing := result_text(row)):
+        text += " · " + closing
     return text + (f" · transcript: {row['transcript'].get('path') or row['transcript'].get('unavailable')}" if done else "")
 
 

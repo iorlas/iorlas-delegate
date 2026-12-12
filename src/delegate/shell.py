@@ -1,12 +1,12 @@
 """Worker shell filters: git belongs to the coordinator; read-only steps only read."""
 
 import shlex
+from typing import Literal, NamedTuple
 
 from .matchers import name_of, pieces, sed_print_only, unwrap, writes_or_substitutes
 
-# A read-only Claude step (reviewer, planner, light) gets Bash for reading only: every piece of the command line must start with one of
-# these, with no output redirection or command substitution. Codex read steps get the same from their read-only sandbox, enforced by the OS;
-# this is a filter on the command text, not a boundary.
+# Non-write roles allow only reading commands, without output redirection or command substitution.
+# Claude checks before execution; Codex checks stream events (which can race execution). This text filter is not an OS boundary.
 READ_CMDS = {
     "cat",
     "head",
@@ -79,6 +79,13 @@ GIT_LISTING = (
 )
 GIT_CHANGING = ("commit", "push", "checkout", "switch", "merge", "rebase", "reset", "cherry-pick", "revert", "am", "pull")
 FIND_RUNS = {"-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprintf", "-fls"}
+WRITE_CMDS = {"rm", "mv", "cp", "tee", "touch", "mkdir", "rmdir", "install", "chmod", "chown", "truncate", "ln", "dd"}
+
+
+class ReadOnlyCheck(NamedTuple):
+    kind: Literal["fatal", "unclassified", "ok"]
+    detail: str = ""
+    words: tuple[str, ...] = ()
 
 
 def unsafe_options(name: str, args: list[str]) -> bool:
@@ -157,19 +164,29 @@ def git_problem(t: list[str]) -> str | None:
     return None
 
 
-def read_only_problem(cmd: str) -> str | None:
-    """None when every piece of `cmd` only reads, else what is not allowed."""
+def read_only_check(cmd: str) -> ReadOnlyCheck:
+    """Classify once; pre-execution callers deny unknown commands, stream callers only report them."""
     cmd = unwrap(cmd)
     if writes_or_substitutes(cmd):
-        return "output redirection or command substitution"
+        return ReadOnlyCheck("fatal", "output redirection or command substitution")
+    if why := git_write(cmd) or foreign_process(cmd):
+        return ReadOnlyCheck("fatal", why)
     ps = pieces(cmd)
     if ps is None:
-        return "unparsable command"
+        return ReadOnlyCheck("fatal", "unparsable command")
+    unknown: list[str] = []
     for t in ps:
+        name = name_of(t[0])
+        if name not in READ_CMDS and name not in WRITE_CMDS:
+            if name not in unknown:
+                unknown.append(name)
+            continue
         why = piece_problem(t)
         if why:
-            return why
-    return None
+            return ReadOnlyCheck("fatal", why)
+    if unknown:
+        return ReadOnlyCheck("unclassified", f"`{unknown[0]}` is not a reading command", tuple(unknown))
+    return ReadOnlyCheck("ok")
 
 
 def foreign_process(cmd: str) -> str | None:

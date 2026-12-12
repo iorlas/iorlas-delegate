@@ -1,0 +1,175 @@
+{
+  "session_id": "00000000000000000000000000000005",
+  "parent_id": "00000000000000000000000000000001",
+  "owner_label": "Console release",
+  "title": "Check CSP and rendering",
+  "state": "done",
+  "host": "local-mac",
+  "harness": "claude",
+  "model": "claude-sonnet-4.6",
+  "actual_model": "claude-sonnet-4.6",
+  "requested": "claude-sonnet-4.6",
+  "effort": "high",
+  "role": "build",
+  "created_at": 1797068100,
+  "started_at": 1797068105,
+  "ended_at": 1797068435,
+  "stop_requested": false,
+  "last_activity_at": 1797068425,
+  "tokens": {
+    "in": 180000,
+    "cached": 105000,
+    "out": 4000
+  },
+  "commands": {
+    "total": 11,
+    "failed": 2
+  },
+  "problems": [
+    "Network command denied by sandbox",
+    "One verification command failed"
+  ],
+  "brief": "Build an evidence-first console. Keep worker text inert, preserve activity output, and report denied commands honestly.",
+  "answer": "## Review complete\n\nThe console preserves worker text and command output.\n\n| Check | Result |\n| --- | --- |\n| TypeScript | Passed |\n| Static build | Passed after a local fix |\n| Network probe | Denied by sandbox |\n\nThe failed first build and denied probe remain in the activity record. No external requests are needed to use the console.\n\n```text\nLocal assets \u2192 same-origin API \u2192 inert React rendering\n```\n\nSee [the recorded evidence](https://example.com/evidence).",
+  "activity": [
+    {
+      "n": 0,
+      "k": "message",
+      "s": "finished",
+      "t": "I will check the API, safe rendering, and the build.\n\n<script>alert(\"inert\")</script>\n\n<img src=x onerror=\"alert(1)\">",
+      "at": 1797068107
+    },
+    {
+      "n": 1,
+      "k": "command",
+      "s": "running",
+      "t": "pnpm exec tsc --noEmit",
+      "at": 1797068117,
+      "id": "typecheck"
+    },
+    {
+      "n": 2,
+      "k": "command",
+      "s": "finished",
+      "t": "pnpm exec tsc --noEmit",
+      "at": 1797068117,
+      "d": 12000,
+      "x": 0,
+      "reason": "ok",
+      "o": "TypeScript: no errors.",
+      "id": "typecheck"
+    },
+    {
+      "n": 3,
+      "k": "command",
+      "s": "finished",
+      "t": "rg unsafe-inline console/dist",
+      "at": 1797068145,
+      "d": 2200,
+      "x": 1,
+      "reason": "no_match",
+      "o": "",
+      "id": "search"
+    },
+    {
+      "n": 4,
+      "k": "command",
+      "s": "finished",
+      "t": "curl https://example.invalid",
+      "at": 1797068175,
+      "d": 4500,
+      "x": 7,
+      "reason": "denied",
+      "o": "Network access denied by sandbox. No request was sent.",
+      "cut": true,
+      "id": "network"
+    },
+    {
+      "n": 5,
+      "k": "message",
+      "s": "finished",
+      "t": "The network probe was denied. Local checks continue.\n\n| Check | Evidence |\n| --- | --- |\n| Rendering | Worker HTML remains text |\n| Assets | Local only |",
+      "at": 1797068195
+    },
+    {
+      "n": 6,
+      "k": "command",
+      "s": "finished",
+      "t": "pnpm exec vite build",
+      "at": 1797068255,
+      "d": 28000,
+      "x": 2,
+      "reason": "failed",
+      "o": "src/App.tsx: expected a closing tag.\nBuild failed with 1 error.",
+      "id": "build"
+    },
+    {
+      "n": 7,
+      "k": "command",
+      "s": "finished",
+      "t": "inspect legacy output",
+      "at": 1797068305,
+      "d": 500,
+      "x": null,
+      "id": "unknown"
+    },
+    {
+      "n": 8,
+      "k": "command",
+      "s": "finished",
+      "t": "pnpm exec vite build",
+      "at": 1797068325,
+      "d": 36000,
+      "x": 0,
+      "reason": "ok",
+      "o": "\u2713 modules transformed.\n\u2713 built successfully.",
+      "id": "build-retry"
+    },
+    {
+      "n": 9,
+      "k": "message",
+      "s": "finished",
+      "t": "Local checks now pass. The denied network probe remains recorded.",
+      "at": 1797068375
+    }
+  ],
+  "next": 10,
+  "capped": false,
+  "transcript": {
+    "path": "/example/delegate/transcript.jsonl",
+    "unavailable": null
+  },
+  "session_dir": "/example/delegate/session",
+  "turns": [
+    {
+      "at": 1797068105,
+      "in": 1200,
+      "cached": 800,
+      "out": 0
+    },
+    {
+      "at": 1797068135,
+      "in": 1500,
+      "cached": 800,
+      "out": 900
+    },
+    {
+      "at": 1797068205,
+      "in": 1800,
+      "cached": 800,
+      "out": 2100
+    },
+    {
+      "at": 1797068285,
+      "in": 2100,
+      "cached": 800,
+      "out": 1600
+    },
+    {
+      "at": 1797068375,
+      "in": 2400,
+      "cached": 800,
+      "out": 2700
+    }
+  ]
+}

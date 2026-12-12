@@ -12,14 +12,28 @@ the hash includes the install path and lock contents. First launch installs the 
 The tools are `run`, `sessions`, `stop`, and `resume`; `run` takes a brief and role:
 `scout` finds facts (low tier, low effort), `build` changes files (mid tier, medium effort),
 `think` analyzes, plans and evaluates (high tier, high effort, no project writes).
+Scout and think return the whole result as final text, including unsaved file contents when a file was requested.
+They must skip repository bookkeeping and task trackers even when project instructions require them.
+Use `build` for every authorized file write, including reports.
 The first ready model in the role's tier runs; unavailable or quota-limited attempts fall back within that tier.
 Never choose a model in the orchestration prompt unless the user names one.
 
 Optional machine-local `app_dirs.config_dir("delegate")/models.json` (XDG_CONFIG_HOME supported):
-`{"tiers":{"high":["astra","sol"]}}`. Only supplied tiers override defaults; an empty list disables a tier.
+`{"tiers":{"high":["astra","sol"]},"sandbox":{"codex":"open"}}`.
+Only supplied tiers override defaults; an empty list disables a tier.
 Unknown tier names or aliases fail; aliases must occur at most once per tier. Models outside all effective tiers are unavailable.
 Default tier lists live in `routing.TIERS`; no configuration is required.
 DeepSeek and Grok use OpenCode with pinned provider profiles; OpenCode requires its supported command sandbox.
+Sandbox defaults: Codex and Claude `open`; OpenCode, DeepSeek, Grok and Zai `sandboxed`.
+Codex `open` uses `danger-full-access` for every role; `sandboxed` uses `workspace-write` for build and `read-only` otherwise.
+Claude retains its existing `auto` permissions and PreToolUse guard; the adapter has no equivalent safe sandbox switch.
+Unsupported mode changes for Claude or OpenCode profiles fail with the harness name, as do unknown harness names or invalid values.
+Only build permits project writes. Open Codex scout/think detection is after the fact: the Codex exec adapter has no pre-execution hook.
+Explicit writes, secret paths, git mutations and foreign-process kills stop read-only runs with reason `read_only`.
+An unclassified command such as `python3` or `node` continues in the Codex stream path, recording one problem per distinct command word.
+Claude's PreToolUse hook and OpenCode keep strict whitelist denial before execution.
+Codex file-change tool events do not reach that callback. Git snapshots detect HEAD/branch changes, not ordinary file edits;
+a non-write run with a git violation adds `wrote files despite read-only role` to its problems. A pre-execution authorizer is future work.
 
 Runs survive the MCP session. Tool results include the owner, transcript location or a reason it is missing,
 the activity file and a live-view link (`#session-id` opens that session).
@@ -32,13 +46,18 @@ Models: `run` takes a required `role` and an optional `model`, the name the user
 The role sets permissions and effort; a named model sets the tier (highest if shared) and starts first when ready.
 On unavailability or quota failure, the rest of that tier is tried in preference order, never a lower tier. An uncataloged `harness:model-id` uses the role's tier
 for fallback. An unknown name returns the valid ones; `sessions` with `scope=models` lists the catalog with per-model readiness,
-tier membership and effective tier lists. Sessions show `(asked Sol)` next to the model that ran.
+tier membership, effective tier lists and sandbox mode per harness. Sessions show `(asked Sol)` next to the model that ran.
 The catalog is `CATALOG` in `routing.py`.
 
 Done notice: `run` and `resume` results end with `Notify: <project-python> -B <server.py> wait <id>`. The calling AI runs it in the background
-(a background Bash command); it exits when the worker ends and prints the state, the closing answer (cut at 4000 characters) and
+(a background Bash command); it exits when the worker ends and prints the state, outcome reason and detail, problems,
+the closing answer (cut at 4000 characters) and
 the transcript path, so the harness tells the model and the user keeps working. `wait` also takes `--timeout SECONDS`
 (exit 2 while still running; 0 done, 1 any other end). Nothing blocks and no tool schema grows.
+For a done answer longer than 4000 characters, both sessions and Notify print `full answer: <path>` pointing to `result.json`;
+copy its `summary.text` into a project file when authorized.
+Read-only stops explain that commands may already have executed: inspect partial work before a new `role=build` run for file output,
+or request final text for analysis. Plain resume retains the same restriction.
 
 Updates: a running session swaps to a newer installed version at its next request only when the `uv.lock` bytes match
 (all `delegate` modules are imported fresh;
@@ -50,21 +69,32 @@ The stdin/JSON-RPC loop in `server.py` also needs a reconnect to change.
 Live page: one shared, detached loopback server (`python -m delegate.web`, started lazily by the first tool call)
 keeps one port (prefers 47853, `DELEGATE_WEB_PORT` overrides, any free port when taken; recorded in `<data>/web.json`),
 so the link is the same across sessions until the server exits. One server per data directory (`web.lock`); a different server
-on the same port, such as a VM's forwarded one, is recognised by its data directory and ignored. The sidebar shows Codex's plan limit
-as Codex last reported it in its own session files. It lists every session by owner, shows activity as it happens, can stop a run,
-and exits after an hour idle with no active worker. A finished worker also fires a macOS notification
+on the same port, such as a VM's forwarded one, is recognised by its data directory and ignored. The page serves the built React console
+from `console/dist` (committed; no Node needed at runtime); an absent build returns 503, `console not built`.
+The console shows Codex's reported plan limits, sessions by owner, activity, tokens, observed model speed and issues, and can stop a run.
+The server exits after an hour idle with no active worker. A finished worker also fires a macOS notification
 (`DELEGATE_NOTIFY=0` turns it off).
 No token: the page binds 127.0.0.1 only and refuses a foreign Host or Origin (that is what stops a web page in your browser from
 calling it). Anything beyond one local user belongs in a reverse proxy. The MCP app panel was dropped: Claude Desktop gives panels no way to call tools.
 `PYTHONPATH=src uv run --locked python -m delegate sessions --all --json` and `stop SESSION` also work without a server.
-Workers leave git changes uncommitted. Resume retains the last selected harness, model, cwd and vendor reference.
+Workers must not run git mutations. Resume retains the last selected harness, model, cwd and vendor reference.
 
 Evidence: command cards include up to 1,500 characters of recorded output tail and a typed reason; failures open expanded.
 Benign exit 1 from search, comparison and predicate commands is neutral. A completed worker stays `done`, with an amber
 `done with problems` label when command evidence shows failures. The page displays and copies the full final answer.
-Session rows show input/output tokens and the cached share when reported, never dollars.
+Session rows sum input/output tokens and cached input across every fallback attempt, including failures, never dollars.
+Session detail lists each attempt's harness, model, state, reason and tokens. The Spend page (`#/spend`) shows 7/30 local
+calendar days by model, role or owner, with daily token bars, cached share and a table alongside observed Codex quota.
+The quota meter says “observed limit use, not cost”. Command minutes coverage is available in a collapsed section.
 `sessions` lists the newest 40 runs within seven days and counts older runs omitted; the page keeps its own history.
 Codex output is the combined stdout/stderr supplied to the AI, not a separate raw stream capture.
+
+Console API: `GET /api/spend?days=30` aggregates attempt tokens by day, role, model, harness and owner.
+`GET /api/ping` identifies the data root and plugin version; `GET /api/overview` returns limits, live sessions plus
+30 days of history (newest first, cap 500), speed medians and issues. `GET /api/session?id=<32 hex>&after=<line offset>` returns
+one row, the full answer, brief (up to 32,000 characters), incremental activity and Codex per-turn tokens.
+`POST /api/stop` accepts `{"session":"<id>"}` with the same-origin header; continuation stays with the calling AI.
+All worker text is JSON data, separate from static HTML. See the [API contract](docs/dev/console-api.md).
 
 Runtime: `src/delegate/`; tests: `tests/rebuild/` plus structural and policy tests.
 Validate: `just check-all` (or `uv run --locked python -m unittest discover -s tests` for the suite).

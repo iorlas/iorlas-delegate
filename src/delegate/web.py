@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import http.server
 import json
+import mimetypes
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -12,16 +14,18 @@ import time
 import urllib.request
 from pathlib import Path
 from typing import Any, override
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from atomic_io import atomic_write_json
 from process_lock import LockHeldError, ProcessLock
 from stream_proc import stop_pid
 
-from . import panel, upgrade, worker
+from . import console, upgrade, worker
 from .registry import Registry, identity
 
 PORT = 47853
 IDLE_SECONDS = 3600.0
+DIST = Path(__file__).resolve().parents[2] / "console" / "dist"
 
 
 class Loopback(http.server.ThreadingHTTPServer):
@@ -47,7 +51,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self.server
 
     def reply(self, code: int, value: Any, mime: str = "application/json") -> None:
-        body = (json.dumps(value) if mime == "application/json" else value).encode()
+        body = value if isinstance(value, bytes) else (json.dumps(value) if mime == "application/json" else value).encode()
         self.send_response(code)
         for key, val in {
             "Content-Type": mime,
@@ -56,7 +60,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "Referrer-Policy": "no-referrer",
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": (
-                "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
+                "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
+                "img-src 'self' data:; font-src 'self'; frame-ancestors 'none'"
             ),
         }.items():
             self.send_header(key, val)
@@ -77,18 +82,62 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         try:
             owner = self.loopback.owner
-            if self.path == "/":
-                self.reply(
-                    200,
-                    panel.page(panel.snapshot(owner.registry)),
-                    "text/html; charset=utf-8",
-                )
-            elif self.path == "/api/sessions":
-                self.reply(200, {"html": panel.snapshot(self.loopback.owner.registry), "root": str(self.loopback.owner.registry.root)})
+            url = urlsplit(self.path)
+            if url.path == "/api/ping":
+                self.reply(200, {"root": str(owner.registry.root), "version": ".".join(map(str, upgrade.version()))})
+            elif url.path == "/api/overview":
+                self.reply(200, owner.data.overview())
+            elif url.path == "/api/spend":
+                query = parse_qs(url.query, keep_blank_values=True).get("days", ["30"])
+                try:
+                    if len(query) != 1:
+                        raise ValueError("duplicate days")
+                    days = int(query[0])
+                except ValueError:
+                    self.reply(400, {"error": "invalid days"})
+                else:
+                    self.reply(200, owner.data.spend(days))
+            elif url.path == "/api/session":
+                self.session(parse_qs(url.query, keep_blank_values=True))
+            elif url.path == "/" or url.path.startswith("/assets/"):
+                self.static(url.path)
             else:
                 self.reply(404, {"error": "not found"})
         except (OSError, ValueError, RuntimeError) as exc:
             self.reply(500, {"error": str(exc)})
+
+    def session(self, query: dict[str, list[str]]) -> None:
+        session, after = query.get("id", [""]), query.get("after", ["0"])
+        if len(session) != 1 or not re.fullmatch(r"[0-9a-fA-F]{32}", session[0]):
+            self.reply(400, {"error": "invalid session id"})
+        elif len(after) != 1 or not re.fullmatch(r"[0-9]+", after[0]):
+            self.reply(400, {"error": "invalid after offset"})
+        else:
+            try:
+                offset = int(after[0])
+            except ValueError:
+                self.reply(400, {"error": "invalid after offset"})
+                return
+            try:
+                self.reply(200, self.loopback.owner.data.session(session[0].lower(), offset))
+            except FileNotFoundError:
+                self.reply(404, {"error": "unknown session"})
+
+    def static(self, route: str) -> None:
+        relative = "index.html" if route == "/" else unquote(route).lstrip("/")
+        if "\x00" in relative:
+            self.reply(404, {"error": "not found"})
+            return
+        path = (DIST / relative).resolve()
+        if not path.is_relative_to(DIST.resolve()) or ".." in Path(relative).parts:
+            self.reply(404, {"error": "not found"})
+        elif not (DIST / "index.html").is_file():
+            self.reply(503, "console not built", "text/plain; charset=utf-8")
+        elif not path.is_file() or (route != "/" and not path.is_relative_to((DIST / "assets").resolve())):
+            self.reply(404, {"error": "not found"})
+        else:
+            mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+            self.reply(200, path.read_bytes(), mime)
 
     def do_POST(self):
         if self.path != "/api/stop":
@@ -118,6 +167,7 @@ class Hub:
 
     def __init__(self, registry: Registry, port: int = 0) -> None:
         self.registry = registry
+        self.data = console.Data(registry)
         self.port = port
         self.httpd: Loopback | None = None
         self.thread: threading.Thread | None = None
@@ -156,7 +206,7 @@ def state_file(registry: Registry) -> Path:
 def reachable(url: str, registry: Registry) -> bool:
     """Our own page server answers: a stranger on the same port (a VM's forwarded server, another tool) does not count."""
     try:
-        with urllib.request.urlopen(url + "api/sessions", timeout=1) as reply:
+        with urllib.request.urlopen(url + "api/ping", timeout=1) as reply:
             return reply.status == 200 and json.load(reply).get("root") == str(registry.root)
     except (OSError, ValueError, AttributeError):
         return False
@@ -226,7 +276,7 @@ def serve() -> int:
     atomic_write_json(state_file(registry), record)
     while True:
         time.sleep(30)
-        busy = any(row["state"] in panel.ACTIVE for row in registry.list_all())
+        busy = any(row["state"] in console.ACTIVE for row in registry.list_all())
         if not busy and time.monotonic() - hub.touched > IDLE_SECONDS:
             hub.close()
             lock.release()

@@ -12,19 +12,36 @@ Decisions are Denis's unless marked `(proposed)`. Inputs: `docs/dev/reassess-ui.
 ## What the AI states (tool surface stays tiny)
 - `role` required, `model` optional (alias, id or `harness:id`), `cwd`, `title`, `owner`, `brief`. No sandbox, no harness, no effort, no needs.
 - Roles: `scout` (low tier), `build` (mid, write), `think` (high; analyze, plan, review).
+  Scout/think return text only, including the full contents of requested files they could not save; they skip bookkeeping and task trackers
+  even if project instructions demand them. Any authorized file output, including reports, uses build. One worker contract lives in policy.
 - Role = tier + default needs (`write`, `shell`, `web`, `mcp:<name>`), looked up by the script; never reclassified from prose.
 - Named model = preferred start inside ITS tier. Unavailable or out of credits: next model in the same tier, never a weaker tier. The result says what ran. Reverses the 0.63.0 no-fallback rule.
 - Needs the machine cannot meet fail before launch, with the reason and options ("mcp:k not available to codex workers; do it yourself or use X"). No MCP proxy.
-- Sandbox decided per harness by the script: Codex, Claude open (secret and git-write hooks stay on); third-party harnesses sandboxed. Machine-local, overridable.
+- Implemented: sandbox decided per harness by the script, with machine-local overrides. Codex defaults open for every role;
+  Claude keeps auto permissions and its PreToolUse hook; OpenCode profiles require their command sandbox.
+  Codex exec has no pre-execution hook in the adapter: open scout/think command tripwires detect after the fact and request stop.
+  File-change tool events do not reach the command callback; HEAD/branch snapshots do not detect ordinary file edits.
+  A non-write git violation adds a problems entry. A pre-execution authorizer remains future work.
+- Wasted read-only runs: one typed shell classification distinguishes fatal writes from unclassified commands and known reads.
+  Only Codex's after-the-fact stream continues unclassified commands such as python3/node, recording one problem per distinct word.
+  Redirection, known writes, git mutations, secret paths and foreign-process kills still stop read-only runs with reason `read_only`.
+  Claude hooks and OpenCode retain whitelist denial before execution.
+- Sessions and background Notify share outcome/detail/problems and read-only recovery text: commands may have executed;
+  inspect partial work before an authorized new build run, or request final text for analysis. Plain resume keeps the restriction.
+  No role-changing resume. Done answers beyond Notify's 4000-character cap expose `full answer: <result.json path>` in both outputs;
+  callers can copy the persisted `summary.text` into a project file.
 
 ## Machine-local config
-- `<config>/delegate/models.json`: `{"tiers": {"high": [...], "mid": [...], "low": [...]}, "sandbox": {"codex": "open", "opencode": "sandboxed"}}`. Defaults in code; the file overrides. A model a person has no subscription for is dropped from its tier. Burn order derives from the tier lists.
+- `<config>/delegate/models.json`: `{"tiers": {"high": [...], "mid": [...], "low": [...]},
+  "sandbox": {"codex": "open", "opencode": "sandboxed"}}`. Both objects optional; defaults in code, supplied keys override.
+  Harness names and `open`/`sandboxed` values are validated. Unsupported Claude/OpenCode mode changes fail by harness name.
+  A model a person has no subscription for is dropped from its tier. Burn order derives from the tier lists.
 
 ## Evidence (backend, 0.64.0)
 - Worker records, per non-zero exit, the first 200 characters of output (cap 20 per session) and a typed reason (denial, crash signal, missing tool, missing file).
 - Exit semantics are command-aware: `rg`/`grep` exit 1 (no match) and `diff` exit 1 (differences) are not failures, and a chain's last status is not the whole story. Seen in 4 of 25 sessions, and again in the uv build (a verifying `rg` shown as a red failure with no output). Counts of failed commands and the issues strip use the typed reason, not the raw exit code.
 - Finished session gets a script-computed `problems` list; state stays `done`. The page and `sessions` show "done with problems". Reason: 2 of 25 real sessions were "done" with Chrome crashing, 0 of 60 screenshots captured.
-- Tokens per session (in, cached, out) and quota percent; no dollars (`cost` is 0.0 in every session). Expensive = more than 3x the median input tokens for the same model.
+- Tokens per session (in, cached, out), summed across all attempts, and quota percent; no dollars (`cost` is 0.0 in every session). Expensive = more than 3x the median input tokens for the same model.
 - Retention: vendor transcripts stay forever; the page shows 30 days; tool results show at most 7 days.
 
 ## Console (0.65.0)
@@ -39,11 +56,16 @@ Decisions are Denis's unless marked `(proposed)`. Inputs: `docs/dev/reassess-ui.
 - Speed: output tokens per second per model, shown globally beside the limit meters (one small tile per model) and per session. Source for Codex: the rollout's per-turn `token_count` events carry a timestamp and `last_token_usage.output_tokens` (13 turns in one sampled session); speed of a turn = output tokens / time since the previous event. Verified for Codex only; Claude and OpenCode transcripts must be checked. Needs a recorded per-turn series (timestamp, in, cached, out) next to activity, not only session totals.
 - Lag views (Astra brainstorm, session 3d68d4fe, judged): silence is labelled "unobserved", never "thinking" (today's records cannot separate model time, generation, network wait and idle). Build in the console: (1) session strip: elapsed time on x, command/tool blocks, message ticks, hatched unobserved gaps, red failure pins; (2) shared-clock swimlanes: one worker per row on one wall clock with a moving now-line, click opens the strip; (3) minutes ledger: stacked bars per session and per model, absolute minutes, sample counts shown. Later: silence staircase, accordion of silence. Reject: paired race ghosts as a benchmark, and the 'solar system' (angle hides duration). Needs the full activity read incrementally (not the 40-line tail), start/end times per command, the `w` gap field, per-turn token series. No benchmark runs: speed is computed per session from real work only (rolling per-model median over real turns, sample size shown). A Codex-versus-Claude comparison appears by itself once Claude workers run real tasks.
 
+Spend visibility is implemented at `#/spend` (the ledger route redirects): 7/30 local calendar days, daily token stacks
+and a matching model/role/owner table beside observed Codex quota. Failed attempts contribute usage under their own model.
+Input includes cached input; cached tokens are drawn lighter. No dollars or reserve policy. Overview and spend share a
+short-lived session cache. Command minutes coverage remains collapsed because it measures elapsed time rather than usage.
+
 ## Build order
 1. 0.63.1: `wait` no longer trusts a momentary `interrupted` (grace counted from first sight). Done in branch `fix/wait-race`, not released.
 2. 0.64.0 backend: roles, tiers, `models.json`, needs preflight, same-tier fallback, failure evidence, `problems`, token roll-up, bug `delegate-l9h`.
 3. 0.65.0 console on Vite.
-4. Later beads: unsandboxed Codex, authorizer, prune command, MCP strategy.
+4. Later beads: pre-execution authorizer, prune command, MCP strategy. Per-harness sandbox settings are implemented.
 
 ## Open
 - Registry race: a supervisor that just exited is persisted as `interrupted` for ~0.1 s before its result lands (seen in session 3ceb0879). The `wait` guard hides it; the registry should not persist it (bead).

@@ -3,7 +3,7 @@ import unittest
 
 import hermetic  # noqa: F401  (a home of its own for every test)
 
-from delegate.shell import read_only_problem
+from delegate.shell import read_only_check
 
 PASS = (
     "sed -n '1466p;854p;12p' f",
@@ -36,11 +36,17 @@ BLOCK = (
 class ReadOnlyShellTest(unittest.TestCase):
     def test_reads_with_quoted_separators_and_loops_pass(self):
         for c in PASS:
-            self.assertIsNone(read_only_problem(c), c)
+            self.assertEqual(read_only_check(c).kind, "ok", c)
 
     def test_writes_substitutions_and_non_reads_still_block(self):
         for c in BLOCK:
-            self.assertIsNotNone(read_only_problem(c), c)
+            self.assertEqual(read_only_check(c).kind, "fatal", c)
+
+    def test_unclassified_words_are_distinct_and_later_writes_are_fatal(self):
+        check = read_only_check("python3 -V; node -v; python3 -V")
+        self.assertEqual(check.kind, "unclassified")
+        self.assertEqual(check.words, ("python3", "node"))
+        self.assertEqual(read_only_check("python3 -V; rm x").kind, "fatal")
 
 
 if __name__ == "__main__":
