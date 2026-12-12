@@ -18,13 +18,24 @@ class Effort(unittest.TestCase):
         cache.parent.mkdir(parents=True, exist_ok=True)
         request = Request("codex", "fixture", "high", str(Path.home()), "brief", role="think")
         harness = agent.CodexHarness(env=dict(os.environ))
+        self.addCleanup(harness.cleanup)
         for models, expected in (
-            ([], "high"),
+            (list[dict[str, object]](), "high"),
             ([{"slug": "fixture"}], "high"),
             ([{"slug": "fixture", "supported_reasoning_levels": [{"effort": "low"}, {"effort": "medium"}]}], "medium"),
-            ([{"slug": "fixture", "supported_reasoning_levels": [
-                {"effort": "low"}, {"effort": "medium"}, {"effort": "high"},
-            ]}], "high"),
+            (
+                [
+                    {
+                        "slug": "fixture",
+                        "supported_reasoning_levels": [
+                            {"effort": "low"},
+                            {"effort": "medium"},
+                            {"effort": "high"},
+                        ],
+                    }
+                ],
+                "high",
+            ),
         ):
             with self.subTest(models=models):
                 cache.write_text(json.dumps({"models": models}))
@@ -38,18 +49,37 @@ class Effort(unittest.TestCase):
         cache = Path(os.environ["CODEX_HOME"]) / "models_cache.json"
         cache.parent.mkdir(parents=True, exist_ok=True)
         harness = agent.CodexHarness(env=dict(os.environ))
+        self.addCleanup(harness.cleanup)
         for levels, effort, expected in (
             (("low", "high"), "medium", "low"),
             (("high",), "low", "high"),
             (("low", "medium", "ultra", "max", "persistent"), "high", "medium"),
         ):
             with self.subTest(levels=levels, effort=effort):
-                cache.write_text(json.dumps({"models": [{
-                    "slug": "fixture", "supported_reasoning_levels": [{"effort": level} for level in levels],
-                }]}))
+                cache.write_text(
+                    json.dumps(
+                        {
+                            "models": [
+                                {
+                                    "slug": "fixture",
+                                    "supported_reasoning_levels": [{"effort": level} for level in levels],
+                                }
+                            ]
+                        }
+                    )
+                )
                 self.assertEqual(worker.model_effort(harness, "fixture", effort), expected)
-        cache.write_text(json.dumps({"models": [{
-            "slug": "fixture", "supported_reasoning_levels": [{"effort": "max"}],
-        }]}))
+        cache.write_text(
+            json.dumps(
+                {
+                    "models": [
+                        {
+                            "slug": "fixture",
+                            "supported_reasoning_levels": [{"effort": "max"}],
+                        }
+                    ]
+                }
+            )
+        )
         with self.assertRaisesRegex(ValueError, "no role effort level"):
             worker.model_effort(harness, "fixture", "high")

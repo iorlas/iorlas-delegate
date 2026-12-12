@@ -1,0 +1,118 @@
+# Git hooks, owned by prek (or pre-commit, which reads the same file). The blueprint recipe
+# (docs/research/blueprint-skill/research/hooks-and-beads.md): bd never installs hooks itself
+# (`bd init --skip-hooks`); its hooks run from here, first, so a failing check below still blocks the
+# commit and bd still runs. Install: `prek install -c .config/pre-commit-config.yaml` (installs every type in default_install_hook_types;
+# prek finds no config in .config/ by itself, so -c bakes `--config=` into every shim). A config kept at the root: plain `prek install`.
+default_install_hook_types: [pre-commit, post-merge, pre-push, post-checkout, prepare-commit-msg]
+repos:
+- repo: local
+  hooks:
+  - id: bd-pre-commit
+    name: bd pre-commit
+    entry: bd hooks run pre-commit
+    language: system
+    always_run: true
+    pass_filenames: false
+    stages: [pre-commit]
+  - id: bd-post-merge
+    name: bd post-merge
+    entry: bd hooks run post-merge
+    language: system
+    always_run: true
+    pass_filenames: false
+    stages: [post-merge]
+  - id: bd-pre-push
+    name: bd pre-push
+    entry: bd hooks run pre-push
+    language: system
+    always_run: true
+    pass_filenames: false
+    stages: [pre-push]
+  - id: bd-sync-push
+    name: bd sync
+    # `bd hooks run pre-push` does not move the Dolt data ref (refs/dolt/data); git push and the bead sync are two
+    # remote syncs. `bd sync` is the one routine step: pull, conflict check, push with retry (a non-fast-forward heals
+    # itself). Bare `bd dolt push` / `bd dolt pull` are a fallback for something strange, never the routine path.
+    # Fatal: a hook that cannot fail says nothing. Offline, BD_DOLT_PUSH_OPTIONAL=1 pushes the code and still prints FAILED.
+    entry: sh -c 'bd sync && exit 0; rc=$?; case $rc in 2) m="merge conflict, nothing pushed - resolve the beads conflict by hand";; 3) m="push race or busy writer, transient - push again";; 4) m="pending bead edits are stuck - clear the beads working set";; *) m="transport or credentials - fix the remote (refs/dolt/data)";; esac; echo "FAILED - bd sync exit $rc - $m; set BD_DOLT_PUSH_OPTIONAL=1 to push the code without it" >&2; test -n "${BD_DOLT_PUSH_OPTIONAL:-}"'
+    language: system
+    always_run: true
+    pass_filenames: false
+    stages: [pre-push]
+  - id: bd-sync-pull
+    name: bd sync (pull)
+    # Post hooks cannot block git; a failure shows as a failed hook with this line. Worktrees share one database, so
+    # pulling on every merge and checkout is the closest freshness without a separate bd server.
+    entry: sh -c 'bd sync || { echo "FAILED - bd sync - beads here may be stale; run bd sync and read its message" >&2; exit 1; }'
+    language: system
+    always_run: true
+    pass_filenames: false
+    stages: [post-merge, post-checkout]
+  - id: bd-post-checkout
+    name: bd post-checkout
+    entry: sh -c 'bd hooks run post-checkout "$PRE_COMMIT_FROM_REF" "$PRE_COMMIT_TO_REF" "$PRE_COMMIT_CHECKOUT_TYPE"' --
+    language: system
+    always_run: true
+    pass_filenames: false
+    stages: [post-checkout]
+  - id: bd-prepare-commit-msg
+    name: bd prepare-commit-msg
+    entry: bd hooks run prepare-commit-msg
+    language: system
+    always_run: true
+    stages: [prepare-commit-msg]
+- repo: local
+  hooks:
+  - id: ruff
+    name: ruff check + ruff format
+    entry: sh -c 'uv tool run "ruff@$(just pin ruff)" check "$@" && uv tool run "ruff@$(just pin ruff)" format --check "$@"' --
+    language: system
+    types: [python]
+    stages: [pre-commit]
+- repo: local
+  hooks:
+  - id: gate
+    name: just check
+    entry: just check
+    language: system
+    always_run: true
+    pass_filenames: false
+    # The whole gate before code leaves the machine; per-commit hooks stay fast (format, lint).
+    stages: [pre-push]
+
+- repo: local
+  hooks:
+  - id: shellcheck
+    name: shellcheck
+    entry: shellcheck
+    language: system
+    files: \.sh$
+    stages: [pre-commit]
+  - id: shfmt
+    name: shfmt
+    entry: shfmt -d
+    language: system
+    files: \.sh$
+    stages: [pre-commit]
+  - id: biome
+    name: biome
+    entry: pnpm --dir console exec biome check --staged
+    pass_filenames: false
+    language: system
+    files: ^console/.*\.(js|jsx|ts|tsx|json|jsonc|css)$
+    stages: [pre-commit]
+
+  - id: codespell
+    name: codespell
+    entry: uv run --locked codespell
+    language: system
+    pass_filenames: false
+    stages: [pre-commit]
+
+  - id: gitleaks
+    name: staged secrets
+    entry: gitleaks git --pre-commit --staged --redact --no-banner
+    language: system
+    always_run: true
+    pass_filenames: false
+    stages: [pre-commit]

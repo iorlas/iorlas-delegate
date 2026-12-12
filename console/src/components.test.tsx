@@ -62,7 +62,7 @@ describe('command cards', () => {
 describe('overview navigation', () => {
   it('links each issue to its session and shows a calm empty state', () => {
     const { rerender } = render(<Issues issues={data.issues}/>);
-    expect(screen.getAllByRole('link')[0]).toHaveAttribute('href', `#/session/${data.issues[0].session}`);
+    expect(screen.getAllByRole('link')[0]!).toHaveAttribute('href', `#/session/${data.issues[0]!.session}`);
     expect(screen.getByText('No activity has been recorded for a while.')).toBeInTheDocument();
     rerender(<Issues issues={[]}/>); expect(screen.getByText('No issues have been recorded.')).toBeInTheDocument();
   });
@@ -76,13 +76,13 @@ describe('overview navigation', () => {
     expect(screen.queryByRole('link', { name: /Extract token/ })).toBeNull();
     rerender(<History rows={[...data.rows]} now={data.now + 2} opened={[]}/>);
     expect(history.open).toBe(true); expect(search).toHaveValue('CSP');
-    fireEvent.change(search, { target: { value: data.rows[6].session_id } });
+    fireEvent.change(search, { target: { value: data.rows[6]!.session_id } });
     expect(screen.getByRole('link', { name: /Validate network/ })).toBeInTheDocument();
     fireEvent.change(search, { target: { value: 'Research notebook' } });
     expect(screen.getByRole('link', { name: /Document the release/ })).toBeInTheDocument();
   });
   it('shows unopened problems with an amber marker until explicitly opened', () => {
-    const row = data.rows[4];
+    const row = data.rows[4]!;
     const { rerender } = render(<SessionTree rows={[row]} now={data.now} opened={[]}/>);
     expect(screen.getByLabelText('Unopened problem')).toBeInTheDocument();
     rerender(<SessionTree rows={[row]} now={data.now} opened={[row.session_id]}/>);
@@ -90,7 +90,7 @@ describe('overview navigation', () => {
   });
   it('uses observed quota and keeps unsampled models behind disclosure', () => {
     const { rerender } = render(<Metrics data={data} now={data.now}/>);
-    expect(screen.getAllByRole('progressbar')[0]).toHaveAttribute('value', '38');
+    expect(screen.getAllByRole('progressbar')[0]!).toHaveAttribute('value', '38');
     expect(screen.getByText('48 tokens/s median')).toBeInTheDocument();
     expect(screen.getByText(/without speed samples/).closest('details')).not.toHaveAttribute('open');
     rerender(<Metrics data={{ ...data, quota: null }} now={data.now}/>);
@@ -106,6 +106,7 @@ describe('opened memory and copying', () => {
     expect(markOpened('xyz')).toEqual(['xyz']); spy.mockRestore();
   });
   it('responds to cross-tab storage changes', () => {
+// biome-ignore lint/correctness/noComponentHookFactories: Test-local component fixture.
     function Memory() { const { opened } = useOpened(); return <p>{opened.join(',')}</p>; }
     render(<Memory/>);
     localStorage.setItem('delegate.opened', '["abc"]'); fireEvent(window, new StorageEvent('storage', { key: 'delegate.opened' }));
@@ -123,28 +124,28 @@ describe('opened memory and copying', () => {
 });
 
 it('groups attention by session with actionable reasons first and global limits separate', () => {
-  const id = data.rows[0].session_id;
+  const id = data.rows[0]!.session_id;
   const issues = ['expensive', 'failing', 'denied', 'crashed', 'quiet']
     .map(kind => ({ session: id, kind, text: `${kind} evidence` })) as Overview['issues'];
   issues.push({ session: id, kind: 'limit', text: 'Window almost used' });
   const { container } = render(<Issues issues={issues} rows={data.rows}/>);
   const list = screen.getByRole('list');
   expect(list.children).toHaveLength(2);
-  const worker = list.children[0];
+  const worker = list.children[0]!;
   expect(within(worker as HTMLElement).getAllByRole('link')).toHaveLength(1);
-  expect(worker).toHaveTextContent(data.rows[0].title);
+  expect(worker).toHaveTextContent(data.rows[0]!.title);
   expect(within(worker as HTMLElement).getAllByRole('img').map(node => node.getAttribute('aria-label')))
     .toEqual(['denied', 'crashed', 'failing', 'quiet', 'expensive']);
-  expect(list.children[1]).toHaveTextContent('Codex limits');
-  expect(list.children[1]).toHaveTextContent('An observed usage limit is nearly reached.');
+  expect(list.children[1]!).toHaveTextContent('Codex limits');
+  expect(list.children[1]!).toHaveTextContent('An observed usage limit is nearly reached.');
 });
 it('prioritizes current workers and expands overflow by affected session without losing reasons', () => {
-  const rows = Array.from({ length: 7 }, (_, i) => ({ ...data.rows[0], session_id: String(i),
+  const rows = Array.from({ length: 7 }, (_, i) => ({ ...data.rows[0]!, session_id: String(i),
     title: `Worker ${i}`, state: i === 6 ? 'running' as const : 'done' as const }));
   const issues = rows.map(row => ({ session: row.session_id, kind: 'expensive' as const, text: 'Recorded usage' }));
   const { container } = render(<Issues issues={issues} rows={rows}/>);
-  expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Worker 6');
-  expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Current worker');
+  expect(screen.getAllByRole('listitem')[0]!).toHaveTextContent('Worker 6');
+  expect(screen.getAllByRole('listitem')[0]!).toHaveTextContent('Current worker');
   expect(screen.queryByText('Worker 5')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '+2 more' }));
   expect(screen.getAllByRole('listitem')).toHaveLength(7);
@@ -165,7 +166,7 @@ it('hatches only proven overview tails and labels the state inside solid spans',
 });
 it('counts measured turns, starts at zero, and draws proportional speed bars', () => {
   const turns = [0, 10, 20, 30].map((at, i) => (
-    { at, model: "", duration: i ? 10 : null, usage_incomplete: false, in: 0, cached: 0, out: [0, 100, 200, 400][i] }
+    { at, model: "", duration: i ? 10 : null, usage_incomplete: false, in: 0, cached: 0, out: [0, 100, 200, 400][i]! }
   ));
   const { container } = render(<TurnChart session={{ ...session, turns }}/>);
   expect(screen.getByText(/3 measured turns from 4 token events/)).toHaveTextContent('few turns');
@@ -303,14 +304,14 @@ it('counts nested workers, preserves owner collapse and keeps group order across
   const rows = [root, child, grandchild, other];
   const { container, rerender } = render(<SessionTree rows={rows} now={data.now} opened={[]}/>);
   const groups = screen.getAllByRole('group', { name: /^Started by/ }) as HTMLDetailsElement[];
-  expect(groups[0].querySelector('summary')).toHaveTextContent('Alpha (3)');
-  expect(groups[0].querySelector('summary')).toHaveTextContent('2 running');
-  expect(within(groups[0]).queryAllByRole('link')).toHaveLength(3);
-  groups[0].open = false; fireEvent(groups[0], new Event('toggle'));
+  expect(groups[0]!.querySelector('summary')).toHaveTextContent('Alpha (3)');
+  expect(groups[0]!.querySelector('summary')).toHaveTextContent('2 running');
+  expect(within(groups[0]!).queryAllByRole('link')).toHaveLength(3);
+  groups[0]!.open = false; fireEvent(groups[0]!, new Event('toggle'));
   rerender(<SessionTree rows={[...rows].reverse()} now={data.now + 2} opened={[]}/>);
-  expect(screen.getAllByRole('group', { name: /^Started by/ })[0]).toBe(groups[0]);
-  expect(groups[0].open).toBe(false);
-  expect(within(groups[0]).queryAllByRole('link')).toHaveLength(0);
+  expect(screen.getAllByRole('group', { name: /^Started by/ })[0]!).toBe(groups[0]!);
+  expect(groups[0]!.open).toBe(false);
+  expect(within(groups[0]!).queryAllByRole('link')).toHaveLength(0);
 });
 it('shows detailed worker evidence only in the main tree', () => {
   const { container, rerender } = render(<SessionTree rows={[session]} now={data.now} opened={[]} compact/>);
@@ -337,7 +338,7 @@ it('separates metadata from command text and copies the exact command and durabl
   expect(writeText).toHaveBeenLastCalledWith(base.t);
   await screen.findByText('Copied');
   fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
-  expect(writeText).toHaveBeenLastCalledWith(`${location.href.split('#')[0]}#/session/${session.session_id}?cmd=0`);
+  expect(writeText).toHaveBeenLastCalledWith(`${location.href.split('#')[0]!}#/session/${session.session_id}?cmd=0`);
 });
 it('bounds a long output preview and exposes only the recorded full tail on demand', () => {
   const output = Array.from({ length: 40 }, (_, i) => `line ${i} with evidence`).join('\n');

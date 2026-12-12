@@ -1,5 +1,6 @@
 """The size caps (88 section 4): a file has at most 400 lines of code (800 for a test file), a function at most 80. KNOWN_OVERSIZE names what is over
 today and may only shrink: a file or function that is not in the table and is over fails, and an entry that is no longer over fails too."""
+
 import ast
 import json
 import re
@@ -7,12 +8,13 @@ import tomllib
 import unittest
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import override
 
 import hermetic  # noqa: F401  (a home of its own for every test)
 
 ROOT = Path(__file__).resolve().parent.parent
 FILE_CAP, TEST_FILE_CAP, FUNCTION_CAP = 400, 800, 80
-KNOWN_OVERSIZE: dict[str, int] = {}          # "path" or "path:function" -> the size it may not grow past; delete the line when it is fixed
+KNOWN_OVERSIZE: dict[str, int] = {}  # "path" or "path:function" -> the size it may not grow past; delete the line when it is fixed
 
 
 def code_files():
@@ -21,7 +23,7 @@ def code_files():
     yield from sorted((ROOT / "tests").rglob("*.py"))
 
 
-def sloc(path):
+def sloc(path: Path) -> int:
     return sum(1 for line in path.read_text(encoding="utf-8").splitlines() if line.strip() and not line.strip().startswith("#"))
 
 
@@ -33,7 +35,12 @@ def oversize():
         if sloc(p) > cap:
             found[rel] = sloc(p)
         for n in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
-            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.end_lineno - n.lineno + 1 > FUNCTION_CAP and not rel.startswith("tests/"):
+            if (
+                isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and n.end_lineno is not None
+                and n.end_lineno - n.lineno + 1 > FUNCTION_CAP
+                and not rel.startswith("tests/")
+            ):
                 found[f"{rel}:{n.name}"] = n.end_lineno - n.lineno + 1
     return found
 
@@ -57,8 +64,15 @@ class Caps(unittest.TestCase):
 
 
 # Nothing sends a signal except stream_proc (stop_tree / run); a pid-liveness read is stream_proc.alive. Installing a handler (signal.signal) is not a send.
-SENDS = (r"\bos\.kill(pg)?\(", r"\bsignal\.(raise_signal|pthread_kill|alarm|setitimer)\(", r"\.send_signal\(", r"\.terminate\(\)", r"\.kill\(\)", r"\bkillpg\(")
-SIGNAL_EXCEPTIONS: dict[str, str] = {}      # "path" -> why it still sends a signal itself (shelf lacks: ...); may only shrink
+SENDS = (
+    r"\bos\.kill(pg)?\(",
+    r"\bsignal\.(raise_signal|pthread_kill|alarm|setitimer)\(",
+    r"\.send_signal\(",
+    r"\.terminate\(\)",
+    r"\.kill\(\)",
+    r"\bkillpg\(",
+)
+SIGNAL_EXCEPTIONS: dict[str, str] = {}  # "path" -> why it still sends a signal itself (shelf lacks: ...); may only shrink
 
 
 def signal_sends():
@@ -66,7 +80,12 @@ def signal_sends():
     for base in ("src", "dev"):
         for p in sorted((ROOT / base).rglob("*.py")):
             rel = str(p.relative_to(ROOT))
-            if any(re.search(pat, line) for line in p.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#") for pat in SENDS):
+            if any(
+                re.search(pat, line)
+                for line in p.read_text(encoding="utf-8").splitlines()
+                if not line.lstrip().startswith("#")
+                for pat in SENDS
+            ):
                 found[rel] = True
     return found
 
@@ -84,16 +103,17 @@ class Signals(unittest.TestCase):
 RATCHET = ROOT / "tests" / "rules_ratchet.json"
 
 
-def shrink_problems(actual, known, label):
+def shrink_problems(actual: dict[str, int], known: dict[str, int], label: str) -> list[str]:
     """An entry in `actual` that is absent from `known` or bigger fails; a `known` entry no longer in `actual` must be deleted."""
     out = [f"{label}: {k} = {v} is not allowed (recorded {known.get(k)})" for k, v in sorted(actual.items()) if v > known.get(k, 0)]
-    out += [f'{label}: {k} is fixed; delete it from tests/rules_ratchet.json' for k in sorted(set(known) - set(actual))]
+    out += [f"{label}: {k} is fixed; delete it from tests/rules_ratchet.json" for k in sorted(set(known) - set(actual))]
     return out
 
 
 class Gate(unittest.TestCase):
     """The ratchets behind `just check`: the pyrefly baseline and the ruff ignores may only shrink; src/ gets no new baseline entry."""
 
+    @override
     def setUp(self):
         self.known = json.loads(RATCHET.read_text(encoding="utf-8"))
 
@@ -127,7 +147,8 @@ class ConsoleBundle(unittest.TestCase):
         class Assets(HTMLParser):
             paths: list[str]
 
-            def handle_starttag(self, tag, attrs):
+            @override
+            def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
                 for key, value in attrs:
                     if key in {"src", "href"} and value and not value.startswith("#"):
                         self.paths.append(value)

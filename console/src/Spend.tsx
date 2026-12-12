@@ -52,7 +52,7 @@ export function Spend({ overview }: { overview: Overview }) {
     setAscending(sort === next ? !ascending : false); setSort(next);
   };
   const daily = dates.map(day => groupSpend(data?.rows.filter(row => row.day === day) ?? [], by));
-  const zeroDay = (index: number) => daily[index].every(group => volume(group) === 0 && !lowerBound(group));
+  const zeroDay = (index: number) => daily[index]!.every(group => volume(group) === 0 && !lowerBound(group));
   const dayRuns: { first: number; last: number }[] = [];
   dates.forEach((_, index) => {
     const previous = dayRuns.at(-1);
@@ -93,20 +93,20 @@ export function Spend({ overview }: { overview: Overview }) {
             {groups.map(group => <li className="flex items-center gap-1.5" key={group.label} title={group.label}>
             <span className="size-2.5 border border-ink" style={{ background: categoryColor(group.label) }}
               aria-hidden="true"/>{groupLabel(group.label, by)}</li>)}</ul>
-          <div>{dayRuns.map(({ first: index, last }) => last > index ? <p key={dates[index]}
+          <div>{dayRuns.map(({ first: index, last }) => last > index ? <p key={dates[index]!}
             className={`my-1 border-b py-1 ${styles.meta}`}
             title={dates.slice(index, last + 1).join(", ")}>
-            {calendarDate(dates[index])}–{calendarDate(dates[last])}: no usage</p> : <div
-             className="my-1 grid grid-cols-[58px_minmax(0,1fr)_64px] items-center gap-2 tabular" key={dates[index]}>
-            <span className={styles.meta} title={dates[index]}>{calendarDate(dates[index])}</span>
+            {calendarDate(dates[index]!)}–{calendarDate(dates[last]!)}: no usage</p> : <div
+             className="my-1 grid grid-cols-[58px_minmax(0,1fr)_64px] items-center gap-2 tabular" key={dates[index]!}>
+            <span className={styles.meta} title={dates[index]!}>{calendarDate(dates[index]!)}</span>
             <div className={`flex h-3.5 border bg-muted
-              ${daily[index].some(lowerBound)
+              ${daily[index]!.some(lowerBound)
                 ? 'bg-[repeating-linear-gradient(135deg,var(--side),var(--side)_3px,var(--line)_3px,var(--line)_4px)]' : ''}`} role="img"
-              aria-label={`${dates[index]}: ${daily[index].map(g =>
+              aria-label={`${dates[index]!}: ${daily[index]!.map(g =>
                 `${g.label}, ${observed(g)} tokens, ${exact(g.in)} in, `
                 + `${exact(g.cached)} cached, ${exact(g.out)} out`).join('; ') || '0 tokens'}`}>
               {groups.map(group => {
-                const entry = daily[index].find(g => g.label === group.label);
+                const entry = daily[index]!.find(g => g.label === group.label);
                 if (!entry) return null;
                 const size = volume(entry);
                 if (size === null) return null;
@@ -121,8 +121,8 @@ export function Spend({ overview }: { overview: Overview }) {
                     style={{ width: `${percent(cached, size) ?? 0}%` }}/></span>;
               })}
             </div><span className={`text-right ${styles.meta}`}>
-              {daily[index].some(lowerBound) && aggregateVolume(daily[index]) !== null ? '≥ ' : ''}
-              {exact(aggregateVolume(daily[index]))}</span>
+              {daily[index]!.some(lowerBound) && aggregateVolume(daily[index]!) !== null ? '≥ ' : ''}
+              {exact(aggregateVolume(daily[index]!))}</span>
           </div>)}</div>
         </section>
       </div>
@@ -132,7 +132,7 @@ export function Spend({ overview }: { overview: Overview }) {
       <thead><tr><th scope="col">Group</th>
         {(['tokens', 'sessions', 'speed'] as const).map(key => <th key={key} scope="col"
           aria-sort={sort === key ? ascending ? 'ascending' : 'descending' : 'none'}>
-          <button onClick={() => sortBy(key)}
+          {/* biome-ignore lint/a11y/useButtonType: Existing control is outside a form. */}<button onClick={() => sortBy(key)}
             aria-label={key === 'speed' ? 'Speed (out tokens/s)' : undefined}>
             {key === 'speed' ? 'Speed' : key === 'tokens' ? 'Tokens' : 'Sessions'}
             <span aria-hidden="true">{sort === key ? ascending ? ' ↑' : ' ↓' : ' ↕'}</span></button></th>)}

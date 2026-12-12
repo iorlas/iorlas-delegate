@@ -47,5 +47,5 @@ export function groupIssues(issues: Issue[], rows: SessionRow[]) {
   const result = [...groups.values()];
   for (const group of result) group.reasons.sort((a, b) => priority.indexOf(a.kind) - priority.indexOf(b.kind));
   return result.sort((a, b) => Number(!!b.row && live(b.row)) - Number(!!a.row && live(a.row)) ||
-    priority.indexOf(a.reasons[0].kind) - priority.indexOf(b.reasons[0].kind));
+    priority.indexOf(a.reasons[0]!.kind) - priority.indexOf(b.reasons[0]!.kind));
 }

@@ -9,6 +9,20 @@ __pycache__/
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
-.mise/
+.mise/*
+!.mise/locks/
 .worktrees/
 console/node_modules/
+.claude/worktrees/
+
+# Local checker state and Python environment.
+.cache/
+.venv/
+.pytest_cache/
+
+# Generated console test coverage.
+console/coverage/
+
+# Installed hooks and local Blueprint survey are not source artifacts.
+.beads/hooks/
+docs/blueprint/survey.md

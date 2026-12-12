@@ -48,7 +48,7 @@ it('loads ledger details through incremental API and toggles absolute / percent 
   render(<><TimelineDefinitions/><Ledger data={{ ...overview, rows: [session] }}/></>);
   expect(await screen.findByText(/1 \/ 1 session record loaded/)).toBeInTheDocument();
   expect(screen.getAllByText(/min total/)).toHaveLength(2);
-  expect(screen.getAllByText(/command samples/)[0]).toHaveTextContent('6 command samples');
+  expect(screen.getAllByText(/command samples/)[0]!).toHaveTextContent('6 command samples');
   fireEvent.click(screen.getByRole('button', { name: 'Show percent' }));
   expect(screen.getByRole('button', { name: 'Show minutes' })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getAllByText(/% observed/)).toHaveLength(2);
@@ -103,7 +103,7 @@ it('keeps additional observations disclosed and named header controls in reading
   const observations = screen.getByText('Additional observations').closest('details')!;
   expect(observations).not.toHaveAttribute('open');
   observations.open = true;
-  expect(observations).toHaveTextContent(session.problems[4]);
+  expect(observations).toHaveTextContent(session.problems[4]!);
   (container.querySelector('.shared-detail') as HTMLDetailsElement).open = true;
   const controls = [...container.querySelectorAll<HTMLElement>('button')];
   const info = screen.getByRole('button', { name: 'Info' }), stop = screen.getByRole('button', { name: 'Stop' });
@@ -190,9 +190,9 @@ it('resolves delayed command links, highlights and focuses once across subsequen
 it('navigates commands and failures while protecting typing, modifiers and selections', () => {
   const { container } = render(<SessionView session={session} overview={overview} now={overview.now} disconnected={false}/>);
   const cards = [...container.querySelectorAll<HTMLDetailsElement>('.command')];
-  fireEvent.keyDown(window, { key: 'j' }); expect(cards[0].querySelector('summary')).toHaveFocus();
-  fireEvent.keyDown(window, { key: 'j' }); expect(cards[1].querySelector('summary')).toHaveFocus();
-  fireEvent.keyDown(window, { key: 'k' }); expect(cards[0].querySelector('summary')).toHaveFocus();
+  fireEvent.keyDown(window, { key: 'j' }); expect(cards[0]!.querySelector('summary')).toHaveFocus();
+  fireEvent.keyDown(window, { key: 'j' }); expect(cards[1]!.querySelector('summary')).toHaveFocus();
+  fireEvent.keyDown(window, { key: 'k' }); expect(cards[0]!.querySelector('summary')).toHaveFocus();
   fireEvent.keyDown(window, { key: 'f' });
   expect(container.querySelector('[data-selected="true"] summary')).toHaveTextContent('Failed');
   const active = document.activeElement;

@@ -26,6 +26,7 @@ it('opens watch without navigation and Escape returns to the session', async () 
 });
 it('updates selected tab title and all inline favicon states, including disconnect', () => {
   const icon = document.createElement('link'); icon.id = 'favicon'; document.head.append(icon);
+// biome-ignore lint/correctness/noComponentHookFactories: Test-local component fixture.
   function Tab({ data, disconnected = false }: { data?: Session; disconnected?: boolean }) {
     useTabState(0, data, disconnected); return null;
   }
@@ -61,9 +62,11 @@ it('pulses only for appended activity, stops in silence and on finish, and respe
     rerender(<WatchView session={next(2)} now={overview.now} disconnected={false}/>); expect(pulse()).not.toBeNull();
     rerender(<WatchView session={{ ...next(2), state: 'done' }} now={overview.now} disconnected={false}/>);
     expect(pulse()).toBeNull(); expect(screen.getByLabelText('Terminal outcome')).toBeVisible();
+// biome-ignore lint/suspicious/useIterableCallbackReturn: forEach ignores the return value.
     reduced = true; act(() => listeners.forEach(listener => listener()));
     rerender(<WatchView session={next(3)} now={overview.now} disconnected={false}/>); expect(pulse()).toBeNull();
     expect(container.querySelector('.watch-arrived')).toBeNull();
+// biome-ignore lint/suspicious/useIterableCallbackReturn: forEach ignores the return value.
     reduced = false; act(() => listeners.forEach(listener => listener()));
     rerender(<WatchView session={next(4)} now={overview.now} disconnected/>); expect(pulse()).toBeNull();
   } finally { unmount(); vi.useRealTimers(); }

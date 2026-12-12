@@ -66,7 +66,8 @@ export function Issues({ issues, rows = [] }: { issues: Overview['issues']; rows
           href={`#/session/${session}`}>{row ? sessionTitle(row) : 'Worker details'}</a> : <strong>Codex limits</strong>}
         {row && <span className="sr-only">{live(row) ? 'Current worker' : 'Historical session'}</span>}
         <div className="grid min-w-0 flex-1 basis-[220px] gap-1">
-          {reasons.map((issue, i) => <div className="flex items-baseline gap-1" key={`${issue.kind}:${i}`}>
+          {reasons.map((issue, i) => <div className="flex items-baseline gap-1"
+            /* biome-ignore lint/suspicious/noArrayIndexKey: Keep positional identity. */ key={`${issue.kind}:${i}`}>
             <span className="text-warning " title={issue.kind}>
               <Icon name={issueIcon(issue.kind)} label={issue.kind}/></span>
             {['denied', 'crashed', 'failing'].includes(issue.kind) && session
@@ -75,7 +76,8 @@ export function Issues({ issues, rows = [] }: { issues: Overview['issues']; rows
           </div>)}
         </div>
       </li>)}</ul>
-      {groups.length > 5 && <button className="mt-3 text-xs" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+      {groups.length > 5 && /* biome-ignore lint/a11y/useButtonType: Existing control is outside a form. */ <button className="mt-3 text-xs"
+        aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
         {expanded ? 'Show less' : `+${groups.length - 5} more`}
       </button>}
     </> : <p className={styles.meta}>No issues have been recorded.</p>}
@@ -101,7 +103,8 @@ export function QuotaLimits({ quota, now, heading = 'Codex limits' }: {
         // An old observation or a passed reset cannot establish current headroom.
         const stale = hasAge && (now - reading.at >= 300 || (hasReset && reset <= now));
         const status = !known || !hasAge ? 'unknown' : stale ? 'stale' : window.used >= 80 ? 'low' : 'available';
-        return <div role="group" aria-label={`${window.label} quota ${status}`}
+        return /* biome-ignore lint/a11y/useSemanticElements: Keep existing role and layout. */ <div role="group"
+          aria-label={`${window.label} quota ${status}`}
       className={'mt-2 text-xs ' + (status === 'available' ? 'text-success [&_p]:text-ink' : status === 'low'
             ? 'border-l-2 border-warning pl-2.5 text-warning'
             : 'border-l-2 border-dashed border-dim pl-2.5 text-dim')} key={window.label}>
@@ -173,7 +176,8 @@ function SessionLink({ row, now, opened, selected, compact }: Omit<TreeProps, 'r
       trailing={<>
         <span className={`col-start-2 row-start-1 row-span-2 text-right ${styles.meta} tabular
           @min-[520px]:col-auto @min-[520px]:row-auto @min-[520px]:row-span-1`}>
-          <span aria-label="Elapsed" title={`${seconds} seconds`}>{duration(seconds)}</span>
+          {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: Keep existing accessible markup. */}<span aria-label="Elapsed"
+            title={`${seconds} seconds`}>{duration(seconds)}</span>
           {!compact && <span className="block" title="Last activity">{live(row)
             ? quietLabel(row, now) || <>activity {row.last_activity_at
               ? <TimeAgo at={row.last_activity_at} now={now}/> : 'unrecorded'}</>
@@ -261,6 +265,7 @@ export const CommandCard = memo(function CommandCard({ item, offset, sessionId, 
 }) {
   const [open, setOpen] = useState(failed(item));
   const [touched, setTouched] = useState(false);
+// biome-ignore lint/correctness/useExhaustiveDependencies: Keep current effect scheduling.
   useEffect(() => { if (failed(item) && !touched) setOpen(true); }, [item.reason, item.x, item.s, touched]);
   const seconds = item.d != null ? item.d / 1000 : item.s === 'running' && now != null ? now - item.at : null;
   const label = item.s === 'running' ? 'Working' : reasonLabel(item.reason);
@@ -274,7 +279,8 @@ export const CommandCard = memo(function CommandCard({ item, offset, sessionId, 
     }}>
     <summary className="flex items-center gap-2 p-3 compact:py-2 focus-visible:-outline-offset-3">
       <Icon name={commandIcon(item)}/><code className="min-w-0 flex-1 bg-transparent p-0 wrap-anywhere">{item.t}</code>
-      <span title={label} aria-label={label} className={failed(item) ? 'text-destructive' : 'text-dim'}>
+      {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: Keep existing accessible markup. */}<span title={label} aria-label={label}
+        className={failed(item) ? 'text-destructive' : 'text-dim'}>
         {item.s === 'running' ? 'Working' : failed(item) ? 'Failed' : item.x === 0 ? '✓' : '—'}</span>
       <span className="shrink-0 tabular text-dim" title={seconds != null ? `${seconds} seconds` : undefined}>
         {seconds != null ? duration(seconds, 'under a second') : 'unknown duration'}</span>
@@ -331,7 +337,8 @@ export function Timeline({ row, activity = [], from, to, detail = false, onComma
     + ` · end ${new Date(end(row, to) * 1000).toISOString()} · duration ${duration(end(row, to) - start(row))}`
     + ` (${end(row, to) - start(row)} seconds)`;
   const problems = row.state === 'done' && row.problems.length ? 'state-problems' : '';
-  return <svg ref={svg} className="timeline block h-[50px] w-full overflow-visible"
+  return /* biome-ignore lint/a11y/useSemanticElements: Keep existing role and layout. */ <svg ref={svg}
+    className="timeline block h-[50px] w-full overflow-visible"
     viewBox={`0 0 ${viewport} 50`} preserveAspectRatio="none"
     role="group" aria-label={`${row.title}: ${description}`}>
     {[0, .25, .5, .75, 1].map(t => <line className="gridline" key={t} x1={t * viewport} x2={t * viewport} y1="0" y2="50"/>)}
@@ -339,7 +346,8 @@ export function Timeline({ row, activity = [], from, to, detail = false, onComma
       x={layout.x} width={layout.width} y="13" height="24" rx="3"><title>{description}</title></rect>
     {unknown.map((gap, i) => {
       const b = box(gap, from, to);
-      return <rect key={i} fill="url(#hatch)" x={b.left * scale} width={b.width * scale} y="13" height="24">
+      return <rect /* biome-ignore lint/suspicious/noArrayIndexKey: Keep positional identity. */ key={i} fill="url(#hatch)"
+        x={b.left * scale} width={b.width * scale} y="13" height="24">
         <title>unobserved · {duration(gap.end - gap.start)}</title>
       </rect>;
     })}
@@ -437,14 +445,16 @@ export function TurnChart({ session }: { session: Session }) {
         <text className="chart-label" x="0" y="12">{speedLabel(max)}</text>
         <text className="chart-label" x="0" y="96">0</text>
         <line className="gridline" x1="40" x2="600" y1="80" y2="80"/>
-        {speeds.map((turn, i) => <rect key={`${turn.at}:${i}`} className="turn-bar"
+        {speeds.map((turn, i) => <rect /* biome-ignore lint/suspicious/noArrayIndexKey: Keep positional identity. */ key={`${turn.at}:${i}`}
+          className="turn-bar"
           x={40 + i * 560 / speeds.length} y={80 - turn.speed / max * 60}
           width={Math.max(1, 560 / speeds.length - 4)} height={turn.speed / max * 60}>
           <title>Turn {i + 2}: {turn.speed} tokens/s</title>
         </rect>)}
       </svg>
       <Disclosure title="Turn values"><ol className="list-decimal pl-6 text-xs">
-        {speeds.map((turn, i) => <li key={i} title={`${turn.speed} tokens/s`}>
+        {speeds.map((turn, i) => <li /* biome-ignore lint/suspicious/noArrayIndexKey: Keep positional identity. */ key={i}
+          title={`${turn.speed} tokens/s`}>
         Turn {i + 2}: {speedLabel(turn.speed)}
       </li>)}</ol></Disclosure>
     </> : <p className="text-dim">Two timestamped turns are needed to measure speed.</p>}

@@ -26,7 +26,7 @@ function route() {
     const view = hash.startsWith('#/watch/') ? 'watch' : 'session';
     try {
       const [id, query] = hash.slice(view === 'watch' ? 8 : 10).split('?');
-      return { view, id: decodeURIComponent(id), cmd: new URLSearchParams(query).get('cmd') ?? undefined };
+      return { view, id: decodeURIComponent(id!), cmd: new URLSearchParams(query).get('cmd') ?? undefined };
     }
     catch { return { view, id: 'invalid' }; }
   }
@@ -161,6 +161,7 @@ export default function App() {
   const { opened, mark } = useOpened();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [version, setVersion] = useState<string>();
+// biome-ignore lint/correctness/useExhaustiveDependencies: Keep current effect scheduling.
   useEffect(() => {
     const controller = new AbortController();
     void api.ping(controller.signal).then(ping => {
@@ -182,7 +183,8 @@ export default function App() {
     opened={opened} loading={state.loading && !state.overview} theme={theme} density={density}
     version={version} omitted={state.overview?.history_omitted ?? 0}/>;
   return <>
-    <a className="fixed -top-25 left-4 z-10 bg-card p-3 focus:top-2" href="#main"
+    {/* biome-ignore lint/a11y/useValidAnchor: Existing hash navigation. */}<a className="fixed -top-25 left-4 z-10 bg-card p-3 focus:top-2"
+      href="#main"
       onClick={e => { e.preventDefault(); document.getElementById('main')?.focus(); }}>
       Skip to content
     </a>

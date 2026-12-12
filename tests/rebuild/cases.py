@@ -1,5 +1,7 @@
 """Hermetic process integration; no installed CLIs, accounts, git or network."""
 
+from __future__ import annotations
+
 import json
 import os
 import subprocess
@@ -7,8 +9,10 @@ import sys
 import tempfile
 import time
 import unittest
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import override
 from unittest.mock import patch
 
 import any_agent as agent
@@ -18,6 +22,7 @@ from any_agent.testing import FakeRun
 from stream_proc import ProcessObservation, inspect_process
 
 from delegate import git, policy
+from delegate.process import invoke
 from delegate.registry import Registry, Request, identity
 from delegate.worker import ActivitySink, attempt_result, execute, spawn, stop
 
@@ -25,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FAKE = ROOT / "tests/fakes/fake_agent.py"
 
 
-def wait_for(fn, seconds=15):
+def wait_for[T](fn: Callable[[], T | None], seconds: float = 15) -> T:
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         value = fn()
@@ -36,6 +41,7 @@ def wait_for(fn, seconds=15):
 
 
 class Core(unittest.TestCase):
+    @override
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -66,7 +72,7 @@ class Core(unittest.TestCase):
         self.sessions = []
         self.addCleanup(self.clean_workers)
 
-    def cli(self, scenario):
+    def cli(self, scenario: str):
         self.exe.write_text(
             f"#!{sys.executable}\nimport runpy,sys\nsys.argv = [{str(FAKE)!r}, {scenario!r}]\n"
             f"runpy.run_path({str(FAKE)!r}, run_name='__main__')\n"
@@ -77,12 +83,12 @@ class Core(unittest.TestCase):
         for session in self.sessions:
             stop(session)
 
-    def launch(self, request=None):
+    def launch(self, request: Request | None = None):
         session = spawn(request or self.request)
         self.sessions.append(session)
         return session, self.registry.path(session)
 
-    def result(self, directory):
+    def result(self, directory: Path):
         return wait_for(lambda: self.registry.read(directory, "result.json") if (directory / "result.json").exists() else None)
 
     def test_spawn_activity_result_and_missing_transcript(self):
@@ -98,9 +104,12 @@ class Core(unittest.TestCase):
         self.assertEqual(state["requested_model"], "requested")
         lines = self.registry.activity(session)
         self.assertTrue(lines)
-        self.assertTrue(lines[0]["id"].startswith(state["attempt_id"] + ":"))
+        self.assertTrue(str(lines[0]["id"]).startswith(state["attempt_id"] + ":"))
         self.assertEqual((directory / "brief.txt").read_text(), "Do the task.")
-        self.assertNotEqual(state["supervisor"]["pid"], os.getpid())
+        supervisor = state["supervisor"]
+        if supervisor is None:
+            self.fail("running session must have a supervisor")
+        self.assertNotEqual(supervisor["pid"], os.getpid())
 
     def test_activity_cap_does_not_drop_result(self):
         session, directory = self.launch(replace(self.request, activity_cap=1))
@@ -115,9 +124,10 @@ class Core(unittest.TestCase):
         script = self.exe.read_text().splitlines()
         script.insert(1, f"import os; assert not set({names!r}) & os.environ.keys()")
         self.exe.write_text("\n".join(script) + "\n")
-        with patch.dict(os.environ, dict.fromkeys(names, "/launcher-only")), patch(
-            "delegate.worker.subprocess.Popen", wraps=subprocess.Popen
-        ) as popen:
+        with (
+            patch.dict(os.environ, dict.fromkeys(names, "/launcher-only")),
+            patch("delegate.worker.subprocess.Popen", wraps=subprocess.Popen) as popen,
+        ):
             _, directory = self.launch()
             self.assertFalse(set(names) & popen.call_args.kwargs["env"].keys())
             self.assertEqual(self.result(directory)["state"], "done")
@@ -125,11 +135,18 @@ class Core(unittest.TestCase):
     def test_entry_imports_clear_launcher_environment_before_other_children(self):
         for module in ("delegate.server", "delegate.worker"):
             with self.subTest(module=module):
-                run = subprocess.run(
-                    [sys.executable, "-B", "-c", f"import {module}; import os; "
-                     "assert not any(k.startswith('UV_') or k == 'VIRTUAL_ENV' for k in os.environ)"],
+                run = invoke(
+                    subprocess.run,
+                    [
+                        sys.executable,
+                        "-B",
+                        "-c",
+                        f"import {module}; import os; assert not any(k.startswith('UV_') or k == 'VIRTUAL_ENV' for k in os.environ)",
+                    ],
                     env=dict(os.environ, UV_PROJECT_ENVIRONMENT="/launcher-only", VIRTUAL_ENV="/launcher-only", UV_CACHE_DIR="/uv"),
-                    capture_output=True, text=True, timeout=10, check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
                 )
                 self.assertEqual(run.returncode, 0, run.stderr)
 
@@ -147,13 +164,18 @@ class Core(unittest.TestCase):
         self.assertEqual(self.result(directory)["state"], "done")
 
     def test_post_processing_failure_keeps_finished_answer(self):
-        message = json.dumps({"type": "assistant", "message": {
-            "stop_reason": "end_turn", "content": [{"type": "text", "text": "fake answer"}],
-        }})
+        message = json.dumps(
+            {
+                "type": "assistant",
+                "message": {
+                    "stop_reason": "end_turn",
+                    "content": [{"type": "text", "text": "fake answer"}],
+                },
+            }
+        )
         result_event = json.dumps({"type": "result", "result": "fake answer", "is_error": False})
         self.exe.write_text(
-            f"#!{sys.executable}\nimport sys\nsys.stdin.read()\nprint({message!r}, flush=True)\n"
-            f"print({result_event!r}, flush=True)\n"
+            f"#!{sys.executable}\nimport sys\nsys.stdin.read()\nprint({message!r}, flush=True)\nprint({result_event!r}, flush=True)\n"
         )
         for stage in ("export", "summary", "transcript", "cleanup"):
             with self.subTest(stage=stage):
@@ -168,10 +190,16 @@ class Core(unittest.TestCase):
                 self.assertEqual(result["state"], "done")
                 self.assertEqual(result["summary"]["text"], "fake answer")
                 self.assertIn("post-processing failed: vendor unavailable", result["problems"])
-                self.assertEqual(result["attempt_problems"], [{
-                    "stage": stage,
-                    "type": "ImportError", "error": "vendor unavailable",
-                }])
+                self.assertEqual(
+                    result["attempt_problems"],
+                    [
+                        {
+                            "stage": stage,
+                            "type": "ImportError",
+                            "error": "vendor unavailable",
+                        }
+                    ],
+                )
                 self.assertNotEqual(result["transcript"]["unavailable"], "run did not finish")
                 self.assertEqual(self.registry.status(directory.name)["answer_preview"], "fake answer")
 
@@ -194,9 +222,16 @@ class Core(unittest.TestCase):
         for record in (result, attempt, persisted):
             self.assertEqual(record["summary"]["rc"], 0)
             self.assertEqual(record["summary"]["text"], "")
-            self.assertEqual(record["attempt_problems"], [{
-                "stage": "summary", "type": "ImportError", "error": "vendor unavailable",
-            }])
+            self.assertEqual(
+                record["attempt_problems"],
+                [
+                    {
+                        "stage": "summary",
+                        "type": "ImportError",
+                        "error": "vendor unavailable",
+                    }
+                ],
+            )
 
     def test_attempt_summary_requires_answer_or_execution_evidence(self):
         for summary, present in (
@@ -208,7 +243,8 @@ class Core(unittest.TestCase):
         ):
             with self.subTest(summary=summary):
                 final = agent.AttemptResult(
-                    outcome=agent.AttemptOutcome(state="failed", reason="summary"), summary=summary,
+                    outcome=agent.AttemptOutcome(state="failed", reason="summary"),
+                    summary=summary,
                     raw=agent.RunOutcome(summary=summary),
                     problems=(agent.AttemptProblem(stage="summary", error=ImportError("vendor unavailable")),),
                 )
@@ -231,7 +267,7 @@ class Core(unittest.TestCase):
     def test_unscoped_default_and_invalid_paths(self):
         os.environ.pop("CLAUDE_CODE_SESSION_ID")
         self.assertEqual(Registry().parent, "unscoped")
-        for value in ("../parent_b", "/tmp", "", "a/b"):
+        for value in ("../parent_b", tempfile.gettempdir(), "", "a/b"):
             with self.assertRaises(ValueError):
                 Registry(value)
         with self.assertRaises(ValueError):
@@ -268,7 +304,8 @@ class Core(unittest.TestCase):
             "from pathlib import Path; import os; from delegate.worker import execute, ActivitySink; "
             "ActivitySink.feed = lambda self,event: os._exit(19); execute(Path(" + repr(str(directory)) + "))"
         )
-        proc = subprocess.Popen(
+        proc = invoke(
+            subprocess.Popen,
             [sys.executable, "-c", code],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -283,6 +320,8 @@ class Core(unittest.TestCase):
             state = self.registry.status(directory.name)
         self.assertEqual(state["state"], "interrupted")
         worker = state["worker"]
+        if worker is None:
+            self.fail("running session must have a worker")
         self.assertEqual(inspect_process(worker["pid"]).kind, "matching")
         report = stop(directory.name)
         self.assertEqual(report["survivors"], [])
@@ -294,14 +333,14 @@ class Core(unittest.TestCase):
             "from delegate.registry import Request; from delegate.worker import spawn; "
             "print(spawn(Request(**" + repr(self.request.__dict__) + ")), flush=True)"
         )
-        proc = subprocess.run(
+        proc = invoke(
+            subprocess.run,
             [sys.executable, "-c", code],
             env=dict(os.environ),
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=3,
-            check=False,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         session = proc.stdout.strip()
@@ -355,9 +394,10 @@ class Core(unittest.TestCase):
             sink.feed(events.Msg(text="another", final=True))
         self.assertEqual(sink.errors, ["disk full"])
 
-    def reason(self, raw):
+    def reason(self, raw: agent.RunOutcome):
         why = agent.attempt_outcome(raw).classification
-        assert why is not None
+        if why is None:
+            raise AssertionError
         return why.reason
 
     def test_summary_stands_and_check_are_respected(self):
@@ -392,11 +432,19 @@ class Core(unittest.TestCase):
         directory = self.registry.create(self.request)
         current = identity(os.getpid())
         summary = agent.Summary(rc=0, text="answer", model="resolved", effort="low", harness_version="v1")
-        fake = FakeRun(agent.RunOutcome(summary=summary, worker=Worker(**current)))
+        fake = FakeRun(
+            agent.RunOutcome(
+                summary=summary, worker=Worker(pid=current["pid"], pgid=current["pgid"], start=current["start"], boot=current["boot"])
+            )
+        )
         real = agent.ClaudeHarness(env=dict(os.environ))
+
+        def run(h: agent.Harness, s: agent.LaunchSpec, t: float, k: agent.RunHooks, **kw: object):
+            return fake(h, s, t, k)
+
         with (
             patch("delegate.worker.agent.ClaudeHarness", return_value=real),
-            patch("delegate.worker.agent.run", side_effect=lambda h, s, t, k, **kw: fake(h, s, t, k)),
+            patch("delegate.worker.agent.run", side_effect=run),
             patch.object(real, "cleanup") as cleanup,
         ):
             execute(directory)

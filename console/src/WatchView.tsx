@@ -60,7 +60,8 @@ export function WatchView({ session, now, disconnected }: { session: Session; no
       </div>
       {!live(session) && <div><Outcome session={session}/>
         {session.problems.length > 0 && <ul className="text-warning">
-          {session.problems.map((problem, index) => <li key={index}>{problem}</li>)}
+          {session.problems.map((problem, index) => <li /* biome-ignore lint/suspicious/noArrayIndexKey: Keep positional identity. */
+            key={index}>{problem}</li>)}
         </ul>}
       </div>}
       <ol className="mx-auto grid w-full max-w-[72ch] gap-3 compact:gap-2" aria-label="Latest activity">
@@ -69,9 +70,11 @@ export function WatchView({ session, now, disconnected }: { session: Session; no
             record.n >= arrival && activityKey(record) === activityKey(item)) ? 'watch-arrived' : ''}>
           <a href={item.k === 'command' ? commandLink(item) : href} title={item.t}
             className="grid grid-cols-[24px_minmax(0,1fr)] items-baseline gap-2 no-underline">
-            {item.k === 'command' ? <span className="text-center text-base"
+            {item.k === 'command' ? /* biome-ignore lint/a11y/useAriaPropsSupportedByRole: Keep existing accessible markup. */ <span
+              className="text-center text-base"
               aria-label={item.s === 'running' ? 'running' : item.reason ?? 'unknown'}>{outcomeMark(item)}</span>
-              : <span className="text-center text-base" aria-label="Message">✻</span>}
+              : /* biome-ignore lint/a11y/useAriaPropsSupportedByRole: Keep existing accessible markup. */ <span
+                className="text-center text-base" aria-label="Message">✻</span>}
             <span className={item === latest.at(-1) ?
               'line-clamp-3 text-[18px]/7 font-medium whitespace-pre-wrap wrap-anywhere' :
               'line-clamp-2 text-base whitespace-pre-wrap text-dim wrap-anywhere'}>{item.t}</span>
@@ -80,7 +83,8 @@ export function WatchView({ session, now, disconnected }: { session: Session; no
       </ol>
       {!session.activity.length && <p className="text-center text-dim">No activity has been recorded yet.</p>}
     </section>
-    <footer className="flex flex-wrap justify-center gap-1 pb-2" role="group" aria-label="Recent command outcomes">
+    {/* biome-ignore lint/a11y/useSemanticElements: Keep existing role and layout. */}<footer
+      className="flex flex-wrap justify-center gap-1 pb-2" role="group" aria-label="Recent command outcomes">
       {commands.map(item => <a key={item.n} href={commandLink(item)}
         className={"inline-flex min-h-9 min-w-9 items-center justify-center rounded border no-underline "
           + (failed(item) ? 'text-destructive' : item.reason === 'ok' ? 'text-success' : 'text-dim')}

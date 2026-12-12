@@ -87,6 +87,7 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
     el?.scrollIntoView?.({ block: 'center', behavior: 'instant' });
     el?.querySelector('summary')?.focus({ preventScroll: true });
   };
+// biome-ignore lint/correctness/useExhaustiveDependencies: Keep current effect scheduling.
   useLayoutEffect(() => {
     if (sticky.current && (live(session) || wasLive.current || following.current)) jumpToLatest();
     else if (anchor.current?.node.isConnected && scroller.current) {
@@ -96,6 +97,7 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
     wasLive.current = live(session);
     rememberPosition();
   }, [session.next, session.answer, session.activity, session.state]);
+// biome-ignore lint/correctness/useExhaustiveDependencies: Keep current effect scheduling.
   useLayoutEffect(() => {
     if (!info) return;
     sticky.current = false; following.current = false; setJump(true);
@@ -103,12 +105,14 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
     infoPanel.current?.focus({ preventScroll: true });
     rememberPosition();
   }, [info]);
+// biome-ignore lint/correctness/useExhaustiveDependencies: Keep current effect scheduling.
   useLayoutEffect(() => {
     if (commandTarget === undefined) { resolvedTarget.current = undefined; return; }
     if (resolvedTarget.current === commandTarget) return;
     const item = items.find(item => item.k === 'command' && String(item.n) === commandTarget);
     if (item) { onCommand(item); resolvedTarget.current = commandTarget; }
   }, [commandTarget, items]);
+// biome-ignore lint/correctness/useExhaustiveDependencies: Keep current effect scheduling.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const editing = event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]');
@@ -152,7 +156,8 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
               href={`#/watch/${session.session_id}`}><Icon name="watch"/></a>}
             <button type="button" aria-label="Info" title="Info" aria-expanded={info}
               onClick={() => setInfo(value => !value)}><Icon name="read"/></button>
-            {live(session) && <button className="inline-flex items-center gap-1 text-destructive"
+            {live(session) && /* biome-ignore lint/a11y/useButtonType: Existing control is outside a form. */ <button
+              className="inline-flex items-center gap-1 text-destructive"
               disabled={disconnected || stopping || stopSent || session.stop_requested}
               onClick={() => void stop()}><Icon name="stop"/>
               {stopping ? 'Sending stop…' : stopSent || session.stop_requested ? 'Stop requested' : 'Stop'}</button>}
@@ -194,7 +199,8 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
       <div className="reading mx-auto w-full max-w-[960px]">
         <Outcome session={session}/>
         {problems.length > 0 && <Disclosure title="Additional observations" className="mb-4 text-xs text-warning">
-          <ul>{problems.map((problem, i) => <li key={i} title={problem}>{reasonLabel(problem)}</li>)}</ul>
+          <ul>{problems.map((problem, i) => <li /* biome-ignore lint/suspicious/noArrayIndexKey: Keep positional identity. */ key={i}
+            title={problem}>{reasonLabel(problem)}</li>)}</ul>
         </Disclosure>}
         {info && <section ref={infoPanel} tabIndex={-1} aria-label="Session information"
           className={`mb-6 max-h-[50dvh] overflow-auto ${styles.panel}`}>
@@ -220,7 +226,8 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
         <Disclosure className="mb-4 border-y py-2 text-xs" title="Metrics">
           {session.attempts && session.attempts.length > 0 && <Table label="Attempts"><caption>Every attempt</caption><thead><tr>
               {['Harness', 'Model', 'State', 'Reason', 'Tokens'].map(label => <th key={label} scope="col">{label}</th>)}
-            </tr></thead><tbody>{session.attempts.map((attempt, i) => <tr key={i}>
+            </tr></thead><tbody>{session.attempts.map((attempt, i) => <tr
+              /* biome-ignore lint/suspicious/noArrayIndexKey: Keep positional identity. */ key={i}>
               <td>{name(attempt.harness)}</td><td title={attempt.model}>{modelDisplay(attempt.model, attempt.harness)}</td>
               <td title={attempt.state}>{stateWord(attempt.state)}</td><td title={attempt.reason ?? undefined}>
                 {reasonLabel(attempt.reason)}</td>
@@ -258,7 +265,8 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
         {live(session) && session.answer && <Answer text={session.answer}/>}
       </div>
     </div>
-    {jump && <button className="absolute right-4 bottom-4 bg-card text-xs"
+    {jump && /* biome-ignore lint/a11y/useButtonType: Existing control is outside a form. */ <button
+      className="absolute right-4 bottom-4 bg-card text-xs"
       onClick={() => jumpToLatest(true)}>↓ Jump to latest <kbd>End</kbd></button>}
   </div>;
 }

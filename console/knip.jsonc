@@ -1,0 +1,7 @@
+// dependency-cruiser dynamically loads its configured SWC parser.
+{
+  "$schema": "https://unpkg.com/knip/schema.json",
+  "entry": ["src/main.tsx", "src/**/*.test.{ts,tsx}"],
+  "project": ["src/**/*.{ts,tsx,css}"],
+  "ignoreDependencies": ["@swc/core"]
+}

@@ -10,14 +10,15 @@ from unittest.mock import patch
 import hermetic  # noqa: F401
 from any_agent.readiness import Readiness
 from app_dirs import config_dir
-from rebuild.network_cases import install_fake_claude
+from rebuild.network_cases import ROOT, install_fake_claude
 
 from delegate import harnesses, routing
+from delegate.process import invoke
 from delegate.server import run_request
 
 
 class Routing(unittest.TestCase):
-    def models(self, value):
+    def models(self, value: object):
         path = config_dir("delegate") / "models.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(value))
@@ -66,7 +67,7 @@ class Routing(unittest.TestCase):
         self.assertEqual(path.read_bytes(), before)
 
     def test_invalid_models_config(self):
-        for value, error in (
+        invalid: tuple[tuple[object, str], ...] = (
             ({"tiers": {"invented": []}}, "unknown tier: invented"),
             ({"tiers": {"high": ["invented"]}}, "unknown alias: 'invented'"),
             ({"tiers": {"high": ["sol", "sol"]}}, "duplicate alias.*high"),
@@ -80,7 +81,8 @@ class Routing(unittest.TestCase):
             ({"sandbox": {"grok": "open"}}, "unsupported by harness: grok"),
             ({"sandbox": {"claude": "sandboxed"}}, "unsupported by harness: claude"),
             ([], "only tiers and sandbox objects"),
-        ):
+        )
+        for value, error in invalid:
             with self.subTest(value=value):
                 self.models(value)
                 with self.assertRaisesRegex(ValueError, error):
@@ -90,8 +92,12 @@ class Routing(unittest.TestCase):
             routing.tiers()
 
     def test_only_ready_models_count_and_errors_list_each_model(self):
-        with patch("delegate.harnesses.ready",
-            side_effect=lambda n, m, e: (n == "grok", "unavailable", Readiness(state="ready", executable="/fake"))
+        def ready(n: str, m: str, e: dict[str, str]):
+            return n == "grok", "unavailable", Readiness(state="ready", executable="/fake")
+
+        with patch(
+            "delegate.harnesses.ready",
+            side_effect=ready,
         ):
             self.assertEqual(routing.select("scout"), (routing.CATALOG["grok"],))
             with self.assertRaisesRegex(ValueError, "no ready model in high") as caught:
@@ -104,15 +110,17 @@ class Routing(unittest.TestCase):
     def test_readiness_admission_uses_typed_state(self):
         for name in ("codex", "deepseek", "pi"):
             for state in ("ready", "unverified", "not_ready"):
-                with self.subTest(name=name, state=state), patch(
-                    "delegate.harnesses.readiness", return_value=Readiness(state=state, reason="same words", executable="/cli")
-                ) as probe:
+                with (
+                    self.subTest(name=name, state=state),
+                    patch(
+                        "delegate.harnesses.readiness", return_value=Readiness(state=state, reason="same words", executable="/cli")
+                    ) as probe,
+                ):
                     ok, reason, exe = harnesses.ready(name, "model", {})
                     self.assertEqual(ok, state == "ready" or (name == "pi" and state == "unverified"))
                     self.assertEqual(exe.executable, "/cli")
                     self.assertEqual(exe.state, state)
-                    self.assertEqual(reason, "" if state == "ready" else
-                                     "provider login unverified: same words" if ok else "same words")
+                    self.assertEqual(reason, "" if state == "ready" else "provider login unverified: same words" if ok else "same words")
                     self.assertEqual(probe.call_args.kwargs, {"model": "model"})
 
     def test_named_model_sets_tier_and_runs_first_with_same_tier_fallback(self):
@@ -145,16 +153,25 @@ class Routing(unittest.TestCase):
         self.assertEqual((named.effort, named.write), ("low", False))
 
     def test_named_unavailable_falls_back_in_tier_order_never_lower(self):
-        with patch("delegate.harnesses.ready",
-            side_effect=lambda h, m, e: (m != "gpt-6.3-astra", "no login", Readiness(state="ready", executable="/fake"))
+        def ready(h: str, m: str, e: dict[str, str]):
+            return m != "gpt-6.3-astra", "no login", Readiness(state="ready", executable="/fake")
+
+        def unready(h: str, m: str, e: dict[str, str]):
+            return m == "gpt-6-luna", "no login", Readiness(state="ready", executable="/fake")
+
+        with patch(
+            "delegate.harnesses.ready",
+            side_effect=ready,
         ):
             request = run_request({"role": "scout", "model": "astra"}, ".")
             self.assertEqual((request.harness, request.model), routing.CATALOG["sol"])
             self.assertEqual(request.fallback, (routing.CATALOG["opus"], routing.CATALOG["fable"]))
             self.assertEqual(request.requested, "astra")
         with (
-            patch("delegate.harnesses.ready",
-                side_effect=lambda h, m, e: (m == "gpt-6-luna", "no login", Readiness(state="ready", executable="/fake"))),
+            patch(
+                "delegate.harnesses.ready",
+                side_effect=unready,
+            ),
             self.assertRaisesRegex(ValueError, "no ready model in high"),
         ):
             run_request({"role": "scout", "model": "astra"}, ".")
@@ -162,14 +179,20 @@ class Routing(unittest.TestCase):
     def test_real_stdio_fixture_passes_readiness_and_still_runs_its_scenario(self):
         home = Path.home()
         binary = install_fake_claude(home)
-        env = dict(os.environ, PATH=str(binary.parent))
+        env = dict(os.environ, PATH=str(binary.parent), PYTHONPATH=str(ROOT / "src"))
         ready, why, exe = harnesses.ready("claude", "fixture", env)
         self.assertTrue(ready, why)
         self.assertEqual(exe.executable, str(binary))
         install_fake_claude(home, scenario="normal")
-        run = subprocess.run(
-            [str(exe.executable), "-p", "--model", "fixture"], env=env, input="fake task",
-            capture_output=True, text=True, timeout=5, check=True
+        run = invoke(
+            subprocess.run,
+            [str(exe.executable), "-p", "--model", "fixture"],
+            env=env,
+            input="fake task",
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
         )
         rows = [json.loads(line) for line in run.stdout.splitlines()]
         self.assertEqual(rows[0]["message"]["content"][0]["type"], "tool_use")

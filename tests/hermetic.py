@@ -2,37 +2,51 @@
 real user's agent or config folders (~/.config, ~/.codex, ~/.claude, ~/.opencode, ~/.local/share) fails the test (an audit hook).
 Imported first by every test module: `import hermetic  # noqa`. A test that needs the real thing is not a unit test.
 """
+
 import os
 import shutil
 import sys
+import sysconfig
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))      # delegate.* in the plugin tree
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))  # delegate.* in the plugin tree
 
 REAL_HOME = os.path.realpath(os.path.expanduser("~"))
-FORBIDDEN = tuple(os.path.join(REAL_HOME, d) + os.sep for d in (".config", ".codex", ".claude", ".opencode", os.path.join(".local", "share")))
+# uv can install the interpreter inside ~/.local/share; its stdlib is runtime code, not user state.
+STDLIB = os.path.realpath(sysconfig.get_path("stdlib")) + os.sep
+FORBIDDEN = tuple(
+    os.path.join(REAL_HOME, d) + os.sep for d in (".config", ".codex", ".claude", ".opencode", os.path.join(".local", "share"))
+)
 FORBIDDEN_EXACT = tuple(os.path.join(REAL_HOME, d) for d in (".config", ".codex", ".claude", ".opencode"))
 ROOT = tempfile.mkdtemp(prefix="delegate-test-")
 _ENV = ("HOME", "USERPROFILE", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "CODEX_HOME", "DELEGATE_CONFIG_DIR", "TMPDIR")
 
 
-def _audit(event, args):
+def _audit(event: str, args: tuple[object, ...]) -> None:
     if event == "open" and args and isinstance(args[0], (str, bytes, os.PathLike)):
         p = os.fsdecode(args[0])
-        if p.startswith(("/", REAL_HOME)) and (p.startswith(FORBIDDEN) or p in FORBIDDEN_EXACT):
+        if p.startswith(("/", REAL_HOME)) and not p.startswith(STDLIB) and (p.startswith(FORBIDDEN) or p in FORBIDDEN_EXACT):
             raise PermissionError("hermetic: a test opened the real %s" % p)
 
 
-def home(base):
+def home(base: str | os.PathLike[str]) -> Path:
     """Point the process environment at a fresh home under `base`; returns the home path."""
     h = Path(base)
     for sub in (".config", ".local/share", "cfg", "tmp"):
         (h / sub).mkdir(parents=True, exist_ok=True)
-    for k in ("XDG_CONFIG_HOME", "XDG_DATA_HOME"):      # unset: every path derives from HOME, which tests re-point
+    for k in ("XDG_CONFIG_HOME", "XDG_DATA_HOME"):  # unset: every path derives from HOME, which tests re-point
         os.environ.pop(k, None)
-    os.environ.update(HOME=str(h), USERPROFILE=str(h), CODEX_HOME=str(h / ".codex"), DELEGATE_CONFIG_DIR=str(h / "cfg"), TMPDIR=str(h / "tmp"), DELEGATE_NOTIFY="0")
+    os.environ.update(
+        HOME=str(h),
+        USERPROFILE=str(h),
+        CODEX_HOME=str(h / ".codex"),
+        DELEGATE_CONFIG_DIR=str(h / "cfg"),
+        TMPDIR=str(h / "tmp"),
+        DELEGATE_NOTIFY="0",
+    )
     return h
 
 
@@ -42,7 +56,7 @@ if not getattr(sys, "_delegate_hermetic", False):
     home(ROOT)
     _run = unittest.TestCase.run
 
-    def run(self, result=None):
+    def run(self: unittest.TestCase, result: unittest.TestResult | None = None):
         saved = {k: os.environ.get(k) for k in _ENV}
         d = tempfile.mkdtemp(prefix="t-", dir=ROOT)
         home(d)
@@ -52,4 +66,5 @@ if not getattr(sys, "_delegate_hermetic", False):
             for k, v in saved.items():
                 os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
             shutil.rmtree(d, ignore_errors=True)
-    unittest.TestCase.run = run
+
+    patch.object(unittest.TestCase, "run", run).start()

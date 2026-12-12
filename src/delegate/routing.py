@@ -58,29 +58,35 @@ def settings(env: Mapping[str, str] | None = None) -> tuple[dict[str, list[str]]
     return effective, modes
 
 
-def sandbox_overrides(value: dict) -> dict[str, str]:
+def sandbox_overrides(value: dict[str, object]) -> dict[str, str]:
+    modes: dict[str, str] = {}
     for name, mode in value.items():
         if name not in harnesses.NAMES:
             raise ValueError("unknown sandbox harness: " + name)
-        if mode not in ("open", "sandboxed"):
+        if not isinstance(mode, str) or mode not in ("open", "sandboxed"):
             raise ValueError("sandbox must be open or sandboxed: " + name)
         if name != "codex" and mode != SANDBOX[name]:
             raise ValueError("sandbox mode unsupported by harness: " + name + ": " + mode)
-    return value
+        modes[name] = mode
+    return modes
 
 
-def tier_overrides(value: dict) -> dict[str, list[str]]:
+def tier_overrides(value: dict[str, object]) -> dict[str, list[str]]:
+    tiers: dict[str, list[str]] = {}
     for name, aliases in value.items():
         if name not in TIERS:
             raise ValueError("unknown tier: " + name)
         if not isinstance(aliases, list):
             raise ValueError("tier must be a list: " + name)
+        selected: list[str] = []
         for alias in aliases:
             if not isinstance(alias, str) or alias not in CATALOG:
                 raise ValueError(f"unknown alias: {alias!r}")
+            selected.append(alias)
         if len(set(aliases)) != len(aliases):
             raise ValueError("duplicate alias in tier: " + name)
-    return value
+        tiers[name] = selected
+    return tiers
 
 
 def tiers(env: Mapping[str, str] | None = None) -> dict[str, list[str]]:
@@ -115,12 +121,12 @@ def select(role: str, env: dict[str, str] | None = None, selector: str = "") -> 
     if named:
         # A shared model explicitly named selects its highest tier; role-only runs keep the role's tier.
         tier = next((t for a, t in EXPLICIT_TIERS.items() if CATALOG[a] == named), "") or next(
-            (name for name in reversed(effective) if any(CATALOG[a] == named for a in effective[name])), "")
+            (name for name in reversed(effective) if any(CATALOG[a] == named for a in effective[name])), ""
+        )
         if not tier and named in CATALOG.values() and named[0] != "pi":
             raise ValueError(f"model {selector!r} unavailable: not in any tier")
         tier = tier or ROLES[role][0]
-    candidates = [(alias, CATALOG[alias]) for alias in effective[tier]
-                  if alias not in EXPLICIT_TIERS and CATALOG[alias] != named]
+    candidates = [(alias, CATALOG[alias]) for alias in effective[tier] if alias not in EXPLICIT_TIERS and CATALOG[alias] != named]
     if named:
         candidates.insert(0, (selector, named))
     ready_models: list[tuple[str, str]] = []

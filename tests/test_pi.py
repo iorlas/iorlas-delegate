@@ -13,12 +13,13 @@ from any_agent.readiness import Readiness
 from app_dirs import config_dir
 
 from delegate import harnesses, routing, worker
+from delegate import policy as worker_policy
 from delegate.registry import Registry, Request
 from delegate.server import Server, run_request
 
 
 class Pi(unittest.TestCase):
-    def executable(self, version="1.8.0", code=0):
+    def executable(self, version: str = "1.8.0", code: int = 0):
         path = Path.home() / "bin" / "pi"
         path.parent.mkdir(exist_ok=True)
         path.write_text(f"#!/bin/sh\n[ \"$1\" = --version ] || exit 9\nprintf '%s\\n' '{version}'\nexit {code}\n")
@@ -27,8 +28,11 @@ class Pi(unittest.TestCase):
 
     def test_readiness_requires_executable_and_exact_supported_version(self):
         self.assertFalse(harnesses.ready("pi", "", {"PATH": ""})[0])
-        for version, code, detail in (("1.8.1", 0, "found 1.8.1"), ("unknown", 0, "no version reported"),
-                                      ("1.8.0", 1, "no version reported")):
+        for version, code, detail in (
+            ("1.8.1", 0, "found 1.8.1"),
+            ("unknown", 0, "no version reported"),
+            ("1.8.0", 1, "no version reported"),
+        ):
             with self.subTest(version=version, code=code):
                 _exe, env = self.executable(version, code)
                 ok, why, found = harnesses.ready("pi", "", env)
@@ -85,10 +89,12 @@ class Pi(unittest.TestCase):
             path.write_text(json.dumps({"tiers": {t: ["qwen", "qwen-open", "luna"] for t in routing.TIERS}}))
             for role in routing.ROLES:
                 self.assertEqual(routing.select(role), (routing.CATALOG["luna"],))
-                self.assertEqual(routing.select(role, selector="qwen"),
-                                 (routing.CATALOG["qwen"], routing.CATALOG["luna"]))
-        with patch("delegate.harnesses.ready", side_effect=lambda h, m, e:
-                   (h == "pi", "absent", Readiness(state="not_ready"))) as probe:
+                self.assertEqual(routing.select(role, selector="qwen"), (routing.CATALOG["qwen"], routing.CATALOG["luna"]))
+
+        def unavailable(h: str, m: str, e: dict[str, str]):
+            return h == "pi", "absent", Readiness(state="not_ready")
+
+        with patch("delegate.harnesses.ready", side_effect=unavailable) as probe:
             for role in routing.ROLES:
                 with self.assertRaisesRegex(ValueError, "no ready model"):
                     routing.select(role)
@@ -104,9 +110,12 @@ class Pi(unittest.TestCase):
                 probe.assert_called_once()
 
     def test_sessions_models_lists_explicit_pi_with_readiness_warning(self):
-        def ready(harness, model, env):
-            return ((True, "provider login unverified", Readiness(state="ready", executable="/fake"))
-                   if harness == "pi" else (False, "absent", Readiness(state="not_ready")))
+        def ready(harness: str, model: str, env: dict[str, str]):
+            return (
+                (True, "provider login unverified", Readiness(state="ready", executable="/fake"))
+                if harness == "pi"
+                else (False, "absent", Readiness(state="not_ready"))
+            )
 
         server = Server()
         with patch("delegate.harnesses.ready", side_effect=ready), patch.object(server.web, "start", return_value=""):
@@ -115,16 +124,20 @@ class Pi(unittest.TestCase):
         self.assertIn("pi: open", text)
         self.assertIn("pi = pi/native (explicit only; ready; provider login unverified)", text)
         self.assertIn("qwen = pi/m5/qwen4-oq4e (low; explicit only; ready; provider login unverified)", text)
-        self.assertIn("qwen-open = pi/m5/qwen4-uncensored (low; explicit only; ready; provider login unverified; "
-                      "uncensored: not for unattended or write roles)", text)
+        self.assertIn(
+            "qwen-open = pi/m5/qwen4-uncensored (low; explicit only; ready; provider login unverified; "
+            "uncensored: not for unattended or write roles)",
+            text,
+        )
 
     def test_launch_and_resume_use_pi_access_and_keep_role_contract(self):
         exe, env = self.executable()
         for role in routing.ROLES:
             request = routing.apply(Request("", "", "", str(Path.home()), "", role=role), ("pi", "provider/model"))
             for resume in (None, "saved-session"):
-                spec = worker.launch_spec(harnesses.make("pi", env), replace(request, resume=resume),
-                                          {"attempt_id": "attempt"}, env, str(exe), "the task")
+                spec = worker.launch_spec(
+                    harnesses.make("pi", env), replace(request, resume=resume), {"attempt_id": "attempt"}, env, str(exe), "the task"
+                )
                 self.assertIn("--no-approve", spec.argv)
                 self.assertNotIn("--approve", spec.argv)
                 self.assertEqual(spec.argv[spec.argv.index("--model") + 1], "provider/model")
@@ -147,18 +160,29 @@ class Pi(unittest.TestCase):
             request = replace(request, exe=str(exe), harness_root=str(directory / "harness"))
             sink = worker.ActivitySink(registry, directory, "attempt", 10000)
 
-            def run(harness, spec, timeout, hooks, *, live, policy):
+            def run(
+                harness: agent.Harness,
+                spec: agent.LaunchSpec,
+                timeout: float,
+                hooks: agent.RunHooks,
+                *,
+                live: agent.LiveSink,
+                policy: worker_policy.Filter,
+            ):
                 self.assertTrue(policy.after_fact)
                 secret = "/private/" + ".s" + "sh/key"
-                cases = (("bash", {"command": "touch project-file"}, False),
-                         ("write", {"path": "report.txt", "content": secret}, False),
-                         ("grep", {"path": ".", "pattern": secret}, False),
-                         ("bash", {"command": "kill 123"}, True),
-                         ("bash", {"command": "cat " + secret}, True),
-                         ("read", {"path": secret}, True))
+                cases = (
+                    ("bash", {"command": "touch project-file"}, False),
+                    ("write", {"path": "report.txt", "content": secret}, False),
+                    ("grep", {"path": ".", "pattern": secret}, False),
+                    ("bash", {"command": "kill 123"}, True),
+                    ("bash", {"command": "cat " + secret}, True),
+                    ("read", {"path": secret}, True),
+                )
                 for name, args, stops in cases:
-                    events = harness.parse_line(json.dumps({"type": "tool_execution_start", "toolCallId": "t",
-                                                           "toolName": name, "args": args}))
+                    events = harness.parse_line(
+                        json.dumps({"type": "tool_execution_start", "toolCallId": "t", "toolName": name, "args": args})
+                    )
                     supervisor = agent.Supervisor(harness, policy=policy)
                     self.assertEqual(supervisor.feed(events), stops, (name, args))
                 return agent.RunOutcome(rc=0, summary=agent.Summary(rc=0))
@@ -174,5 +198,6 @@ class Pi(unittest.TestCase):
         summary = harness.summary(1, "", "No API key found for openai.", None, False)
         outcome = agent.attempt_outcome(agent.RunOutcome(rc=1, summary=summary), harness="pi").classification
         self.assertIsNotNone(outcome)
-        assert outcome is not None
+        if outcome is None:
+            raise AssertionError
         self.assertIn("No API key found for openai", outcome.detail)

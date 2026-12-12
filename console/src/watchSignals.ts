@@ -11,6 +11,7 @@ export function favicon(state: 'idle' | 'working' | 'done' | 'failed') {
     + `<path d="${paths[state]}" fill="none" stroke="white" stroke-width="2"/></svg>`);
 }
 export function useTabState(running: number, session?: Session, disconnected = false) {
+// biome-ignore lint/correctness/useExhaustiveDependencies: Keep current effect scheduling.
   useEffect(() => {
     document.title = session ? `${disconnected ? 'Disconnected · ' : ''}${stateWord(session.state)} · ${sessionTitle(session)}`
       : `${running ? `(${running} running) ` : ''}Delegate`;
@@ -74,6 +75,7 @@ export function useActivityArrival(session: Session, disconnected: boolean) {
     const update = () => setReduced(query?.matches ?? false);
     query?.addEventListener('change', update); return () => query?.removeEventListener('change', update);
   }, []);
+// biome-ignore lint/correctness/useExhaustiveDependencies: Keep current effect scheduling.
   useEffect(() => {
     const before = previous.current;
     previous.current = session.next;

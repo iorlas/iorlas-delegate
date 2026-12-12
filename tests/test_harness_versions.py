@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import any_agent as agent
 import hermetic  # noqa: F401
 from any_agent.readiness import Readiness
 from any_agent.version import harness_version
@@ -21,13 +22,12 @@ class HarnessVersions(unittest.TestCase):
         env = {"HOME": str(Path.home()), "PATH": str(exe.parent)}
         fetch, clock = Mock(return_value="1.9.0"), Mock(return_value=100.0)
 
-        def check(kind, installed, env, **kwargs):
+        def check(kind: str, installed: str, env: dict[str, str], **kwargs: float):
             self.assertLessEqual(kwargs["timeout"], 1)
             return check_version(kind, installed, env, fetch=fetch, now=clock)
 
         with patch("any_agent.readiness.check_version", side_effect=check):
-            for latest, behind, stamp in (("1.9.0", True, 100.0), ("1.8.0", False, 3701.0),
-                                          (None, False, 7302.0)):
+            for latest, behind, stamp in (("1.9.0", True, 100.0), ("1.8.0", False, 3701.0), (None, False, 7302.0)):
                 clock.return_value, fetch.return_value = stamp, latest
                 for _ in range(2):
                     ok, reason, evidence = harnesses.ready("pi", "", env)
@@ -35,19 +35,25 @@ class HarnessVersions(unittest.TestCase):
                     self.assertIn("login unverified", reason)
                     self.assertEqual(evidence.version, "1.8.0")
                     self.assertEqual(evidence.harness_version, harness_version("pi", "1.8.0", latest))
-                    assert evidence.harness_version is not None
+                    if evidence.harness_version is None:
+                        raise AssertionError
                     self.assertEqual(evidence.harness_version.behind, behind)
             self.assertEqual(fetch.call_count, 3)
 
     def test_models_groups_shared_opencode_profiles_and_exposes_exact_advice(self):
-        def probe(harness, env, **kwargs):
-            return Readiness(state="ready", version="1.0.0", executable="/cli",
-                             harness_version=harness_version(harness.kind, "1.0.0", "2.0.0"))
+        def probe(harness: agent.Harness, env: dict[str, str], **kwargs: object):
+            return Readiness(
+                state="ready", version="1.0.0", executable="/cli", harness_version=harness_version(harness.kind, "1.0.0", "2.0.0")
+            )
 
         with patch("delegate.harnesses.readiness", side_effect=probe):
             text = models_text()
-        for kind, command in (("codex", "codex update"), ("claude", "claude update"),
-                              ("opencode", "opencode upgrade"), ("pi", "pi update --self")):
+        for kind, command in (
+            ("codex", "codex update"),
+            ("claude", "claude update"),
+            ("opencode", "opencode upgrade"),
+            ("pi", "pi update --self"),
+        ):
             line = f"{kind}: installed 1.0.0; latest 2.0.0; behind; upgrade: {command}"
             self.assertEqual(text.count(line), 1)
         self.assertNotIn("grok: installed", text)

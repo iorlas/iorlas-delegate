@@ -11,16 +11,19 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from delegate.policy import SECRET_RE, foreign_process
+from delegate.registry import Record
 
 SENSITIVE = re.compile(
     r"token|bearer|password|secret|credential|authorization|api[_-]?key|"
-    r"\b(?:sk|gh[pousr])[-_][\w-]+|[A-Za-z0-9_+/=-]{40,}", re.I,
+    r"\b(?:sk|gh[pousr])[-_][\w-]+|[A-Za-z0-9_+/=-]{40,}",
+    re.I,
 )
 
 
-def read(path: Path):
+def read(path: Path) -> Record:
     try:
-        return json.loads(path.read_text())
+        value = json.loads(path.read_text())
+        return value if isinstance(value, dict) else {}
     except (OSError, ValueError):
         return {}
 

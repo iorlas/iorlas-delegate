@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import http.server
 import json
 import mimetypes
@@ -11,9 +12,9 @@ import subprocess
 import sys
 import threading
 import time
-import urllib.request
+from contextlib import closing
 from pathlib import Path
-from typing import Any, override
+from typing import cast, override
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from atomic_io import atomic_write_json
@@ -21,6 +22,8 @@ from process_lock import LockHeldError, ProcessLock
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
 from . import console, upgrade, worker
+from .process import invoke
+from .records import ProcessIdentity, SavedWeb
 from .registry import Registry, identity
 
 PORT = 47853
@@ -50,8 +53,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raise TypeError("handler outside Loopback")
         return self.server
 
-    def reply(self, code: int, value: Any, mime: str = "application/json") -> None:
-        body = value if isinstance(value, bytes) else (json.dumps(value) if mime == "application/json" else value).encode()
+    def reply(self, code: int, value: object, mime: str = "application/json") -> None:
+        body = value if isinstance(value, bytes) else (json.dumps(value) if mime == "application/json" else cast(str, value)).encode()
         self.send_response(code)
         for key, val in {
             "Content-Type": mime,
@@ -158,7 +161,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.reply(400, {"error": str(exc)})
 
     @override
-    def log_message(self, format: str, *args: Any) -> None:
+    def log_message(self, format: str, *args: object) -> None:
         pass
 
 
@@ -206,17 +209,22 @@ def state_file(registry: Registry) -> Path:
 def reachable(url: str, registry: Registry) -> bool:
     """Our own page server answers: a stranger on the same port (a VM's forwarded server, another tool) does not count."""
     try:
-        with urllib.request.urlopen(url + "api/ping", timeout=1) as reply:
-            record = json.load(reply)
-            version = tuple(int(part) for part in record.get("version", "").split("."))
-            return reply.status == 200 and record.get("root") == str(registry.root) and version >= upgrade.version()
-    except (OSError, ValueError, AttributeError):
+        parsed = urlsplit(url)
+        if parsed.scheme != "http" or parsed.hostname != "127.0.0.1" or parsed.username or parsed.password:
+            return False
+        with closing(http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=1)) as connection:
+            connection.request("GET", "/api/ping")
+            with connection.getresponse() as reply:
+                record = json.load(reply)
+                version = tuple(int(part) for part in record.get("version", "").split("."))
+                return reply.status == 200 and record.get("root") == str(registry.root) and version >= upgrade.version()
+    except (OSError, ValueError, AttributeError, http.client.HTTPException):
         return False
 
 
-def saved(registry: Registry) -> dict[str, Any]:
+def saved(registry: Registry) -> SavedWeb:
     try:
-        return json.loads(state_file(registry).read_text())
+        return cast(SavedWeb, json.loads(state_file(registry).read_text()))
     except (OSError, ValueError):
         return {}
 
@@ -226,9 +234,9 @@ def saved_url(registry: Registry) -> str:
     return f"http://127.0.0.1:{port}/" if port else ""
 
 
-def replace_server(raw: dict[str, Any]) -> None:
+def replace_server(raw: ProcessIdentity) -> None:
     """Signal only the recorded process, and require its exit before replacement."""
-    owned = OwnedProcess(**raw)
+    owned = OwnedProcess(raw["pid"], raw["pgid"], raw["start"], raw["boot"])
     seen = observe_owned(owned).kind
     if seen == "gone":
         return
@@ -256,14 +264,14 @@ class Manage:
             live = bool(url) and reachable(url, self.registry)
         if not live:
             env = dict(os.environ, DELEGATE_DATA_DIR=str(self.registry.root), PYTHONPATH=str(Path(__file__).resolve().parents[1]))
-            subprocess.Popen(
+            invoke(
+                subprocess.Popen,
                 [sys.executable, "-B", "-m", "delegate.web"],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 env=env,
                 start_new_session=True,
-                close_fds=True,
             )
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline:

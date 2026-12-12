@@ -8,12 +8,12 @@ import overview from '../fixtures/overview.json';
 import type { Overview, SpendData } from './types';
 afterEach(() => vi.restoreAllMocks());
 it('groups reported usage and session memberships by model, role and owner', () => {
-  const rows = [...fixture.rows, { ...fixture.rows[0], day: '2026-12-11' }];
+  const rows = [...fixture.rows, { ...fixture.rows[0]!, day: '2026-12-11' }];
   const models = groupSpend(rows, 'model');
-  expect(models[0]).toMatchObject({ label: 'codex / sol', in: 2000, cached: 1200, out: 400, sessions: 4 });
-  expect(volume(models[0])).toBe(2400);
-  expect(groupSpend(rows, 'role')[0].label).toBe('build');
-  expect(groupSpend(rows, 'owner_label')[0].label).toBe('Console work');
+  expect(models[0]!).toMatchObject({ label: 'codex / sol', in: 2000, cached: 1200, out: 400, sessions: 4 });
+  expect(volume(models[0]!)).toBe(2400);
+  expect(groupSpend(rows, 'role')[0]!.label).toBe('build');
+  expect(groupSpend(rows, 'owner_label')[0]!.label).toBe('Console work');
   expect(groupSpend([], 'model')).toEqual([]);
 });
 it('bounds percentages and enumerates local calendar days across month boundaries', () => {
@@ -31,7 +31,7 @@ it('renders a labeled daily chart, cached percentages, quota and grouping contro
   expect(screen.getAllByText('unknown').length).toBeGreaterThan(0);
   expect(screen.getByText(/4 sessions · ≥ 1,700 tokens · 1 session with unknown usage/)).toBeInTheDocument();
   expect(screen.getByText('observed limit use, not cost')).toBeInTheDocument();
-  expect(screen.getAllByRole('progressbar')[0]).toHaveAttribute('value', '38');
+  expect(screen.getAllByRole('progressbar')[0]!).toHaveAttribute('value', '38');
   expect(screen.getByText('62% remaining')).toBeInTheDocument();
   expect(screen.getByText((_, el) => el?.textContent === 'observed 1 min ago' && el.children.length === 1)).toBeInTheDocument();
   expect(screen.getByText('resets in 2h')).toBeInTheDocument();
@@ -55,13 +55,13 @@ it('renders empty usage and unavailable quota honestly', async () => {
 });
 
 it('preserves known fields through regrouping and keeps entirely unknown distinct from measured zero', () => {
-  const rows = [fixture.rows[0], { ...fixture.rows[0], in: null, cached: 0, out: 0 }];
-  expect(groupSpend(rows, 'model')[0]).toMatchObject({ in: 1000, cached: 600, out: 200 });
-  expect(volume(groupSpend(rows, 'model')[0])).toBe(1200);
-  const unknown = { ...fixture.rows[0], in: null, out: null, cached: null };
-  expect(volume(groupSpend([unknown], 'model')[0])).toBeNull();
+  const rows = [fixture.rows[0]!, { ...fixture.rows[0]!, in: null, cached: 0, out: 0 }];
+  expect(groupSpend(rows, 'model')[0]!).toMatchObject({ in: 1000, cached: 600, out: 200 });
+  expect(volume(groupSpend(rows, 'model')[0]!)).toBe(1200);
+  const unknown = { ...fixture.rows[0]!, in: null, out: null, cached: null };
+  expect(volume(groupSpend([unknown], 'model')[0]!)).toBeNull();
   expect(volume({ in: null, out: 20, cached: null })).toBe(20);
-  expect(aggregateVolume([unknown, fixture.rows[0]])).toBe(1200);
+  expect(aggregateVolume([unknown, fixture.rows[0]!])).toBe(1200);
   expect(aggregateVolume([unknown])).toBeNull();
   expect(aggregateVolume([])).toBe(0);
   expect(percent(null, 100)).toBeNull();
@@ -70,8 +70,8 @@ it('preserves known fields through regrouping and keeps entirely unknown distinc
 
 it('labels reported counts from incomplete attempts as lower bounds', async () => {
   vi.spyOn(api, 'spend').mockResolvedValue({ ...fixture,
-    rows: [{ ...fixture.rows[0], usage_incomplete: true }],
-    totals: { ...fixture.totals, ...fixture.rows[0], usage_incomplete: true },
+    rows: [{ ...fixture.rows[0]!, usage_incomplete: true }],
+    totals: { ...fixture.totals, ...fixture.rows[0]!, usage_incomplete: true },
   });
   render(<Spend overview={overview as Overview}/>);
   expect(await screen.findByText((_, el) =>
@@ -92,13 +92,13 @@ it('keeps category colors stable across volume changes and grouping', async () =
   const original = categoryColor('codex / sol');
   const reversed = groupSpend([...fixture.rows].reverse(), 'model');
   expect(categoryColor(reversed.find(group => group.label === 'codex / sol')!.label)).toBe(original);
-  expect(categoryColor('Console work')).toBe(categoryColor(groupSpend(fixture.rows, 'owner_label')[0].label));
+  expect(categoryColor('Console work')).toBe(categoryColor(groupSpend(fixture.rows, 'owner_label')[0]!.label));
 });
 it('sorts comparable tokens, sessions and measured model speed, keeping unknown speed last', async () => {
   const rows = [
-    { ...fixture.rows[0], model: 'small', sessions: 5, in: 10, out: 2, usage_incomplete: false },
-    { ...fixture.rows[0], model: 'large', sessions: 1, in: 100, out: 20, usage_incomplete: false },
-    { ...fixture.rows[0], model: 'missing', sessions: 2, in: null, out: null, usage_incomplete: true },
+    { ...fixture.rows[0]!, model: 'small', sessions: 5, in: 10, out: 2, usage_incomplete: false },
+    { ...fixture.rows[0]!, model: 'large', sessions: 1, in: 100, out: 20, usage_incomplete: false },
+    { ...fixture.rows[0]!, model: 'missing', sessions: 2, in: null, out: null, usage_incomplete: true },
   ];
   vi.spyOn(api, 'spend').mockResolvedValue({ ...fixture, rows });
   render(<Spend overview={{ ...overview, speed: [
@@ -109,7 +109,7 @@ it('sorts comparable tokens, sessions and measured model speed, keeping unknown 
   const order = () => screen.getAllByRole('rowheader').map(el => el.textContent);
   expect(order()).toEqual(['large · Codex', 'small · Codex', 'missing · Codex']);
   fireEvent.click(screen.getByRole('button', { name: 'Sessions' }));
-  expect(order()[0]).toBe('small · Codex');
+  expect(order()[0]!).toBe('small · Codex');
   fireEvent.click(screen.getByRole('button', { name: 'Speed (out tokens/s)' }));
   expect(order()).toEqual(['small · Codex', 'large · Codex', 'missing · Codex']);
   fireEvent.click(screen.getByRole('button', { name: 'Speed (out tokens/s)' }));
@@ -128,22 +128,22 @@ it('uses server top-session known sums even with missing usage and truncated ove
 it('scales measured segments within the chart when the same day also has unknown usage', async () => {
   const day = fixture.calendar_days.at(-1)!;
   vi.spyOn(api, 'spend').mockResolvedValue({ ...fixture, rows: [
-    { ...fixture.rows[0], day, in: 1000, out: 200 },
-    { ...fixture.rows[0], day, model: 'unknown', in: null, out: null },
+    { ...fixture.rows[0]!, day, in: 1000, out: 200 },
+    { ...fixture.rows[0]!, day, model: 'unknown', in: null, out: null },
   ] });
   render(<Spend overview={overview as Overview}/>);
   await screen.findByRole('rowheader', { name: 'GPT-6.1 Sol · Codex' });
   const segments = screen.getAllByRole('img').flatMap(track => [...track.children] as HTMLElement[]);
   expect(segments).toHaveLength(1);
-  expect(segments[0].style.width).toBe('100%');
+  expect(segments[0]!.style.width).toBe('100%');
 });
 
 it('shows the known total, known shares and partial day bars alongside entirely unknown groups', async () => {
   const day = fixture.calendar_days.at(-1)!;
   const rows = [
-    { ...fixture.rows[0], day, in: 1000, cached: 600, out: 200, usage_incomplete: false },
-    { ...fixture.rows[0], day, model: 'partial', in: null, cached: null, out: 300, usage_incomplete: true },
-    { ...fixture.rows[0], day, model: 'missing', in: null, cached: null, out: null, usage_incomplete: true },
+    { ...fixture.rows[0]!, day, in: 1000, cached: 600, out: 200, usage_incomplete: false },
+    { ...fixture.rows[0]!, day, model: 'partial', in: null, cached: null, out: 300, usage_incomplete: true },
+    { ...fixture.rows[0]!, day, model: 'missing', in: null, cached: null, out: null, usage_incomplete: true },
   ];
   vi.spyOn(api, 'spend').mockResolvedValue({ ...fixture, rows, totals: { ...fixture.totals,
     in: 1000, out: 500, cached: 600, unknown_sessions: 2, top_session_tokens: [600, 600, 300],
@@ -162,8 +162,8 @@ it('shows the known total, known shares and partial day bars alongside entirely 
 it('combines confirmed zero days across months without concealing unknown recorded usage', async () => {
   const dates = ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03'];
   vi.spyOn(api, 'spend').mockResolvedValue({ ...fixture, calendar_days: dates, rows: [
-    { ...fixture.rows[0], day: dates[0], in: 0, out: 0, cached: 0, usage_incomplete: false },
-    { ...fixture.rows[0], day: dates[2], in: null, out: null, cached: null },
+    { ...fixture.rows[0]!, day: dates[0]!, in: 0, out: 0, cached: 0, usage_incomplete: false },
+    { ...fixture.rows[0]!, day: dates[2]!, in: null, out: null, cached: null },
   ] } as SpendData);
   render(<Spend overview={overview as Overview}/>);
   await screen.findByText('Tokens by day');

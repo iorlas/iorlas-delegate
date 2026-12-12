@@ -28,9 +28,9 @@ describe('visibility polling', () => {
   it('aborts an obsolete in-flight request on visibility changes', async () => {
     const signals: AbortSignal[] = [];
     const stop = startPolling(async signal => { signals.push(signal); await new Promise(() => {}); });
-    hidden(true); expect(signals[0].aborted).toBe(true);
+    hidden(true); expect(signals[0]!.aborted).toBe(true);
     hidden(false); expect(signals).toHaveLength(2);
-    stop(); expect(signals[1].aborted).toBe(true);
+    stop(); expect(signals[1]!.aborted).toBe(true);
   });
 });
 describe('console data hook', () => {
@@ -47,7 +47,7 @@ describe('console data hook', () => {
     expect(result.current.loading).toBe(true); await flush();
     expect(result.current.session?.activity).toHaveLength(2); expect(result.current.loading).toBe(false);
     await act(() => vi.advanceTimersByTimeAsync(2000));
-    expect(detail.mock.calls[1][1]).toBe(2); expect(result.current.session?.activity).toHaveLength(4);
+    expect(detail.mock.calls[1]![1]!).toBe(2); expect(result.current.session?.activity).toHaveLength(4);
     await act(() => vi.advanceTimersByTimeAsync(4000));
     expect(list).toHaveBeenCalledTimes(4); expect(detail).toHaveBeenCalledTimes(2);
     expect(result.current.overview?.now).toBe(102); expect(result.current.overview?.rows.length).toBe(12);
@@ -77,11 +77,11 @@ describe('console data hook', () => {
     vi.spyOn(api, 'overview').mockResolvedValue(overview);
     let resolve!: (s: Session) => void;
     vi.spyOn(api, 'session').mockImplementationOnce(() => new Promise<Session>(r => { resolve = r; }))
-      .mockResolvedValue({ ...session, session_id: overview.rows[0].session_id });
+      .mockResolvedValue({ ...session, session_id: overview.rows[0]!.session_id });
     const { result, rerender } = renderHook(({ id }) => useConsoleData(id), { initialProps: { id: session.session_id } });
-    await flush(); rerender({ id: overview.rows[0].session_id }); await flush();
+    await flush(); rerender({ id: overview.rows[0]!.session_id }); await flush();
     await act(async () => resolve(session));
-    expect(result.current.session?.session_id).toBe(overview.rows[0].session_id);
+    expect(result.current.session?.session_id).toBe(overview.rows[0]!.session_id);
   });
 });
 

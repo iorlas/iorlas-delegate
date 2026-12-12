@@ -18,6 +18,7 @@ export function Ledger({ data }: { data: Overview }) {
   const [loaded, setLoaded] = useState(0);
   const cache = useRef(new Map<string, { signature: string; data: Session }>());
   const since = data.now - 7 * 86400;
+// biome-ignore lint/correctness/useExhaustiveDependencies: Keep current effect scheduling.
   const rows = useMemo(() => data.rows.filter(row => end(row, data.now) >= since && start(row) <= data.now), [data]);
   useEffect(() => {
     if (!visible) return;
@@ -43,7 +44,7 @@ export function Ledger({ data }: { data: Overview }) {
     return () => controller.abort();
   }, [rows, visible]);
   const sessions: Entry[] = rows.map(row => {
-    const detail = details[row.session_id];
+    const detail = details[row.session_id]!;
     const values = coverage(row, detail?.activity ?? [], data.now, since);
     return {
       key: row.session_id, title: sessionTitle(row), ...values, sessions: 1,
@@ -52,18 +53,19 @@ export function Ledger({ data }: { data: Overview }) {
   });
   const models = new Map<string, Entry>();
   sessions.forEach((session, i) => {
-    const row = rows[i], key = `${row.harness}/${row.actual_model || row.model}`;
+    const row = rows[i]!, key = `${row.harness}/${row.actual_model || row.model}`;
     const entry = models.get(key) ?? {
       key, title: modelDisplay(row.actual_model || row.model, row.harness), total: 0, observed: 0, unobserved: 0, commands: 0, sessions: 0,
     };
-    for (const field of ['total', 'observed', 'unobserved', 'commands', 'sessions'] as const) entry[field] += session[field];
+    for (const field of ['total', 'observed', 'unobserved', 'commands', 'sessions'] as const) entry[field] += session[field]!;
     models.set(key, entry);
   });
   const modelEntries = [...models.values()].sort((a, b) => b.total - a.total);
   return <div className="grid gap-3 pt-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className={styles.meta}>{loaded} / {plural(rows.length, 'session record')} loaded · parallel sessions add together</p>
-      <button aria-pressed={percent} onClick={() => setPercent(p => !p)}>{percent ? 'Show minutes' : 'Show percent'}</button>
+      {/* biome-ignore lint/a11y/useButtonType: Existing control is outside a form. */}<button aria-pressed={percent}
+        onClick={() => setPercent(p => !p)}>{percent ? 'Show minutes' : 'Show percent'}</button>
     </div>
     <p className={styles.legend}>
       <span className="inline-block h-2.5 w-4 border border-dim bg-success align-middle"/> observed commands
@@ -71,7 +73,7 @@ export function Ledger({ data }: { data: Overview }) {
     <div role="status">{error && <p className={`${styles.notice} text-warning`}>
       Disconnected while loading coverage. Retrying; unloaded time remains unobserved.
     </p>}</div>
-    {rows.some(row => details[row.session_id]?.capped) && <p className={`${styles.notice} text-warning`}>
+    {rows.some(row => details[row.session_id]!?.capped) && <p className={`${styles.notice} text-warning`}>
       Some recordings are capped; observed coverage is a lower bound.
     </p>}
     <LedgerBars title="By model / harness" entries={modelEntries} percent={percent}/>

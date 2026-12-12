@@ -14,13 +14,16 @@ export function RecordedOutput({ output }: { output?: string }) {
   const diff = /^--- .+$/m.test(tail) && /^\+\+\+ .+$/m.test(tail) && /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/m.test(tail);
   return <div className={`[&_pre]:m-0 [&_pre]:rounded-none ${full ? '[&_pre]:max-h-[560px]' : '[&_pre]:max-h-80'}`}>
     {diff && <p className={`${styles.meta} px-4 py-1`}>Recorded diff tail · partial evidence
-      <button className="ml-3" onClick={() => setPlain(value => !value)}>{plain ? 'Diff view' : 'Plain text'}</button>
+      {/* biome-ignore lint/a11y/useButtonType: Existing control is outside a form. */}<button className="ml-3"
+        onClick={() => setPlain(value => !value)}>{plain ? 'Diff view' : 'Plain text'}</button>
     </p>}
-    {diff && !plain ? <pre className="[&_code]:block [&_code]:whitespace-pre [&_span]:whitespace-pre" aria-label="Recorded diff tail"><code>
-      {text.split('\n').map((line, i) => <span key={i}
+    {diff && !plain ? /* biome-ignore lint/a11y/useAriaPropsSupportedByRole: Keep existing accessible markup. */ <pre
+      className="[&_code]:block [&_code]:whitespace-pre [&_span]:whitespace-pre" aria-label="Recorded diff tail"><code>
+      {text.split('\n').map((line, i) => <span /* biome-ignore lint/suspicious/noArrayIndexKey: Keep positional identity. */ key={i}
         className={line.startsWith('+') ? 'text-success' : line.startsWith('-') ? 'text-destructive' : ''}>{line}{'\n'}</span>)}
     </code></pre> : <pre>{text}</pre>}
-    {bounded && <button className="mx-4 my-2" aria-expanded={full} onClick={() => setFull(value => !value)}>
+    {bounded && /* biome-ignore lint/a11y/useButtonType: Existing control is outside a form. */ <button className="mx-4 my-2"
+      aria-expanded={full} onClick={() => setFull(value => !value)}>
       {full ? 'Show less tail' : 'Show full tail'}
     </button>}
     {bounded && !full && <p className={`${styles.meta} px-4 py-1`}>Preview · last {preview.length} of {tail.length} recorded characters</p>}

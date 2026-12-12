@@ -13,21 +13,24 @@ import any_agent as agent
 import hermetic  # noqa: F401
 
 from delegate import policy, routing
+from delegate.process import invoke
 from delegate.registry import Request
 
 FIXTURES = Path(__file__).parent / "fixtures/codex_hooks"
 
 
-def payload(command, tool="Bash", **extra):
-    return json.dumps({"hook_event_name": "PreToolUse", "cwd": "/work", "tool_name": tool,
-                       "tool_input": {"command": command}, **extra})
+def payload(command: str | None, tool: str = "Bash", **extra: object) -> str:
+    return json.dumps({"hook_event_name": "PreToolUse", "cwd": "/work", "tool_name": tool, "tool_input": {"command": command}, **extra})
 
 
 class CodexHook(unittest.TestCase):
-    def entry(self, raw, read_only=True):
-        return subprocess.run(
+    def entry(self, raw: str, read_only: bool = True) -> subprocess.CompletedProcess[str]:
+        return invoke(
+            subprocess.run,
             [sys.executable, policy.__file__, "--codex", *(["--read-only"] if read_only else [])],
-            input=raw, text=True, capture_output=True, check=False,
+            input=raw,
+            text=True,
+            capture_output=True,
         )
 
     def test_captured_payloads_deny_with_zero_exit(self):
@@ -63,8 +66,11 @@ class CodexHook(unittest.TestCase):
             result = self.entry(raw)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(result.stdout, "")
-        with patch.object(sys, "stdin", io.StringIO(payload("ls"))), patch.object(sys, "argv", ["hook", "--codex"]), \
-                patch("delegate.policy.hook_input", side_effect=RuntimeError("broken")):
+        with (
+            patch.object(sys, "stdin", io.StringIO(payload("ls"))),
+            patch.object(sys, "argv", ["hook", "--codex"]),
+            patch("delegate.policy.hook_input", side_effect=RuntimeError("broken")),
+        ):
             self.assertNotEqual(policy.codex_main(), 0)
 
     def test_roles_and_resumes_keep_hook_and_sandbox(self):
@@ -72,21 +78,34 @@ class CodexHook(unittest.TestCase):
             request = routing.apply(Request("", "", "", str(Path.home()), "", role=role), routing.CATALOG["sol"])
             for resume in (None, "saved"):
                 current = replace(request, resume=resume)
-                access = policy.inputs(current)["access_policy"]
+                extras = policy.inputs(current)
+                access = extras["access_policy"]
                 self.assertIsInstance(access, agent.CodexAccess)
-                assert isinstance(access, agent.CodexAccess)
+                if not (isinstance(access, agent.CodexAccess)):
+                    raise AssertionError
                 hook = access.policy_hook
-                assert hook is not None
+                if hook is None:
+                    raise AssertionError
                 self.assertEqual(hook.on_failure, "block")
                 self.assertEqual(hook.command[:3], (sys.executable, str(Path(policy.__file__).resolve()), "--codex"))
                 self.assertEqual("--read-only" in hook.command, role != "build")
                 self.assertEqual(access.sandbox, "danger-full-access")
                 harness = agent.CodexHarness(env={})
                 try:
-                    spec = harness.launch_spec(agent.LaunchInputs(
-                        exe="codex", cwd=current.cwd, model="", effort="", prompt="brief", env={},
-                        resume=resume, **policy.inputs(current),
-                    ))
+                    spec = harness.launch_spec(
+                        agent.LaunchInputs(
+                            exe="codex",
+                            cwd=current.cwd,
+                            model="",
+                            effort="",
+                            prompt="brief",
+                            env={},
+                            resume=resume,
+                            access_policy=extras.get("access_policy"),
+                            access=extras.get("access", []),
+                            settings=extras.get("settings", ""),
+                        )
+                    )
                     self.assertIn("features.hooks=true", spec.argv)
                     self.assertIn('onFailure="block"', " ".join(spec.argv))
                 finally:

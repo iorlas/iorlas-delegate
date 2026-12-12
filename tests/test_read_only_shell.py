@@ -1,20 +1,21 @@
 """delegate-xzx: the read-only filter reads shell words: a quoted separator is part of the word, and for/while loops over reads pass."""
+
 import unittest
 
 import hermetic  # noqa: F401  (a home of its own for every test)
 from any_shell_policy import has_write_syntax, parse, read_only_check
 
-CASE_LOOP = '''find src -type f | while IFS= read -r f; do
+CASE_LOOP = """find src -type f | while IFS= read -r f; do
     case "$f" in *.js|*.ts) echo ts;; *.sh) echo sh;; esac
     awk '{print length($0)}' "$f"
-done'''
+done"""
 
 PASS = (
     "sed -n '1466p;854p;12p' f",
     'grep -n "" f | grep -E "a|b"',
     'rg -n "a\\|b" src',
     "for f in a b; do cat $f; done",
-    "for f in a.txt b.txt\ndo\n  wc -l \"$f\"\ndone",
+    'for f in a.txt b.txt\ndo\n  wc -l "$f"\ndone',
     "while true; do head -1 f; done",
     "cd x; grep | head",
     "cd x && grep -n 'a;b' f | head -5",
@@ -61,18 +62,29 @@ PY"""
         self.assertEqual(read_only_check("cat <<< x\nrm x").kind, "fatal")
 
     def test_quoted_comparisons_are_data_but_substitutions_execute(self):
-        for command, kind in (('rg -n "a>=b" f', "ok"), ("awk '$1>3' f", "unclassified"),
-                              ('echo "a>b"', "ok"), ("echo '$(rm x) `rm x`'", "ok"),
-                              ('echo "$(rm x)"', "fatal"), ('echo "`rm x`"', "fatal")):
+        for command, kind in (
+            ('rg -n "a>=b" f', "ok"),
+            ("awk '$1>3' f", "unclassified"),
+            ('echo "a>b"', "ok"),
+            ("echo '$(rm x) `rm x`'", "ok"),
+            ('echo "$(rm x)"', "fatal"),
+            ('echo "`rm x`"', "fatal"),
+        ):
             with self.subTest(command=command):
                 self.assertEqual(read_only_check(command).kind, kind)
         for command in ("echo x > f", "echo x >> f", "cmd 2> f", 'echo "a>b" > f', "tee f", "cat > f <<EOF\nx\nEOF"):
             self.assertEqual(read_only_check(command).kind, "fatal", command)
 
     def test_substitutions_use_the_same_classifier(self):
-        for command, words in (("echo $(date)", ("date",)), ("x=$(cat f)", ()), ("cat $(ls)", ()),
-                               ("for f in $(ls); do cat $f; done", ()), ('echo "$(python3 -V)"', ("python3",)),
-                               ("echo $(echo $(date))", ("date",)), ("echo `date`", ("date",))):
+        for command, words in (
+            ("echo $(date)", ("date",)),
+            ("x=$(cat f)", ()),
+            ("cat $(ls)", ()),
+            ("for f in $(ls); do cat $f; done", ()),
+            ('echo "$(python3 -V)"', ("python3",)),
+            ("echo $(echo $(date))", ("date",)),
+            ("echo `date`", ("date",)),
+        ):
             with self.subTest(command=command):
                 check = read_only_check(command)
                 self.assertEqual(check.kind, "unclassified" if words else "ok")
@@ -85,19 +97,30 @@ PY"""
             self.assertEqual(read_only_check(command).kind, "fatal", command)
 
     def test_case_loop_reports_only_real_unclassified_commands(self):
-        self.assertEqual([list(command.words) for command in parse(CASE_LOOP) or []], [
-            ["find", "src", "-type", "f"], ["read", "-r", "f"], ["echo", "ts"], ["echo", "sh"],
-            ["awk", "{print length($0)}", "$f"],
-        ])
+        self.assertEqual(
+            [list(command.words) for command in parse(CASE_LOOP) or []],
+            [
+                ["find", "src", "-type", "f"],
+                ["read", "-r", "f"],
+                ["echo", "ts"],
+                ["echo", "sh"],
+                ["awk", "{print length($0)}", "$f"],
+            ],
+        )
         self.assertEqual(read_only_check(CASE_LOOP).words, ("awk",))
         self.assertEqual(read_only_check(CASE_LOOP.replace("echo sh", "rm file")).kind, "fatal")
 
     def test_shell_grammar_never_becomes_an_unknown_command(self):
         for command in (
-            "IFS=; NAME=value; NAME=value python3 -V", "if true; then python3 -V; elif false; then echo x; else echo y; fi",
-            "until true; do python3 -V; done", "for f in a b; do python3 -V; done",
-            "select f in a b; do python3 -V; done", "function inspect { python3 -V; }",
-            "inspect() { python3 -V; }", "! time { python3 -V; }", "*.js; *.ts); python3 -V",
+            "IFS=; NAME=value; NAME=value python3 -V",
+            "if true; then python3 -V; elif false; then echo x; else echo y; fi",
+            "until true; do python3 -V; done",
+            "for f in a b; do python3 -V; done",
+            "select f in a b; do python3 -V; done",
+            "function inspect { python3 -V; }",
+            "inspect() { python3 -V; }",
+            "! time { python3 -V; }",
+            "*.js; *.ts); python3 -V",
             "case x in plain|other) python3 -V;; esac",
         ):
             with self.subTest(command=command):

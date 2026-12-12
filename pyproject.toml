@@ -13,13 +13,52 @@ dependencies = [
 ]
 
 [tool.uv]
+required-version = ">=0.13.0"
 package = false
 
 [tool.uv.sources]
-any-agent = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-agent", tag = "any-agent-v0.31.0" }
-app-dirs = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/app-dirs", tag = "any-agent-v0.31.0" }
-atomic-io = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/atomic-io", tag = "any-agent-v0.31.0" }
-child-env = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/child-env", tag = "any-agent-v0.31.0" }
-process-lock = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/process-lock", tag = "any-agent-v0.31.0" }
-stream-proc = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/stream-proc", tag = "any-agent-v0.31.0" }
-any-shell-policy = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-shell-policy", tag = "any-agent-v0.31.0" }
+blueprint = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/blueprint", tag = "blueprint-v0.43.7" }
+any-agent = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-agent", tag = "blueprint-v0.43.7" }
+app-dirs = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/app-dirs", tag = "blueprint-v0.43.7" }
+atomic-io = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/atomic-io", tag = "blueprint-v0.43.7" }
+child-env = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/child-env", tag = "blueprint-v0.43.7" }
+process-lock = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/process-lock", tag = "blueprint-v0.43.7" }
+stream-proc = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/stream-proc", tag = "blueprint-v0.43.7" }
+any-shell-policy = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-shell-policy", tag = "blueprint-v0.43.7" }
+
+[dependency-groups]
+dev = [
+    "blueprint",
+    "codespell>=2.4.3",
+    "deptry>=0.25.1",
+    "pip-audit>=2.10.1",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "pytest-timeout>=2.4.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
+addopts = "--strict-markers"
+timeout = 900
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+patch = ["subprocess"]
+source = ["src/delegate"]
+data_file = ".cache/coverage"
+
+[tool.coverage.paths]
+# Upgrade tests copy the same package into disposable plugin install trees.
+delegate = ["src/delegate", "*/src/delegate"]
+
+[tool.coverage.report]
+fail_under = 65
+
+[tool.codespell]
+# Locked/generated dependencies and built bundles are not authored prose.
+skip = "uv.lock,.venv,.git,*/node_modules/*,*/dist/*,*/coverage/*,pnpm-lock.yaml,.cache,.config/blueprint/reports/*,*/fixtures/*"
+
+[tool.deptry]
+known_first_party = ["delegate"]

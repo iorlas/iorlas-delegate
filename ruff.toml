@@ -2,10 +2,9 @@
 target-version = "py312"
 line-length = 140
 output-format = "concise"
-exclude = [".worktrees", ".slots", ".task", "tests/fixtures"]
 
 [lint]
-select = ["E", "F", "W", "I", "UP", "B", "C4", "C90", "SIM", "RUF", "PL"]
+select = ["A001", "ASYNC", "E", "F", "W", "I", "UP", "B", "C4", "C90", "S", "SIM", "RUF", "PL"]
 ignore = [
     "PLR0913",  # argument count: deep functions legitimately take many
     "PLR2004",  # magic values

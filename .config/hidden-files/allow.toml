@@ -1,0 +1,3 @@
+[allow]
+"**/__pycache__/**" = "Python writes compiled bytecode caches here; source modules are checked under src, tests and dev."
+"console/dist/*" = "Vite generates this shipped bundle from console/src; console::check checks the source and compares a fresh temporary build with dist."
