@@ -18,6 +18,7 @@ from process_lock import ProcessLock
 from stream_proc import OwnedProcess, inspect_process, observe_owned
 
 State = Literal["launching", "running", "done", "failed", "stopped", "interrupted", "unknown"]
+TERMINAL = ("done", "failed", "stopped", "interrupted")  # nothing more will happen; `unknown` is neither terminal nor active
 Record = dict[str, Any]
 Records = list[Record]  # `Registry.list` shadows the builtin inside the class body
 _MUTEX = threading.RLock()

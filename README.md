@@ -20,6 +20,11 @@ The registry is durable under `~/.local/share/delegate` (XDG_DATA_HOME or DELEGA
 The owner is the calling session: `CLAUDE_CODE_SESSION_ID`, else `CODEX_THREAD_ID` (unverified), else `unscoped`;
 `run` takes an optional `owner` display name, otherwise the page shows host, folder and short id.
 
+Done notice: `run` and `resume` results end with `Notify: python3 -B <server.py> wait <id>`. The calling AI runs it in the background
+(a background Bash command); it exits when the worker ends and prints the state, the closing answer (cut at 4000 characters) and
+the transcript path, so the harness tells the model and the user keeps working. `wait` also takes `--timeout SECONDS`
+(exit 2 while still running; 0 done, 1 any other end). Nothing blocks and no tool schema grows.
+
 Updates: a running session swaps to a newer installed version at its next request (all `delegate` modules are imported fresh;
 a failed import keeps the old code and logs to stderr) and announces `tools/list_changed`; the shared page server is
 replaced when older. Only the stdin/JSON-RPC loop in `server.py` needs a reconnect to change.
