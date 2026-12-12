@@ -75,7 +75,11 @@ short-lived session cache. Command minutes coverage remains collapsed because it
 Completion has two channels: Notify when the calling AI remembers to run the background command, and the script-owned
 ``Finished since you last looked: ... Run `sessions` for details.`` prefix checked before every tool call.
 Only the calling owner's terminal sessions ended within seven days and without a `reported` marker qualify.
-The prefix lists five, then ` +N more`, using the shared session diagnostics; it never includes a run that call starts.
+The first tool call atomically seeds that owner's `sessions/<parent>/since` with the current time; only sessions ended
+strictly afterward qualify. Old completions stay silent; runs started earlier but ended later are still reported.
+The seed is independent per owner and locked against competing first calls.
+The prefix lists five, then ` +N more`, using shared problems text capped at 160 characters per entry.
+Full-answer paths and recovery prose stay in sessions and Notify output. The prefix never includes a run that call starts.
 Default `sessions` shows unreported first with 300-character answer previews. Terminal `wait` output also marks completion seen.
 Resume starts a fresh run without a marker, leaving the old run's acknowledgement intact.
 Atomic markers are claimed under the session lock before returning, so competing calls do not repeat a prefix entry.

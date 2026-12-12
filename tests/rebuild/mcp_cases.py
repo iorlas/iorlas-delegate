@@ -54,6 +54,7 @@ class MCP(unittest.TestCase):
         self.brief.write_text('hostile </script><img src=x onerror=alert(1)> & "')
         self.registry = Registry()
         self.server = Server()
+        self.registry.since()
         mock = patch.object(self.server.web, "start", return_value="")
         mock.start()
         self.addCleanup(mock.stop)
@@ -102,6 +103,50 @@ class MCP(unittest.TestCase):
         for directory in (foreign, old, active, unknown):
             self.assertNotIn(directory.name[:8], prefix)
             self.assertFalse((directory / "reported").exists())
+
+    def test_first_call_seeds_each_owner_and_only_reports_later_endings(self):
+        scoped, old = self.create("first_owner")
+        _, running = self.create("first_owner", state="running")
+        self.server.registry = scoped
+        self.assertFalse((scoped.base / "since").exists())
+        text = self.server.call("sessions", {})["content"][0]["text"]
+        self.assertNotIn("Finished since you last looked:", text)
+        self.assertFalse((old / "reported").exists())
+        seeded = float((scoped.base / "since").read_text())
+        self.assertGreater(seeded, scoped.status(old.name)["ended_at"])
+        self.assertLess(scoped.status(running.name)["created_at"], seeded)
+        scoped.finish(running, {"state": "done"})
+        text = self.server.call("sessions", {})["content"][0]["text"]
+        self.assertTrue(text.startswith(f"Finished since you last looked: {running.name[:8]} done"))
+        self.assertEqual(scoped.since(), seeded)
+        second, old_second = self.create("second_owner")
+        self.server.registry = second
+        self.assertFalse((second.base / "since").exists())
+        text = self.server.call("sessions", {})["content"][0]["text"]
+        self.assertNotIn("Finished since you last looked:", text)
+        self.assertGreater(second.since(), seeded)
+        self.assertFalse((old_second / "reported").exists())
+        _, new_second = self.create("second_owner")
+        text = self.server.call("sessions", {})["content"][0]["text"]
+        self.assertTrue(text.startswith(f"Finished since you last looked: {new_second.name[:8]} done"))
+
+    def test_compact_prefix_caps_each_entry_and_omits_full_answer_and_recovery(self):
+        scoped, directory = self.create(title="worker")
+        scoped.finish(directory, {
+            "state": "done", "summary": {"text": "ANSWER" * 1000}, "problems": ["long diagnostic " * 100],
+            "outcome": {"reason": "read_only", "detail": "long recovery detail " * 100},
+        })
+        text = self.server.call("sessions", {})["content"][0]["text"]
+        prefix, listing = text.split("Run `sessions` for details. ")
+        entry = prefix.removeprefix("Finished since you last looked: ").removesuffix(". ")
+        self.assertEqual(len(entry), 160)
+        self.assertTrue(entry.startswith(f"{directory.name[:8]} done worker (problems: long diagnostic"))
+        self.assertTrue(entry.endswith("..."))
+        self.assertNotIn("full answer:", prefix)
+        self.assertNotIn("Read-only policy", prefix)
+        self.assertIn(f"full answer: {directory / 'result.json'}", listing)
+        self.assertEqual(describe(scoped.status(directory.name) | {"problems": []}, compact=True),
+                         f"{directory.name[:8]} done worker")
 
     def test_prefix_caps_and_marks_only_the_five_listed_sessions(self):
         directories = [self.create(title=f"worker {i}")[1] for i in range(7)]

@@ -57,6 +57,9 @@ the transcript path, so the harness tells the model and the user keeps working. 
 (exit 2 while still running; 0 done, 1 any other end). Nothing blocks and no tool schema grows.
 The script always checks before every tool call and prepends ``Finished since you last looked: ... Run `sessions` for details.``
 for this owner's unreported completions from the past seven days (five at a time, then ` +N more`).
+The first tool call atomically seeds `sessions/<parent>/since` with the current time, silencing earlier completions.
+Only runs ending after that owner's seed qualify, including runs that started before it. Each prefix entry is capped at
+160 characters and includes only compact problems; full-answer paths remain in sessions and Notify output.
 Default `sessions` puts unreported runs first with the first 300 characters of their answers.
 The prefix and terminal `wait` output acknowledge completion in a durable `reported` marker, preventing repeat notices.
 Resume creates a fresh run without that marker, so its next completion is reported again.

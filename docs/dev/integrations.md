@@ -54,9 +54,14 @@ the same filter applies to its file metadata. Page history is independent. No co
 Completion has two channels: background Notify when the calling AI runs the command, and the script-owned
 ``Finished since you last looked: ... Run `sessions` for details.`` prefix checked before every tool call, including errors
 and `scope=models`. An unreported run is terminal (`done`, `failed`, `stopped`, `interrupted`), has the calling registry's
-`parent_id` (the `scope=this` key), ended within seven days, and has no session-directory `reported` marker.
-Reconciled interruptions use `interrupted_at` when `ended_at` is absent. The prefix uses shared describe/result diagnostics,
-lists at most five runs and counts the remainder with ` +N more`. It cannot include the run the call is about to launch;
+`parent_id` (the `scope=this` key), ended within seven days and strictly after the owner's `since` timestamp,
+and has no session-directory `reported` marker. On the first tool call, `Registry.since` atomically writes the current time
+to `sessions/<parent>/since` under an owner lock; competing servers preserve the same seed. Earlier completions stay silent,
+while runs started before the seed but ended afterward qualify. Each owner has its own independent seed.
+Reconciled interruptions use `interrupted_at` when `ended_at` is absent. The prefix uses shared problems text,
+caps each entry at 160 characters and excludes full-answer paths and recovery prose. Full diagnostics and paths remain in
+sessions and Notify output. It lists at most five runs and counts the remainder with ` +N more`.
+It cannot include the run the call is about to launch;
 stop still returns its ordinary session description. Default `sessions` prioritizes the initial unreported snapshot,
 including older-created runs that just ended, and shows each answer's first 300 characters within the same 40-row cap.
 Its file metadata follows that ordering and filter.

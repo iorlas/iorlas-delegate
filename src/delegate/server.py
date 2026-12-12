@@ -20,7 +20,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from delegate import harnesses, routing, upgrade, worker
-from delegate.evidence import result_text, tokens_text
+from delegate.evidence import problems_text, result_text, tokens_text
 from delegate.registry import _MUTEX, TERMINAL, Record, Registry, Request, observation, owner_label
 from delegate.web import Manage
 
@@ -85,8 +85,9 @@ def models_text() -> str:
 def describe(row: Record, *, compact: bool = False) -> str:
     if compact:
         text = f"{row['session_id'][:8]} {row['state']} {row.get('title') or 'untitled'}"
-        closing = result_text(row)
-        return text + (f" ({closing})" if closing else "")
+        closing = problems_text(row)
+        text += f" ({closing})" if closing else ""
+        return text if len(text) <= 160 else text[:157] + "..."
     asked = f" (asked {row['requested']})" if row.get("requested") else ""
     text = f"{row['session_id']} {row['state']} {row['harness']}/{row['model']}{asked} · {owner_label(row)}"
     done = row["state"] in TERMINAL

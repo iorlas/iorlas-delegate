@@ -42,9 +42,9 @@ def owner_label(row: Record) -> str:
     return row.get("owner") or f"{row.get('host') or 'Unknown'} · {Path(row.get('cwd') or '.').name} · {str(row['parent_id'])[:6]}"
 
 
-def unreported(row: Record) -> bool:
+def unreported(row: Record, since: float) -> bool:
     ended = row.get("ended_at") or row.get("interrupted_at")
-    return bool(row["state"] in TERMINAL and ended and ended >= time.time() - 7 * 86400 and not row["reported"])
+    return bool(row["state"] in TERMINAL and ended and ended > since and ended >= time.time() - 7 * 86400 and not row["reported"])
 
 
 def usage(result: Record) -> Record:
@@ -242,14 +242,24 @@ class Registry:
         return [
             scoped.status(p.name)
             for p in sorted(scoped.base.iterdir())
-            if scoped.path(p.name).is_dir() and scoped.file(scoped.path(p.name), "state.json").is_file()
+            if scoped.safe(p).is_dir() and scoped.file(scoped.path(p.name), "state.json").is_file()
         ]
 
     def list_all(self) -> Records:
         return [record for parent in self.parents() for record in self.list(parent=parent)]
 
+    def since(self) -> float:
+        """Seed this owner's notification horizon once, including across competing servers."""
+        self.safe(self.base).mkdir(parents=True, exist_ok=True, mode=0o700)
+        marker = self.safe(self.base / "since")
+        with _MUTEX, ProcessLock.acquire_exclusive(self.safe(self.base / "since.lock"), timeout=5):
+            if not marker.exists():
+                atomic_write_text(marker, str(time.time()))
+            return float(marker.read_text())
+
     def unreported(self) -> Records:
-        return sorted((row for row in self.list() if unreported(row)),
+        since = self.since()
+        return sorted((row for row in self.list() if unreported(row, since)),
                       key=lambda row: row.get("ended_at") or row["interrupted_at"], reverse=True)
 
     def reported(self, session: str, *, clear: bool = False) -> bool:
