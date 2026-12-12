@@ -6,7 +6,9 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
@@ -78,6 +80,120 @@ class MCP(unittest.TestCase):
         self.assertIn("Live view: ", result["content"][0]["text"])
         self.assertLess(len(json.dumps(result).encode()), 100000)
 
+    def test_unreported_terminal_states_are_owner_scoped_and_recent(self):
+        expected = []
+        for state in ("done", "failed", "stopped", "interrupted"):
+            scoped, directory = self.create(state=state)
+            if state == "interrupted":
+                scoped.update(directory, interrupted_at=time.time())
+            expected.append(directory.name)
+        _, foreign = self.create("parent_b")
+        scoped, old = self.create()
+        scoped.update(old, ended_at=time.time() - 8 * 86400)
+        _, active = self.create(state="running")
+        scoped, unknown = self.create(state="unknown")
+        scoped.update(unknown, ended_at=time.time())
+        self.assertEqual({r["session_id"] for r in self.registry.unreported()}, set(expected))
+        self.assertTrue(self.registry.reported(expected[0]))
+        self.assertFalse(self.registry.reported(expected[0]))
+        self.assertEqual({r["session_id"] for r in self.registry.unreported()}, set(expected[1:]))
+        result = self.server.call("stop", {"session": expected[0]})["content"][0]["text"]
+        prefix = result.split("Run `sessions` for details.")[0]
+        for directory in (foreign, old, active, unknown):
+            self.assertNotIn(directory.name[:8], prefix)
+            self.assertFalse((directory / "reported").exists())
+
+    def test_prefix_caps_and_marks_only_the_five_listed_sessions(self):
+        directories = [self.create(title=f"worker {i}")[1] for i in range(7)]
+        first = self.server.call("sessions", {})["content"][0]["text"]
+        prefix = first.split("Run `sessions` for details.")[0]
+        self.assertTrue(prefix.startswith("Finished since you last looked: "))
+        self.assertIn(" +2 more", prefix)
+        for directory in directories:
+            self.assertEqual((directory / "reported").exists(), directory.name[:8] in prefix)
+        self.assertEqual(len(self.registry.unreported()), 2)
+        second = self.server.call("sessions", {})["content"][0]["text"]
+        self.assertIn("Finished since you last looked:", second)
+        self.assertEqual(self.registry.unreported(), [])
+        self.assertNotIn("Finished since you last looked:", self.server.call("sessions", {})["content"][0]["text"])
+
+    def test_default_sessions_puts_unreported_first_with_answer_preview(self):
+        scoped, finished = self.create(title="old creation, recent completion")
+        scoped.finish(finished, {"state": "done", "summary": {"text": "ANSWER" * 100}, "problems": ["missing tool"]})
+        scoped.update(finished, created_at=time.time() - 8 * 86400)
+        _, active = self.create(state="running")
+        text = self.server.call("sessions", {})["content"][0]["text"]
+        prefix, listing = text.split("Run `sessions` for details. ")
+        self.assertIn(f"{finished.name[:8]} done old creation, recent completion (problems: missing tool)", prefix)
+        self.assertLess(listing.index(finished.name), listing.index(active.name))
+        self.assertIn("ANSWER" * 50, listing)
+        self.assertNotIn("ANSWER" * 51, listing)
+        self.assertTrue((finished / "reported").exists())
+
+    def test_run_reports_previous_completion_but_never_the_new_run(self):
+        _, finished = self.create(title="earlier worker")
+
+        def spawn(request):
+            directory = self.registry.create(request)
+            self.registry.finish(directory, {"state": "done"})
+            return directory.name
+
+        with patch("delegate.routing.select", return_value=(routing.CATALOG["luna"],)), patch("delegate.worker.spawn", side_effect=spawn):
+            result = self.server.call("run", {"role": "scout", "brief": "go"})
+        self.assertFalse(result["isError"], result)
+        text = result["content"][0]["text"]
+        prefix = text.split("Run `sessions` for details.")[0]
+        selected = result["_meta"]["delegate/files"][0]["session"]
+        self.assertIn(f"{finished.name[:8]} done earlier worker", prefix)
+        self.assertNotIn(selected[:8], prefix)
+        self.assertFalse((self.registry.path(selected) / "reported").exists())
+
+    def test_wait_marks_terminal_seen_and_leaves_active_and_unknown_unmarked(self):
+        for state in ("done", "failed", "stopped", "interrupted"):
+            scoped, directory = self.create(state=state)
+            scoped.finish(directory, {"state": state})
+            with redirect_stdout(StringIO()):
+                cli.wait(directory.name, 0)
+            self.assertTrue((directory / "reported").exists())
+        _, unknown = self.create(state="unknown")
+        with redirect_stdout(StringIO()):
+            cli.wait(unknown.name, 0)
+        self.assertFalse((unknown / "reported").exists())
+        self.assertEqual(self.registry.unreported(), [])
+
+    def test_resume_has_no_reported_marker_and_reports_its_next_completion(self):
+        _, original = self.create()
+        self.registry.reported(original.name)
+        with patch("delegate.worker.spawn", side_effect=lambda request: self.registry.create(request).name):
+            result = self.server.call("resume", {"session": original.name})
+        self.assertFalse(result["isError"], result)
+        selected = result["_meta"]["delegate/files"][0]["session"]
+        directory = self.registry.path(selected)
+        self.assertFalse((directory / "reported").exists())
+        self.assertTrue((original / "reported").exists())
+        self.registry.finish(directory, {"state": "done"})
+        self.assertEqual([row["session_id"] for row in self.registry.unreported()], [selected])
+        self.registry.reported(selected)
+        self.registry.reported(selected, clear=True)
+        self.assertFalse((directory / "reported").exists())
+
+    def test_concurrent_calls_report_each_completion_once(self):
+        _, directory = self.create()
+        servers = [self.server, Server()]
+        with patch("delegate.web.Manage.start", return_value=""), ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda server: server.call("sessions", {}), servers))
+        prefixes = [result["content"][0]["text"].split("Sessions:")[0] for result in results]
+        self.assertEqual(sum("Finished since you last looked:" in prefix for prefix in prefixes), 1)
+        self.assertTrue((directory / "reported").exists())
+
+    def test_errors_and_models_scope_also_report_completions(self):
+        for name, args in (("run", {}), ("sessions", {"scope": "models"})):
+            _, directory = self.create()
+            with patch("delegate.harnesses.ready", return_value=(False, "not logged in", "")):
+                result = self.server.call(name, args)
+            self.assertTrue(result["content"][0]["text"].startswith(f"Finished since you last looked: {directory.name[:8]}"))
+            self.assertTrue((directory / "reported").exists())
+
     def test_owner_label_and_notice(self):
         row = {"owner": "", "host": "Codex", "cwd": "/x/repo", "parent_id": "abcdef123"}
         self.assertEqual(owner_label(row), "Codex · repo · abcdef")
@@ -93,6 +209,7 @@ class MCP(unittest.TestCase):
         with redirect_stdout(out):
             self.assertEqual(cli.wait(directory.name, 0.2), 2)  # still running after the timeout
         self.assertIn("still running", out.getvalue())
+        self.assertFalse((directory / "reported").exists())
         done = {"state": "done", "transcript": {"path": "/x/t.jsonl", "unavailable": None}, "summary": {"text": "ANSWER " * 800}}
         self.registry.finish(directory, done)
         out = StringIO()

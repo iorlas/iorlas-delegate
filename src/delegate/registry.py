@@ -42,6 +42,11 @@ def owner_label(row: Record) -> str:
     return row.get("owner") or f"{row.get('host') or 'Unknown'} · {Path(row.get('cwd') or '.').name} · {str(row['parent_id'])[:6]}"
 
 
+def unreported(row: Record) -> bool:
+    ended = row.get("ended_at") or row.get("interrupted_at")
+    return bool(row["state"] in TERMINAL and ended and ended >= time.time() - 7 * 86400 and not row["reported"])
+
+
 def usage(result: Record) -> Record:
     return result.get("summary", {}).get("res", {}).get("tokens") or {}
 
@@ -164,6 +169,8 @@ class Registry:
                 "launcher": identity(os.getpid()),
             },
         )
+        if request.resume:
+            self.reported(directory.name, clear=True)
         return directory
 
     def update(self, directory: Path, **fields: Any) -> Record:
@@ -191,6 +198,8 @@ class Registry:
                     "session_dir": str(directory),
                     "transcript": result.get("transcript", {"path": None, "unavailable": "no result recorded"}),
                     "problems": result.get("problems", []),
+                    "reported": self.file(directory, "reported").exists(),
+                    "answer_preview": (result.get("summary", {}).get("text") or "")[:300],
                     "outcome": result.get("outcome"),
                     "full_answer": str(result_path) if len(result.get("summary", {}).get("text") or "") > ANSWER else None,
                     "tokens": result.get("tokens") or token_totals(result),
@@ -238,6 +247,23 @@ class Registry:
 
     def list_all(self) -> Records:
         return [record for parent in self.parents() for record in self.list(parent=parent)]
+
+    def unreported(self) -> Records:
+        return sorted((row for row in self.list() if unreported(row)),
+                      key=lambda row: row.get("ended_at") or row["interrupted_at"], reverse=True)
+
+    def reported(self, session: str, *, clear: bool = False) -> bool:
+        """Atomically claim a completion before returning it; serialize competing callers and wait."""
+        directory = self.path(session)
+        with _MUTEX, self.lock(directory):
+            marker = self.file(directory, "reported")
+            if clear:
+                marker.unlink(missing_ok=True)
+                return False
+            if marker.exists():
+                return False
+            atomic_write_text(marker, "")
+            return True
 
     def locate(self, session: str) -> tuple[Registry, Path]:
         """Resolve a machine-wide id; refuse ambiguous ids rather than stopping either."""
