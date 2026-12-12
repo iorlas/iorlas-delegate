@@ -47,7 +47,7 @@ export function Spend({ overview }: { overview: Overview }) {
         <option value="model">Model</option><option value="role">Role</option><option value="owner_label">Owner</option>
       </select></label>
       <p>
-        {data ? `${plural(data.totals.sessions, 'session')} · ${total === null ? 'unknown tokens' : plural(total, 'reported token')}` : 'Loading spend…'}
+        {data ? `${plural(data.totals.sessions, 'session')} · ${tokens}` : 'Loading spend…'}
         {data?.totals.usage_incomplete === true ? ' · incomplete (lower bounds)' : ''}
       </p>
     </div><QuotaLimits quota={overview.quota} now={overview.now} heading="Codex quota"/></div>
