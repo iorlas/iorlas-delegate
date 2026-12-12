@@ -1,0 +1,83 @@
+"""Command evidence, script-computed session diagnostics and compact token usage."""
+
+import re
+import shlex
+from pathlib import PurePath
+
+from .registry import Record
+
+BENIGN = {"rg": "no match", "grep": "no match", "egrep": "no match", "fgrep": "no match",
+          "diff": "differs", "cmp": "differs", "test": "false", "[": "false"}
+OK = {"ok", *BENIGN.values()}
+DIAGNOSTICS = {"denied": "sandbox denial", "crashed": "crash", "missing_tool": "missing tool",
+               "missing_file": "missing file", "network": "network failure"}
+
+
+def command_word(text: str) -> str:
+    """First word of the last &&/; segment, including after cd prefixes; never inspect arguments as commands."""
+    try:
+        shlex.split(text)  # reject malformed quoting before interpreting any segment
+        start, end = 0, len(text)
+        # Consume quoted/escaped arguments whole, so rg --regexp="a && b" still starts with rg.
+        parts = r"""'[^']*'|"(?:\\.|[^"\\])*"|\\.|(?<!\S)\#[^\n]*|&&|;|[&|]+"""
+        for match in re.finditer(parts, text):
+            word = match[0]
+            if word in ("&&", ";"):
+                if word == ";" and not shlex.split(text[match.end():], comments=True):
+                    end = match.start()
+                    break  # a trailing ; preserves the preceding command's status
+                start = match.end()
+            elif word[0] in "&|":
+                return ""  # pipeline/background status needs more than this small rule
+        words = shlex.split(text[start:end], comments=True)
+        return PurePath(words[0]).name if words else ""
+    except (ValueError, IndexError):
+        return ""
+
+
+def command_result(item: Record) -> str | None:
+    # This command-aware rule belongs in any-agent later; typed diagnostics always beat a benign exit status.
+    reason = item.get("reason")
+    if item.get("x") == 1 and reason not in DIAGNOSTICS:
+        benign = BENIGN.get(command_word(item.get("t", "")))
+        if benign:
+            return benign
+    return reason
+
+
+def problems(activity: list[Record]) -> list[str]:
+    """Count finished commands once per id, then summarize their typed failures (at most five strings)."""
+    commands = {item.get("id") or i: item for i, item in enumerate(activity) if item.get("k") == "command"}
+    finished = [item for item in commands.values() if item.get("s") == "finished"]
+    failed = [item for item in finished if command_result(item) not in OK | {None}]
+    if not failed:
+        return []
+    found = [f"{len(failed)} of {len(finished)} commands failed"]
+    for item in failed:
+        reason = command_result(item)
+        label = DIAGNOSTICS.get(reason or "")
+        if reason == "missing_tool":
+            pattern = r"(?:No module named ['\"]?|command not found:\s*)([\w.-]+)|([\w./-]+): command not found(?!:)"
+            match = re.search(pattern, item.get("out") or "", re.IGNORECASE)
+            tool = (match[1] or match[2]) if match else command_word(item.get("t", ""))
+            label = "missing tool" + (": " + tool if tool else "")
+        if label and label not in found:
+            found.append(label)
+    return found[:5]
+
+
+def compact(value: int | None) -> str:
+    if value is None:
+        return "?"
+    for scale, suffix in ((1000000, "M"), (1000, "k")):
+        if value >= scale:
+            return f"{value / scale:.1f}".removesuffix(".0") + suffix
+    return str(value)
+
+
+def tokens_text(tokens: Record) -> str:
+    incoming, cached, outgoing = (tokens.get(k) for k in ("in", "cached", "out"))
+    if incoming is None and outgoing is None:
+        return ""
+    cache = f" ({min(100, round(100 * cached / incoming))}% cached)" if incoming and cached is not None else ""
+    return f" · {compact(incoming)} in{cache} / {compact(outgoing)} out"

@@ -27,6 +27,18 @@ MCP EOF or termination closes its listener, while each detached finite superviso
 Stop validates native PID/start/boot identity through stream-proc; unknown identity is never permission to signal.
 A missing result never means success. Strong custody after supervisor SIGKILL remains a shelf limitation.
 
+Evidence uses any-agent 0.25's `Timeline(output_cap=1500)`: finished command records carry `out` (tail), `out_cut`, and
+`reason`, classified from the full reported output before truncation. Codex supplies combined stdout/stderr as seen by the AI;
+delegate does not capture a second raw command stream. The existing session activity byte cap still applies.
+Delegate's small command-aware rule treats exit 1 from `rg`, `grep`, `egrep`, `fgrep`, `diff`, `cmp`, `test`, and `[` as benign,
+unless the typed reason is denial, crash, missing tool/file or network. Only the first word of the last `&&`/`;` segment counts
+(including `cd` prefixes); pipeline/background status is left to the typed reason. This rule belongs in any-agent later.
+At finish, recorded command evidence produces up to five `problems` strings in `result.json`, without changing `done` to `failed`.
+Registry rows expose these plus `summary.res.tokens` (`in`, `cached`, `out`; unknown stays null) and `turns`.
+The page passes output through inert text, expands failures, and reads the full final answer from the result beyond its activity window.
+MCP `sessions` this/all uses creation time: newest first, seven days inclusive, at most 40 rows, with the omitted count;
+the same filter applies to its file metadata. Page history is independent. No cost field is exposed.
+
 Workers receive fixed sandbox choices, scrubbed credentials, repository instructions, and git/secret rules.
 Claude uses a private PreToolUse filter; Codex uses read-only/workspace-write with network disabled and approvals never;
 OpenCode uses any-agent's sandbox and pinned provider profiles. These text filters are accident filters, not credential isolation.
