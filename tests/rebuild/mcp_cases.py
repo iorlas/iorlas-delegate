@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -12,10 +13,6 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
-
-import delegate  # noqa: F401  (puts the vendored shelf packages on sys.path)
-
-# isort: split
 
 import any_agent as agent
 from stream_proc import ProcessObservation
@@ -118,7 +115,22 @@ class MCP(unittest.TestCase):
             result = self.server.call("run", {"role": "scout", "brief": "go"})
         self.assertFalse(result["isError"], result)
         notify = result["content"][0]["text"].split("Notify: ")[1]
-        self.assertTrue(notify.startswith("python3 -B ") and " wait " in notify)
+        command = shlex.split(notify)
+        self.assertEqual(command, [sys.executable, "-B", str(ROOT / "src/delegate/server.py"), "wait", command[-1]])
+        self.assertTrue((self.registry.path(command[-1]) / "request.json").is_file())
+
+    def test_notify_quotes_the_project_interpreter_and_script(self):
+        _, directory = self.create(state="running")
+        interpreter = str(self.home / "env with 'quotes'/bin/python")
+        script = self.home / "plugin with 'quotes'/src/delegate/server.py"
+        with (
+            patch("delegate.server.sys.executable", interpreter),
+            patch("delegate.server.__file__", str(script)),
+            patch.object(self.server, "perform", return_value=(directory.name, "Started")),
+        ):
+            result = self.server.call("run", {"role": "scout", "brief": "go"})
+        notify = result["content"][0]["text"].split("Notify: ")[1]
+        self.assertEqual(shlex.split(notify), [interpreter, "-B", str(script.resolve()), "wait", directory.name])
 
     def test_wait_does_not_believe_a_momentary_interrupted(self):
         _, directory = self.create(state="running")

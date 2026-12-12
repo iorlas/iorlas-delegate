@@ -2,6 +2,9 @@
 
 Read this before changing anything in this repo. Rules are Denis's; the lessons are what broke or surprised us. Add to it when something new is learned. One fact lives in one place: if a rule moves, delete it from where it was.
 
+Dependencies are declared in `pyproject.toml` and locked in `uv.lock`; shelf packages come by immutable git tag;
+no vendoring; the plugin starts through `launch.sh` and needs uv and git on the machine.
+
 ## Rules
 
 1. **No duplication, no redundancy.** One way to do each thing; one place for each fact and each copy of data (never two copies of a key or a setting).
@@ -32,8 +35,8 @@ Read this before changing anything in this repo. Rules are Denis's; the lessons 
 - `CLAUDE_PLUGIN_DATA` names whichever plugin launched the process (here: Codex's); never read it. Claude Code does not export plugin variables to the model's Bash calls; derive the plugin data dir from the install path (`plugins/cache/<marketplace>/<plugin>/<version>` -> `plugins/data/<plugin>-<marketplace>`).
 - Codex `account/rateLimits/read` (and `/backend-api/wham/usage`, same numbers) returns the account's windows in `rateLimits` plus `rateLimitsByLimitId`; Pro Lite sends one weekly window as `primary`. On 2026-10-25 14:43Z it restarted the weekly window early (84% used due Fri 30 Oct -> 0% due Sun 1 Nov); ChatGPT's page now shows the new window too (owner 2026-10-26), so the API reading is right and Delegate trusts it as is.
 - Codex's marketplace reader ignores `"source": "github"` entries; use the `url` form.
-- Tests must not depend on the machine: isolate `HOME`, `XDG_CONFIG_HOME`, `DELEGATE_CONFIG_DIR`, `CODEX_HOME`, `PATH`. Before pushing, run the suite with an empty HOME and a minimal PATH (CI has no Codex). A test run once wrote into the Codex plugin's data dir through an inherited variable.
+- Tests must not depend on the machine: isolate `HOME`, `XDG_CONFIG_HOME`, `DELEGATE_CONFIG_DIR`, `CODEX_HOME`, `PATH`. Before pushing, run the suite with an empty HOME and a minimal PATH (a clean machine has no Codex). A test run once wrote into the Codex plugin's data dir through an inherited variable.
 
 ## Release
 
-Tests green -> CI green on the exact HEAD (3 OS x Python 3.8 and 3.12) -> bump `.claude-plugin/plugin.json` -> same version in `iorlas-marketplace` -> tag `vX.Y.Z` -> `claude plugin marketplace update` and `claude plugin update iorlas-delegate@iorlas-marketplace`; sessions restart to load it.
+`just release-check` green -> bump `.claude-plugin/plugin.json` -> same version in `iorlas-marketplace` -> tag `vX.Y.Z` -> `claude plugin marketplace update` and `claude plugin update iorlas-delegate@iorlas-marketplace`; sessions restart to load it.

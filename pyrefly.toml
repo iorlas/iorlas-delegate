@@ -1,9 +1,9 @@
 # Type checking. `just check` runs `pyrefly check`; the baseline may only shrink (tests/test_rules.py).
 python-version = "3.12"
-project-includes = ["src", "skills", "tests", "dev"]
-# Flat sibling imports resolve through these; skills/delegate/_vendor holds byte-identical shelf copies (dev/vendor.py), never edited.
-search-path = ["src", "skills/delegate", "skills/delegate/_vendor", "tests", "dev"]
-project-excludes = ["skills/delegate/_vendor/**", "**/__pycache__/**", "tests/fixtures/**"]
+project-includes = ["src", "tests", "dev"]
+# Local packages; just types supplies the locked project interpreter for installed dependencies.
+search-path = ["src", "tests", "dev"]
+project-excludes = ["**/__pycache__/**", "tests/fixtures/**"]
 check-unannotated-defs = true
 # Off: pyrefly matches .gitignore against absolute paths, so under a worktree it would match no file and pass.
 use-ignore-files = false

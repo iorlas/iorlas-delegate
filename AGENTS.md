@@ -1,5 +1,8 @@
 # Agent Instructions
 
+Dependencies are declared in `pyproject.toml` and locked in `uv.lock`; shelf packages come by immutable git tag;
+no vendoring; the plugin starts through `launch.sh` and needs uv and git on the machine.
+
 This project uses **bd** (beads) for issue tracking. Run `bd prime` for full workflow context.
 
 > **Architecture in one line:** Issues live in a local Dolt database

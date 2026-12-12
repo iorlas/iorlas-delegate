@@ -1,5 +1,6 @@
-# Dev tools, pinned exactly. Install: `mise install`. The justfile reads these pins; CI installs the same versions with uv.
-# Runtime needs none of them: the plugin runs on bare python3 (3.12+) and the standard library.
+# Dev tools, pinned exactly. Install: `mise install`. The justfile reads these pins.
+# Dependencies are declared in pyproject.toml and locked in uv.lock; shelf packages come by immutable git tag.
+# No vendoring; the plugin starts through launch.sh and needs uv and git on the machine.
 [tools]
 just = "1.58.0"
 uv = "0.13.0"

@@ -2,7 +2,7 @@
 target-version = "py312"
 line-length = 140
 output-format = "concise"
-exclude = [".worktrees", ".slots", ".task", "tests/fixtures", "skills/delegate/_vendor"]
+exclude = [".worktrees", ".slots", ".task", "tests/fixtures"]
 
 [lint]
 select = ["E", "F", "W", "I", "UP", "B", "C4", "C90", "SIM", "RUF", "PL"]
@@ -21,4 +21,4 @@ max-complexity = 12
 "tests/fakes/fake_agent.py" = ["C408", "E501", "SIM115"]
 "tests/hermetic.py" = ["E501", "UP031"]
 "tests/test_hermetic.py" = ["SIM115"]
-"tests/test_rules.py" = ["E501", "PLC0415", "PLW1510"]
+"tests/test_rules.py" = ["E501"]

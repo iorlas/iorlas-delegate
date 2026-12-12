@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import shlex
 import signal
 import sys
 import tempfile
@@ -17,7 +18,7 @@ from typing import Any
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from delegate import harnesses, routing, worker
+from delegate import harnesses, routing, upgrade, worker
 from delegate.registry import _MUTEX, TERMINAL, Record, Registry, Request, owner_label
 from delegate.web import Manage
 
@@ -166,8 +167,11 @@ class Server:
             files.pop()
         link = self.web.url + ("#" + selected if selected else "")
         text = " ".join(message.split())[:3500] + ". Live view: " + link
+        if upgrade.pending:
+            text += ". Update ready: reconnect the delegate server to apply it."
         if name in ("run", "resume") and selected and not error:
-            text += f". Notify: python3 -B {Path(__file__).resolve()} wait {selected}"
+            command = shlex.join([sys.executable, "-B", str(Path(__file__).resolve()), "wait", selected])
+            text += (" Notify: " if upgrade.pending else ". Notify: ") + command
         return {
             "content": [{"type": "text", "text": text}],
             "isError": error,

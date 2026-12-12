@@ -12,10 +12,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import delegate  # noqa: F401  (puts the vendored shelf packages on sys.path)
-
-# isort: split
-
 import any_agent as agent
 from any_agent import events
 from any_agent.procs import Worker

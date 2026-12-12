@@ -2,7 +2,7 @@
 
 Delegate is independent of iorlas-task-loop. It no longer publishes runs or limits for the task-loop dashboard.
 
-The stdio MCP entry point is `python3 -B src/delegate/server.py`. Tools: `run`, `sessions`, `stop`, `resume`.
+The stdio MCP entry point is `/bin/sh launch.sh`. Tools: `run`, `sessions`, `stop`, `resume`.
 `run` accepts a brief, required role (`scout`, `build`, `think`) and optional model (alias, cataloged id or `harness:id`).
 Roles map to low/mid/high tiers and low/medium/high effort; only `build` permits project writes.
 Ordered catalog aliases in `src/delegate/routing.py` define each tier. Only installed, supported, login-ready models qualify.
@@ -32,6 +32,8 @@ Claude uses a private PreToolUse filter; Codex uses read-only/workspace-write wi
 OpenCode uses any-agent's sandbox and pinned provider profiles. These text filters are accident filters, not credential isolation.
 No host grants or unrestricted execution endpoint exists. Signals go through stream-proc only.
 
-Vendored dependencies are byte-identical working-tree snapshots recorded in `dev/vendor.json`.
-`python3 dev/vendor.py check` verifies the delivery; `--shelf DIR` also compares the source checkout.
-The snapshots have no immutable tag provenance. No plugin version change accompanies this rebuild step.
+Dependencies are declared in `pyproject.toml` and locked in `uv.lock`; shelf packages come by immutable git tag;
+no vendoring; the plugin starts through `launch.sh` and needs uv and git on the machine.
+The launcher uses Python 3.12 and keeps its environment in the user cache, keyed by the install path and lock contents.
+Workers and the page server inherit that interpreter through `sys.executable`. Notify commands quote it for the shell.
+Hot upgrades require identical lock bytes; otherwise tool results request a reconnect.

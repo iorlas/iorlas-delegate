@@ -8,7 +8,8 @@ Read `docs/dev/constitution.md` before changing anything: Denis's standing rules
 
 Runtime code lives in the flat `src/delegate/` package; `src/delegate/server.py` launches stdio MCP.
 The MCP tool descriptions in `src/delegate/server.py` are the only instructions the orchestrator gets (no skill). Role suggestions and machine-local order live in routing.py.
-Shelf dependencies are vendored byte-identical in `skills/delegate/_vendor/`; use `python3 dev/vendor.py sync|check`.
+Dependencies are declared in `pyproject.toml` and locked in `uv.lock`; shelf packages come by immutable git tag;
+no vendoring; the plugin starts through `launch.sh` and needs uv and git on the machine.
 Signals are sent only by stream_proc. Caps and no-growth quality ratchets remain in `tests/test_rules.py`.
 
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:1105d646 -->
@@ -70,10 +71,8 @@ This protocol applies when ending a Beads implementation workflow. It is subordi
 ## Build & Test
 
 ```bash
-python3 -m unittest discover -s tests
+uv run --locked python -m unittest discover -s tests
 ```
-
-CI: Ubuntu, macOS x Python 3.12.
 
 ## Architecture Overview
 
@@ -85,7 +84,7 @@ Read `docs/dev/integrations.md` for MCP, registry, routing and worker lifecycle 
 
 ## Conventions & Patterns
 
-- Python 3.12+, standard library only; macOS, Linux (also in containers), POSIX only.
+- Python 3.12+, dependencies installed through uv; macOS, Linux (also in containers), POSIX only.
 - Bump `.claude-plugin/plugin.json` and the iorlas-marketplace entry on every release.
 - Before every release (bump, push, tag) run `just release-check` (= `just check-all`: ruff + pyrefly + the rules test + the whole
   unittest suite; tools pinned in `mise.toml`, `mise install`). Red means no release. `just check` is the seconds-long gate; the

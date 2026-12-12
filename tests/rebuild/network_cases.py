@@ -1,6 +1,6 @@
 """Owner-run loopback/native integration: no accounts or model calls.
 
-PYTHONPATH=src python3 -B -m unittest discover -s tests/rebuild -p network_cases.py -v
+PYTHONPATH=src uv run --locked python -B -m unittest discover -s tests/rebuild -p network_cases.py -v
 A denied bind is a failure and stops setup; no sandbox bypass or skip.
 """
 
@@ -19,10 +19,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
-
-import delegate  # noqa: F401  (puts the vendored shelf packages on sys.path)
-
-# isort: split
 
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
@@ -223,45 +219,61 @@ class LoopbackTests(unittest.TestCase):
 
 
 class HotUpgradeTests(unittest.TestCase):
-    """A running server moves to a newer installed version at its next request; a broken one is refused."""
+    """Matching locks allow swaps; changed or unavailable locks require a reconnect, and broken code is refused."""
 
-    def install(self, base: Path, version: str, marker: str, broken: bool = False) -> Path:
+    def install(self, base: Path, version: str, marker: str, broken: bool = False, lock: bytes | None = b"fixture lock\n") -> Path:
         target = base / "iorlas-delegate" / version
         shutil.copytree(ROOT / "src", target / "src", ignore=shutil.ignore_patterns("__pycache__"))
-        shutil.copytree(ROOT / "skills/delegate/_vendor", target / "skills/delegate/_vendor", ignore=shutil.ignore_patterns("__pycache__"))
+        if lock is not None:
+            (target / "uv.lock").write_bytes(lock)
         (target / ".claude-plugin").mkdir()
         (target / ".claude-plugin/plugin.json").write_text(json.dumps({"version": version}))
         server = target / "src/delegate/server.py"
         server.write_text(server.read_text().replace("Snapshot delegate sessions;", marker + " Snapshot delegate sessions;"))
+        server.write_text(server.read_text().replace("self.web.start()", "self.web.url = 'http://fixture/'"))
         if broken:
             server.write_text("raise RuntimeError('broken release')\n")
         return target
+
+    def start(self, first: Path, base: Path):
+        proc = subprocess.Popen(
+            [sys.executable, "-B", str(first / "src/delegate/server.py")],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=dict(os.environ, DELEGATE_DATA_DIR=str(base / "data"), HOME=str(base)),
+        )
+
+        def close():
+            try:
+                proc.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
+
+        self.addCleanup(close)
+
+        def ask(number, method="tools/list", params=None):
+            assert proc.stdin and proc.stdout
+            proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": number, "method": method, "params": params or {}}) + "\n")
+            proc.stdin.flush()
+            frames = []
+            while True:
+                line = proc.stdout.readline()
+                self.assertTrue(line, "server exited before replying")
+                frame = json.loads(line)
+                frames.append(frame)
+                if frame.get("id") == number:
+                    return frames
+
+        return ask
 
     def test_swap_notify_and_refuse_broken(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             first = self.install(base, "1.0.0", "ONE")
-            proc = subprocess.Popen(
-                [sys.executable, "-B", str(first / "src/delegate/server.py")],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                env=dict(os.environ, DELEGATE_DATA_DIR=str(base / "data"), HOME=tmp),
-            )
-            assert proc.stdin and proc.stdout and proc.stderr
-            for closer in (proc.stderr.close, proc.stdout.close, proc.stdin.close, proc.kill):
-                self.addCleanup(closer)
-
-            def ask(number):
-                proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": number, "method": "tools/list"}) + "\n")
-                proc.stdin.flush()
-                frames = []
-                while True:
-                    frame = json.loads(proc.stdout.readline())
-                    frames.append(frame)
-                    if frame.get("id") == number:
-                        return frames
+            ask = self.start(first, base)
 
             text = lambda frames: frames[-1]["result"]["tools"][1]["description"]  # noqa: E731
             self.assertIn("ONE", text(ask(1)))
@@ -272,3 +284,20 @@ class HotUpgradeTests(unittest.TestCase):
             self.assertEqual(frames[0]["method"], "notifications/tools/list_changed")
             self.assertIn("THREE", text(frames))
             self.assertEqual(len(ask(4)), 1)  # a swap is announced once
+
+    def test_changed_or_missing_lock_keeps_code_and_reports_reconnect(self):
+        for old_lock, new_lock in ((b"same\n", b"changed\n"), (b"same\n", b"same"), (b"same\n", None), (None, b"same\n")):
+            with self.subTest(old_lock=old_lock, new_lock=new_lock), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                first = self.install(base, "1.0.0", "ONE", lock=old_lock)
+                ask = self.start(first, base)
+                ask(1)
+                self.install(base, "1.0.1", "TWO", lock=new_lock)
+                frames = ask(2)
+                self.assertEqual(len(frames), 1)  # no list_changed when the environment cannot serve the new release
+                self.assertIn("ONE", frames[0]["result"]["tools"][1]["description"])
+                for number, name in ((3, "sessions"), (4, "unknown")):
+                    frames = ask(number, "tools/call", {"name": name, "arguments": {}})
+                    self.assertEqual(len(frames), 1)
+                    text = frames[0]["result"]["content"][0]["text"]
+                    self.assertEqual(text.count("Update ready: reconnect the delegate server to apply it."), 1)

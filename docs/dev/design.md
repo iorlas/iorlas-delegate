@@ -22,6 +22,7 @@ Decisions are Denis's unless marked `(proposed)`. Inputs: `docs/dev/reassess-ui.
 
 ## Evidence (backend, 0.64.0)
 - Worker records, per non-zero exit, the first 200 characters of output (cap 20 per session) and a typed reason (denial, crash signal, missing tool, missing file).
+- Exit semantics are command-aware: `rg`/`grep` exit 1 (no match) and `diff` exit 1 (differences) are not failures, and a chain's last status is not the whole story. Seen in 4 of 25 sessions, and again in the uv build (a verifying `rg` shown as a red failure with no output). Counts of failed commands and the issues strip use the typed reason, not the raw exit code.
 - Finished session gets a script-computed `problems` list; state stays `done`. The page and `sessions` show "done with problems". Reason: 2 of 25 real sessions were "done" with Chrome crashing, 0 of 60 screenshots captured.
 - Tokens per session (in, cached, out) and quota percent; no dollars (`cost` is 0.0 in every session). Expensive = more than 3x the median input tokens for the same model.
 - Retention: vendor transcripts stay forever; the page shows 30 days; tool results show at most 7 days.
