@@ -85,8 +85,9 @@ The backend returns worker strings verbatim as JSON data; the built React client
 Session detail reads the full final answer from the result, independently of activity capture limits.
 For done answers longer than the Notify display cap (4000 characters), registry rows expose `full_answer`, the persisted `result.json` path.
 `server.describe` and Notify's `wait` print it as `full answer: <path>`; the full contents remain in `summary.text`.
-MCP `sessions` this/all uses creation time: newest first, seven days inclusive, at most 40 rows, with the omitted count;
-the same filter applies to its file metadata. Page history is independent. No cost field is exposed.
+MCP `sessions` uses creation time, newest first: `scope=this` shows the newest 10 within seven days inclusive,
+with an omitted count; `scope=all` includes every owner and all history. File metadata uses the same filter.
+Page history is independent. No cost field is exposed.
 
 Completion has two channels: background Notify when the calling AI runs the command, and the script-owned
 ``Finished since you last looked: ... Run `sessions` for details.`` prefix checked before every tool call, including errors
@@ -99,9 +100,8 @@ Reconciled interruptions use `interrupted_at` when `ended_at` is absent. The pre
 caps each entry at 160 characters and excludes full-answer paths and recovery prose. Full diagnostics and paths remain in
 sessions and Notify output. It lists at most five runs and counts the remainder with ` +N more`.
 It cannot include the run the call is about to launch;
-stop still returns its ordinary session description. Default `sessions` prioritizes the initial unreported snapshot,
-including older-created runs that just ended, and shows each answer's first 300 characters within the same 40-row cap.
-Its file metadata follows that ordering and filter.
+stop still returns its ordinary session description. The prefix is independent of the session-list filter;
+a newly ended, older-created run can appear there alone.
 `Registry.reported` checks and atomically writes the marker under the session lock before the result returns;
 concurrent callers cannot claim the same prefix entry. Notify's `wait` marks only terminal output, never `unknown` or a timeout.
 Resume creates a new directory and clears its marker; the prior run's acknowledgement remains intact.

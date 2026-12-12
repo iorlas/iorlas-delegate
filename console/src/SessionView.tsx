@@ -24,7 +24,7 @@ function Answer({ text }: { text: string }) {
     <SafeMarkdown text={text}/>
   </article>;
 }
-function Outcome({ session }: { session: Session }) {
+export function Outcome({ session }: { session: Session }) {
   if (live(session)) return null;
   const reason = session.attempts?.at(-1)?.reason;
   return <section className="outcome" aria-label="Terminal outcome">
@@ -148,6 +148,7 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
           <Icon name="model"/>{modelLabel(session)} · {session.effort} effort · <Tokens row={session}/></p>
       </div>
       <div className="header-actions">
+        {live(session) && <a className="button" href={`#/watch/${session.session_id}`}>Watch</a>}
         <IconButton icon="read" label="Info" aria-expanded={info} onClick={() => setInfo(value => !value)}/>
         {live(session) && <button className="stop" disabled={disconnected || stopping || session.stop_requested}
           onClick={() => void stop()}><Icon name="stop"/>

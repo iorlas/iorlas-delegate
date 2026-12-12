@@ -30,11 +30,11 @@ Codex `open` uses `danger-full-access` for every role; `sandboxed` uses `workspa
 Claude retains its existing `auto` permissions and PreToolUse guard; the adapter has no equivalent safe sandbox switch.
 Unsupported mode changes for Claude or OpenCode profiles fail with the harness name, as do unknown harness names or invalid values.
 Only build permits project writes. Open Codex scout/think detection is after the fact: the Codex exec adapter has no pre-execution hook.
-Explicit writes, secret paths, git mutations and foreign-process kills stop read-only runs with reason `read_only`.
-An unclassified command such as `python3` or `node` continues in the Codex stream path, recording one problem per distinct command word.
+After execution, command-text findings (including write verbs and git mutations) only record problems.
+Actual secret-path arguments and foreign-process kills stop read-only runs with reason `read_only`.
 Claude's PreToolUse hook and OpenCode keep strict whitelist denial before execution.
-Codex file-change tool events do not reach that callback. Git snapshots detect HEAD/branch changes, not ordinary file edits;
-a non-write run with a git violation adds `wrote files despite read-only role` to its problems. A pre-execution authorizer is future work.
+Codex file-change tool events do not reach that callback. Final file/ref snapshots record observed changes as problems
+without changing state or outcome. See [integration details](docs/dev/integrations.md) for custody limits.
 
 Runs survive the MCP session. Tool results include the owner, transcript location or a reason it is missing,
 the activity file and a live-view link (`#session-id` opens that session).

@@ -1587,3 +1587,25 @@ button:focus-visible,summary:focus-visible,.range button:focus-visible{
 }
 
 .sort-arrow{font-size:.75em;margin-left:4px;color:var(--dim)}
+
+.watch-workspace{grid-template-columns:1fr}
+.watch-workspace>main{width:100%;overflow:auto}
+.watch-view{width:min(760px,100%);margin:auto;padding:clamp(20px,5vw,64px);overflow-wrap:anywhere}
+.watch-header{display:flex;justify-content:space-between;align-items:start;gap:16px}
+.watch-view h1{font-size:clamp(20px,3vw,32px);margin:48px 0 24px}
+.watch-state{font-size:clamp(32px,6vw,56px);font-weight:600;display:flex;align-items:center;gap:16px}
+.watch-elapsed{font-size:24px;font-variant-numeric:tabular-nums}
+.watch-activity{list-style:none;padding:0;min-height:160px;margin:32px 0}
+.watch-activity li{margin:12px 0;max-height:5em;overflow:hidden;opacity:.55;transition:opacity 700ms ease-out}
+.watch-activity li:nth-last-child(2){opacity:.75}
+.watch-activity li:last-child{opacity:1}
+.watch-activity a{color:inherit;white-space:pre-wrap}
+.watch-activity .meta{display:block}
+.watch-commands{display:flex;flex-wrap:wrap;gap:4px;margin:24px 0}
+.watch-commands a{padding:4px 8px;border:1px solid currentColor;border-radius:4px}
+.watch-view footer{margin-top:32px}
+.watch-pulse{animation:watch-pulse 900ms ease-out 1}
+.watch-arrived{animation:watch-arrive 700ms ease-out 1}
+@keyframes watch-pulse{from{box-shadow:0 0 0 8px transparent}50%{box-shadow:0 0 0 5px var(--accent)}to{box-shadow:none}}
+@keyframes watch-arrive{from{transform:translateY(4px);filter:opacity(.4)}to{transform:none;filter:opacity(1)}}
+@media(prefers-reduced-motion:reduce){.watch-pulse,.watch-arrived{animation:none}.watch-activity li{transition:none}}
