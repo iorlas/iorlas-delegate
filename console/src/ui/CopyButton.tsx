@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Icon } from '../icons';
-export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+import { Icon, type IconName } from '../icons';
+export function CopyButton({ text, label = 'Copy', icon = 'copy' }: { text: string; label?: string; icon?: IconName }) {
   const [status, setStatus] = useState('');
   useEffect(() => {
     if (!status) return;
@@ -10,9 +10,9 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
   const copy = () => navigator.clipboard?.writeText(text).then(
     () => setStatus('Copied'), () => setStatus('Copy failed'),
   ) ?? setStatus('Copy unavailable');
-  return <span className="copy-control">
-    <button className="min-h-7! px-2! py-0.5! text-[11px]! [&_.icon]:mr-0!" onClick={copy} aria-label={label} title={label}>
-      <Icon name="copy"/>
+  return <span className="inline-flex items-center gap-2 align-middle text-[11px] text-dim">
+    <button className="min-h-7! px-2! py-0.5! text-[11px]! " onClick={copy} aria-label={label} title={label}>
+      <Icon name={icon}/>
     </button><span role="status">{status}</span>
   </span>;
 }

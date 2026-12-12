@@ -1,3 +1,4 @@
+import { styles } from './styles';
 import { Table } from './ui/Table';
 import { duration, modelLabel, stateLabel, stateWord, name, sessionTitle, ownerLabel, reasonLabel, modelDisplay,
   plural } from './humanize';
@@ -13,22 +14,22 @@ import { Icon } from './icons';
 import { activityKey, end, failed, live, start, steps } from './model';
 import { CommandCard, SafeMarkdown, SessionStrip, Swimlanes, Tokens, TurnChart } from './components';
 const Message = memo(function Message({ item }: { item: Activity }) {
-  return <article id={`activity-${activityKey(item)}`} className="message">
-    <span className="message-mark" aria-hidden="true">✻</span>
+  return <article id={`activity-${activityKey(item)}`} className="message mb-6 grid grid-cols-[20px_minmax(0,1fr)] gap-3 compact:mb-3">
+    <span className="font-serif text-2xl text-primary" aria-hidden="true">✻</span>
     <div><SafeMarkdown text={item.t}/><CopyButton text={item.t} label="Copy message"/></div>
   </article>;
 });
 function Answer({ text }: { text: string }) {
-  return <article className="result">
-    <div className="result-top"><h2>Result</h2><CopyButton text={text} label="Copy answer"/></div>
+  return <article className={`result mb-6 ${styles.panel}`}>
+    <div className="mb-4 flex items-center justify-between gap-3"><h2>Result</h2><CopyButton text={text} label="Copy answer"/></div>
     <SafeMarkdown text={text}/>
   </article>;
 }
 export function Outcome({ session }: { session: Session }) {
   if (live(session)) return null;
   const reason = session.attempts?.at(-1)?.reason;
-  return <section className="outcome" aria-label="Terminal outcome">
-    {session.state !== 'done' && <div className={`notice ${session.state === 'failed' ? 'bad' : 'warn'}`}>
+  return <section className="mb-6 grid gap-3" aria-label="Terminal outcome">
+    {session.state !== 'done' && <div className={`${styles.notice} ${session.state === 'failed' ? 'text-destructive' : 'text-warning'}`}>
       <h2>{session.state === 'failed' ? 'Failed' : session.state === 'unknown' ? 'Completion unknown' :
         session.state === 'interrupted' ? 'Interrupted' : 'Stopped'}</h2>
       <p title={reason ?? session.problems[0]}>
@@ -37,15 +38,15 @@ export function Outcome({ session }: { session: Session }) {
         ? 'The worker disappeared without a result (for example after a reboot).' : 'No outcome detail was recorded.')}</p>
       <p>Inspect the recorded activity and partial work, then ask your calling agent to retry or continue.</p>
     </div>}
-    {session.answer ? <Answer text={session.answer}/> : <p className="muted">No closing answer was recorded.</p>}
+    {session.answer ? <Answer text={session.answer}/> : <p className="text-dim">No closing answer was recorded.</p>}
   </section>;
 }
 export function SessionView({ session, overview, now, disconnected, commandTarget }: {
   session: Session; overview: Overview; now: number; disconnected: boolean; commandTarget?: string;
 }) {
-  const [allProblems, setAllProblems] = useState(false);
   const [info, setInfo] = useState(false);
   const [comparison, setComparison] = useState(false);
+  const [stopSent, setStopSent] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [stopNotice, setStopNotice] = useState('');
   const [jump, setJump] = useState(false);
@@ -126,10 +127,11 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
     addEventListener('keydown', onKey); return () => removeEventListener('keydown', onKey);
   }, [items, selected]);
   async function stop() {
-    if (stopping || disconnected) return;
+    if (stopping || stopSent || session.stop_requested || disconnected) return;
     setStopping(true);
     try {
       const result = await api.stop(session.session_id);
+      setStopSent(true);
       setStopNotice(result.survivors.length
         ? `Stop sent, but ${plural(result.survivors.length, 'process', 'processes')} survived: ${result.survivors.join(', ')}.`
         : result.uncertain ? 'Stop sent, but the processes could not be verified.'
@@ -137,56 +139,51 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
     } catch (error) { setStopNotice(`Stop failed: ${error instanceof Error ? error.message : 'unknown error'}`); }
     finally { setStopping(false); }
   }
-  return <div className="session-view">
-    <header className="session-header">
-      <div className="header-text">
-        <a className="back meta" href="#/">← Overview</a><h1>{sessionTitle(session)}</h1>
-        <div className="meta"><StatusPill row={session}/> · Started by
-          <span title={session.owner_label}> {ownerLabel(session.owner_label)}</span></div>
-        <ul className="header-problems warn">
-          {(allProblems ? session.problems : session.problems.slice(0, 3)).map((problem, i) =>
-            <li key={i} title={problem}>{reasonLabel(problem)}</li>)}
-          {session.problems.length > 3 && <li>
-            <button aria-expanded={allProblems} onClick={() => setAllProblems(value => !value)}>
-              {allProblems ? 'Show less' : `+${session.problems.length - 3} more`}
-            </button>
-          </li>}
-        </ul>
-        <p className="meta" title={`${session.harness} / ${session.actual_model || session.model}; ${session.effort}`}>
-          <Icon name="model"/>{modelLabel(session)} · {session.effort} effort · <Tokens row={session}/></p>
-        {session.harness_version && <p className="meta" title={session.harness_update?.upgrade || undefined}>
-          {session.harness} {session.harness_version}{session.harness_update?.behind && ' · behind'}</p>}
-      </div>
-      <div className="header-actions">
-        {live(session) && <a className="button" href={`#/watch/${session.session_id}`}>Watch</a>}
-        <button type="button" className="[&_.icon]:mr-0!" aria-label="Info" title="Info"
-          aria-expanded={info} onClick={() => setInfo(value => !value)}>
-          <Icon name="read"/>
-        </button>
-        {live(session) && <button className="stop" disabled={disconnected || stopping || session.stop_requested}
-          onClick={() => void stop()}><Icon name="stop"/>
-          {stopping ? 'Sending stop…' : session.stop_requested ? 'Stop requested' : 'Stop'}</button>}
+  const outcomeReason = session.attempts?.at(-1)?.reason || session.problems[0];
+  const problems = session.problems.filter(problem => live(session) || session.state === 'done' || problem !== outcomeReason);
+  return <div className="relative flex min-h-0 flex-1 flex-col">
+    <header className="border-b px-4 py-3 compact:py-2">
+      <div className="mx-auto grid max-w-[960px] gap-2">
+        <div className="flex items-center gap-2">
+          <a href="#/" aria-label="Overview" title="Overview" className="shrink-0 p-1">←</a>
+          <h1 className="min-w-0 flex-1 text-[20px]/7">{sessionTitle(session)}</h1>
+          <div className="flex shrink-0 items-center gap-1 text-xs [&_button]:px-2">
+            {live(session) && <a className="rounded-lg border p-2" title="Watch" aria-label="Watch"
+              href={`#/watch/${session.session_id}`}><Icon name="watch"/></a>}
+            <button type="button" aria-label="Info" title="Info" aria-expanded={info}
+              onClick={() => setInfo(value => !value)}><Icon name="read"/></button>
+            {live(session) && <button className="inline-flex items-center gap-1 text-destructive"
+              disabled={disconnected || stopping || stopSent || session.stop_requested}
+              onClick={() => void stop()}><Icon name="stop"/>
+              {stopping ? 'Sending stop…' : stopSent || session.stop_requested ? 'Stop requested' : 'Stop'}</button>}
+          </div>
+        </div>
+        <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 ${styles.meta}`}>
+          <StatusPill row={session}/><span title={session.owner_label}>Started by {ownerLabel(session.owner_label)}</span>
+          <span title={`${end(session, now) - start(session)} seconds`}>{elapsed}</span>
+          <span title={`${session.harness} / ${session.actual_model || session.model}; ${session.effort}`}>
+            {modelLabel(session)}</span><Tokens row={session}/>
+          {session.harness_version && <span title={session.harness_update?.upgrade || undefined}>
+            {session.harness} {session.harness_version}{session.harness_update?.behind && ' · behind'}</span>}
+        </div>
       </div>
     </header>
     <div role="status" aria-live="polite">
-      {stopNotice && <p className="notice">{stopNotice}</p>}{completion && <p className="completion-notice">{completion}</p>}
+      {stopNotice && <p className={styles.notice}>{stopNotice}</p>}
+      {completion && <p className={`px-4 py-1.5 ${styles.meta}`}>{completion}</p>}
     </div>
-    {live(session) && <div className={`status-strip ${quiet >= 120 ? 'silent' : ''}`}>
-      <div className="status-top">
-        {!disconnected && quiet < 120 && <span className="dot pulse" aria-hidden="true"/>}
-        <strong title={`${end(session, now) - start(session)} seconds`}>{disconnected ? 'Last known state: ' : ''}
-          {quiet >= 120 ? `no activity for ${Math.floor(quiet / 60)} min` : session.state === 'launching'
-            ? (now - start(session) >= 60 ? 'Still starting' : 'Starting worker') : 'Working'} · {elapsed}
-        </strong>
-        <span className="muted">
-          {session.last_activity_at ? <>Last activity <TimeAgo at={session.last_activity_at} now={now} frozen={disconnected}/></>
-            : 'No activity has been recorded yet.'}
-        </span>
+    {live(session) && <div className="border-b px-4 py-2 text-xs">
+      <div className="mx-auto flex max-w-[960px] items-center justify-between gap-3">
+        <code className="min-w-0 truncate" title={current?.t}>{current?.t || (session.state === 'launching'
+          ? 'Starting worker' : 'Waiting for activity')}</code>
+        <span className={quiet >= 120 ? 'shrink-0 text-warning' : 'shrink-0 text-dim'}>
+          {disconnected && 'Last known: '}{session.last_activity_at
+            ? <TimeAgo at={session.last_activity_at} now={now} frozen={disconnected}/> : 'No activity yet'}</span>
       </div>
-      {current && <p className="status-command">running: {current.t}</p>}
       {session.stop_requested && <p>Stop sent. Waiting for the worker to end.</p>}
     </div>}
-    <div className="conversation" ref={scroller} onScroll={() => {
+    <div className={"conversation min-h-0 flex-1 overflow-auto overscroll-contain px-4 py-6 compact:py-4 "
+      + "[overflow-anchor:none]"} ref={scroller} onScroll={() => {
       const el = scroller.current;
       if (el) {
         sticky.current = (live(session) || following.current) && el.scrollHeight - el.scrollTop - el.clientHeight < 60;
@@ -194,14 +191,16 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
         rememberPosition();
       }
     }}>
-      <div className="reading">
+      <div className="reading mx-auto w-full max-w-[960px]">
         <Outcome session={session}/>
+        {problems.length > 0 && <Disclosure title="Additional observations" className="mb-4 text-xs text-warning">
+          <ul>{problems.map((problem, i) => <li key={i} title={problem}>{reasonLabel(problem)}</li>)}</ul>
+        </Disclosure>}
         {info && <section ref={infoPanel} tabIndex={-1} aria-label="Session information"
-          className="mb-6 max-h-[50dvh] overflow-auto rounded-lg border border-border bg-card p-4 compact:p-3">
+          className={`mb-6 max-h-[50dvh] overflow-auto ${styles.panel}`}>
           <h2 className="mb-3">Session information</h2>
-          <dl className={"grid grid-cols-1 gap-x-4 gap-y-2 min-[480px]:grid-cols-[minmax(96px,1fr)_3fr] "
-            + "[&_dt]:text-[12px]/4 [&_dt]:text-muted-foreground [&_dd]:m-0 [&_dd]:font-mono [&_dd]:text-[12px]/5 "
-            + "[&_dd]:[overflow-wrap:anywhere]"}>
+          <dl className={"grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-[minmax(96px,1fr)_3fr] [&_dt]:text-xs "
+      + "[&_dt]:text-dim [&_dd]:m-0 [&_dd]:font-mono [&_dd]:text-xs/5 [&_dd]:wrap-anywhere"}>
             <dt>Session ID</dt><dd>{session.session_id} <CopyButton text={session.session_id} label="Copy session ID"/></dd>
             {session.parent_id && <><dt>Parent ID</dt><dd>{session.parent_id}
               <CopyButton text={session.parent_id} label="Copy parent ID"/></dd></>}
@@ -213,9 +212,12 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
               </div>)}
           </dl>
         </section>}
-        <section className="brief"><h2 className="eyebrow">The brief</h2><p>{session.brief || 'No brief was recorded.'}</p></section>
+        <Disclosure className={`brief mb-4 ${styles.panel}`} title="The brief">
+          <p className="mt-2 max-w-[72ch] whitespace-pre-wrap text-base wrap-anywhere">
+            {session.brief || 'No brief was recorded.'}</p>
+        </Disclosure>
         <SessionStrip session={session} now={now} onCommand={onCommand}/>
-        <Disclosure className="mb-4 border-y border-border py-2 text-[12px]" title="Metrics">
+        <Disclosure className="mb-4 border-y py-2 text-xs" title="Metrics">
           {session.attempts && session.attempts.length > 0 && <Table label="Attempts"><caption>Every attempt</caption><thead><tr>
               {['Harness', 'Model', 'State', 'Reason', 'Tokens'].map(label => <th key={label} scope="col">{label}</th>)}
             </tr></thead><tbody>{session.attempts.map((attempt, i) => <tr key={i}>
@@ -226,27 +228,28 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
                 {' / '}<Num value={attempt.tokens.out}/> out{attempt.usage_incomplete === true ? ' · incomplete (lower bound)' : ''}</td>
             </tr>)}</tbody></Table>}
           <TurnChart session={session}/>
-          <footer className="flex flex-wrap justify-between gap-3 border-t border-border py-4 text-[12px] text-muted-foreground"
+          <footer className={`flex flex-wrap justify-between gap-3 border-t py-4 ${styles.meta}`}
             title={`${end(session, now) - start(session)} seconds`}>
             {session.state === 'done' ? `Finished in ${elapsed}`
               : live(session) ? `Elapsed ${elapsed}` : `${stateLabel(session)} after ${elapsed}`}
             {quiet >= 120 && live(session) && <span>No new activity recorded; the worker may still be running.</span>}
           </footer>
         </Disclosure>
-        <Disclosure className="shared-detail mb-6 border-y border-border py-2 text-[12px] [&>section]:mt-6"
+        <Disclosure className="shared-detail mb-6 border-y py-2 text-xs [&>section]:mt-6"
           title="Compare on the shared clock"
           onToggle={event => setComparison(event.currentTarget.open)}>
           {comparison && <Swimlanes rows={overview.rows} now={now} session={session} onCommand={onCommand}/>}
         </Disclosure>
-        <section aria-label="Activity story"><h2 className="story-heading">Activity</h2>
-          <Disclosure className="shortcut-hint" title="?" summaryLabel="Keyboard shortcuts">
+        <section aria-label="Activity story"><h2 className="inline-block mr-3 mb-3">Activity</h2>
+          <Disclosure className="mb-3 inline-block text-xs [&>summary]:px-2" title="?" summaryLabel="Keyboard shortcuts">
             <p><kbd>j</kbd> next command · <kbd>k</kbd> previous · <kbd>f</kbd> next failed · <kbd>End</kbd> latest</p>
             <p>Shortcuts pause while typing or selecting text.</p>
           </Disclosure>
           {commandTarget !== undefined && !items.some(item => item.k === 'command' && String(item.n) === commandTarget)
-            && <p className="notice warn" role="status">Linked command is unavailable in the loaded recording.</p>}
-          {session.capped && <p className="notice warn">Recording capped. Some activity is unavailable; gaps are unobserved.</p>}
-          {!items.length && <p className="muted">No activity has been recorded yet.</p>}
+            && <p className={`${styles.notice} text-warning`} role="status">Linked command is unavailable in the loaded recording.</p>}
+          {session.capped && <p className={`${styles.notice} text-warning`}>
+            Recording capped. Some activity is unavailable; gaps are unobserved.</p>}
+          {!items.length && <p className="text-dim">No activity has been recorded yet.</p>}
           {items.map(item => item.k === 'command'
             ? <CommandCard key={activityKey(item)} item={item} offset={start(session)}
               sessionId={session.session_id} selected={item.n === selected} now={now}/>
@@ -255,6 +258,7 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
         {live(session) && session.answer && <Answer text={session.answer}/>}
       </div>
     </div>
-    {jump && <button className="jump" onClick={() => jumpToLatest(true)}>↓ Jump to latest <kbd>End</kbd></button>}
+    {jump && <button className="absolute right-4 bottom-4 bg-card text-xs"
+      onClick={() => jumpToLatest(true)}>↓ Jump to latest <kbd>End</kbd></button>}
   </div>;
 }

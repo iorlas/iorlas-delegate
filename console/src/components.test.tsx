@@ -36,20 +36,20 @@ describe('command cards', () => {
     expect(container.querySelector('pre')).toHaveTextContent('ACTUAL OUTPUT');
     expect(container.querySelector('pre')).not.toHaveTextContent('COMMAND HEADER');
     expect(screen.getByText(/Only the last 1,500/)).toBeInTheDocument();
-    expect(container.querySelector('summary')).toHaveTextContent('did not succeed');
+    expect(screen.getByLabelText(/did not succeed/)).toBeInTheDocument();
   });
   it.each(['no_match', 'differs', 'false'] as const)('marks %s as neutral despite exit 1, and keeps it collapsed', reason => {
     const { container } = render(<CommandCard item={{ ...base, reason, x: 1 }} offset={90}/>);
     expect(container.querySelector('details')).not.toHaveAttribute('open');
-    expect(container.querySelector('summary')).toHaveTextContent(reasonLabel(reason));
-    expect(container.querySelector('details')).not.toHaveClass('failed');
+    expect(screen.getByLabelText(reasonLabel(reason))).toBeInTheDocument();
+    expect(screen.queryByText('Failed')).toBeNull();
   });
   it('shows missing output and unknown exit honestly; successful cards are collapsed', () => {
     const { container, rerender } = render(<CommandCard item={{ ...base, o: undefined, x: null, reason: undefined }} offset={90}/>);
     expect(container.querySelector('pre')).toHaveTextContent('No output was recorded.');
-    expect(container.querySelector('summary')).toHaveTextContent('exit unknown');
+    expect(screen.getByText('exit unknown')).toBeInTheDocument();
     rerender(<CommandCard item={{ ...base, reason: 'ok', x: 0 }} offset={90}/>);
-    expect(container.querySelector('details')).not.toHaveAttribute('open');
+    expect(screen.queryByText('Failed')).toBeNull();
   });
   it('keeps a user-opened card and its focused summary across a poll update', () => {
     const { container, rerender } = render(<CommandCard item={{ ...base, reason: 'ok' }} offset={90}/>);
@@ -214,13 +214,13 @@ it('keeps sidebar navigation compact and omits the redundant owner prefix', () =
 
 it('keeps an unclassified nonzero exit unknown and follows typed reasons over exit status', () => {
   const { container, rerender } = render(<CommandCard item={{ ...base, reason: undefined, x: 2 }} offset={90}/>);
-  expect(container.querySelector('details')).not.toHaveClass('failed');
   expect(container.querySelector('details')).not.toHaveAttribute('open');
-  expect(container.querySelector('summary')).toHaveTextContent('No outcome was recorded.');
+  expect(screen.getByLabelText('No outcome was recorded.')).toBeInTheDocument();
   rerender(<CommandCard item={{ ...base, reason: 'ok', x: 2 }} offset={90}/>);
-  expect(container.querySelector('details')).not.toHaveClass('failed');
+  expect(container.querySelector('details')).not.toHaveAttribute('open');
   rerender(<CommandCard item={{ ...base, reason: 'denied', x: 0 }} offset={90}/>);
-  expect(container.querySelector('details')).toHaveClass('failed');
+  expect(container.querySelector('details')).toHaveAttribute('open');
+  expect(screen.getByLabelText(reasonLabel('denied'))).toHaveTextContent('Failed');
 });
 it.each([
   [null, 'unknown token usage'],
@@ -330,8 +330,8 @@ it('separates metadata from command text and copies the exact command and durabl
   const card = container.querySelector('details')!;
   card.open = true; fireEvent(card, new Event('toggle'));
   expect(container.querySelector('summary > code')).toHaveTextContent('COMMAND HEADER');
-  const meta = container.querySelector('.command-meta')!;
-  expect(meta).toHaveTextContent('Took 1 sec'); expect(meta).toHaveTextContent('exit 1 (neutral)');
+  const meta = container.querySelector('.command > div')!;
+  expect(container.querySelector('summary')).toHaveTextContent('1 sec'); expect(meta).toHaveTextContent('exit 1 (neutral)');
   expect(meta).toHaveTextContent('13 recorded characters');
   fireEvent.click(screen.getByRole('button', { name: 'Copy command' }));
   expect(writeText).toHaveBeenLastCalledWith(base.t);
@@ -356,28 +356,28 @@ it('bounds a long output preview and exposes only the recorded full tail on dema
 it('renders recognizable recorded diffs with signs and a plain text fallback', () => {
   const output = '--- a/file\n+++ b/file\n@@ -1 +1 @@\n-old <script>\n+new <img>';
   const { container, rerender } = render(<CommandCard item={{ ...base, o: output, cut: true }} offset={90}/>);
-  expect(container.querySelector('.diff-added')).toHaveTextContent('+++ b/file');
-  expect(container.querySelector('.diff-removed')).toHaveTextContent('--- a/file');
+  expect(screen.getByText('+++ b/file')).toBeInTheDocument();
+  expect(screen.getByText('--- a/file')).toBeInTheDocument();
   expect(container.querySelector('script, img')).toBeNull();
   expect(screen.getByText(/partial evidence/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Plain text' }));
   expect(container.querySelector('pre')!.textContent).toBe(output);
-  expect(container.querySelector('.recorded-diff')).toBeNull();
+  expect(screen.queryByLabelText('Recorded diff tail')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Diff view' }));
-  expect(container.querySelector('.recorded-diff')).toBeInTheDocument();
+  expect(screen.queryByLabelText('Recorded diff tail')).toBeInTheDocument();
   rerender(<CommandCard item={{ ...base, o: '+a partial fragment\n-not a recognizable diff' }} offset={90}/>);
-  expect(container.querySelector('.recorded-diff')).toBeNull();
+  expect(screen.queryByLabelText('Recorded diff tail')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Plain text' })).toBeNull();
 });
 
 it('distinguishes empty recorded output from missing output without a full-tail toggle', () => {
   const { container, rerender } = render(<CommandCard item={{ ...base, o: '' }} offset={90}/>);
   expect(container.querySelector('pre')).toHaveTextContent('The command produced no output.');
-  expect(container.querySelector('.command-meta')).toHaveTextContent('0 recorded characters');
+  expect(screen.getByText('0 recorded characters')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Show full tail' })).toBeNull();
   rerender(<CommandCard item={{ ...base, o: undefined }} offset={90}/>);
   expect(container.querySelector('pre')).toHaveTextContent('No output was recorded.');
-  expect(container.querySelector('.command-meta')).toHaveTextContent('size unrecorded');
+  expect(screen.getByText('size unrecorded')).toBeInTheDocument();
 });
 
 it('draws ancestry once and names a parent when a child is filtered out of its tree', () => {

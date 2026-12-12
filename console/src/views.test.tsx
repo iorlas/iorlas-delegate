@@ -13,13 +13,15 @@ it('shows silence honestly, stops safely, and disables Stop while disconnected',
   const stop = vi.spyOn(api, 'stop').mockResolvedValue({ survivors: [], uncertain: true });
   const running = { ...session, state: 'running' as const, ended_at: null, last_activity_at: overview.now - 180 };
   const { rerender } = render(<SessionView session={running} overview={overview} now={overview.now} disconnected={false}/>);
-  expect(screen.getByText(/no activity for 3 min/)).toBeInTheDocument();
+  expect(screen.getByText(/3 min ago/)).toBeInTheDocument();
   expect(screen.queryByText(/thinking/i)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
   expect(await screen.findByText('Stop sent, but the processes could not be verified.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Stop requested' }));
+  expect(stop).toHaveBeenCalledTimes(1);
   expect(stop).toHaveBeenCalledWith(session.session_id);
   rerender(<SessionView session={running} overview={overview} now={overview.now} disconnected/>);
-  expect(screen.getByRole('button', { name: 'Stop' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Stop requested' })).toBeDisabled();
 });
 it('keeps focused command cards, selection and scroll across polling updates; End respects inputs', () => {
   const { container, rerender } = render(<SessionView session={session} overview={overview} now={overview.now} disconnected={false}/>);
@@ -65,7 +67,7 @@ it('opens finished stories at the top, shows the closing answer once, and warns 
   expect(scroll.scrollTop).toBe(0);
   expect(screen.getAllByText('Final unique answer')).toHaveLength(1);
   expect(screen.getByText('Finished with notes')).toBeInTheDocument();
-  expect(container.querySelector('.session-header')).toHaveTextContent('Review needed');
+  expect(screen.getByText('Additional observations').closest('details')).toHaveTextContent('Review needed');
   rerender(<SessionView session={{ ...done, next: done.next + 1 }}
     overview={overview} now={overview.now} disconnected={false}/>);
   expect(scroll.scrollTop).toBe(0);
@@ -95,16 +97,13 @@ it('shows failed and successful attempt tokens with explicit unknown usage', () 
   expect(screen.getByText('rate_limited')).toBeInTheDocument();
 });
 
-it('limits header problems to three until expanded, with keyboard-focusable controls in reading order', () => {
+it('keeps additional observations disclosed and named header controls in reading order', () => {
   const { container } = render(<SessionView session={{ ...session, state: 'running', ended_at: null }}
     overview={overview} now={overview.now} disconnected={false}/>);
-  const header = container.querySelector('.session-header')!;
-  expect(header).toHaveTextContent(session.problems[2]);
-  expect(header).not.toHaveTextContent(session.problems[3]);
-  const more = screen.getByRole('button', { name: '+2 more' });
-  more.focus(); expect(more).toHaveFocus();
-  fireEvent.click(more); expect(header).toHaveTextContent(session.problems[4]);
-  fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
+  const observations = screen.getByText('Additional observations').closest('details')!;
+  expect(observations).not.toHaveAttribute('open');
+  observations.open = true;
+  expect(observations).toHaveTextContent(session.problems[4]);
   (container.querySelector('.shared-detail') as HTMLDetailsElement).open = true;
   const controls = [...container.querySelectorAll<HTMLElement>('button')];
   const info = screen.getByRole('button', { name: 'Info' }), stop = screen.getByRole('button', { name: 'Stop' });
@@ -127,6 +126,7 @@ it('places finished answers and failure recovery before the brief and activity',
   rerender(<SessionView session={{ ...session, state: 'failed', answer: '', problems: ['Recorded failure reason'] }}
     overview={overview} now={overview.now} disconnected={false}/>);
   expect(reading.firstElementChild).toHaveTextContent('Recorded failure reason');
+  expect(screen.getAllByText('Recorded failure reason')).toHaveLength(1);
   expect(reading.firstElementChild).toHaveTextContent('ask your calling agent to retry or continue');
 });
 
@@ -153,7 +153,7 @@ it('preserves live reading position, focus and selection through appended activi
     overview={overview} now={overview.now} disconnected={false}/>);
   expect(scroll.scrollTop).toBe(400);
   expect(summary).toHaveFocus(); expect(window.getSelection()!.toString()).toBe(selected);
-  const announcement = container.querySelector('.session-view > [role="status"]');
+  const announcement = container.querySelector('[role="status"]');
   expect(announcement).toHaveAttribute('aria-live', 'polite');
   expect(announcement).toHaveTextContent('Worker finished with notes. Outcome is available at the top.');
   fireEvent.keyDown(window, { key: 'End', shiftKey: true }); expect(scroll.scrollTop).toBe(400);
@@ -180,7 +180,7 @@ it('resolves delayed command links, highlights and focuses once across subsequen
   expect(screen.getByText(/Linked command is unavailable/)).toBeInTheDocument();
   rerender(<SessionView session={session} overview={overview} now={overview.now}
     disconnected={false} commandTarget={String(command.n)}/>);
-  const card = container.querySelector('.selected-command') as HTMLDetailsElement;
+  const card = container.querySelector('[data-selected="true"]') as HTMLDetailsElement;
   expect(card.open).toBe(true); expect(card.querySelector('summary')).toHaveFocus();
   expect(scroll).toHaveBeenCalledTimes(1);
   rerender(<SessionView session={{ ...session, activity: [...session.activity], next: session.next + 1 }}
@@ -194,7 +194,7 @@ it('navigates commands and failures while protecting typing, modifiers and selec
   fireEvent.keyDown(window, { key: 'j' }); expect(cards[1].querySelector('summary')).toHaveFocus();
   fireEvent.keyDown(window, { key: 'k' }); expect(cards[0].querySelector('summary')).toHaveFocus();
   fireEvent.keyDown(window, { key: 'f' });
-  expect(container.querySelector('.selected-command')).toHaveClass('failed');
+  expect(container.querySelector('[data-selected="true"] summary')).toHaveTextContent('Failed');
   const active = document.activeElement;
   const range = document.createRange(); range.selectNodeContents(active!);
   window.getSelection()!.removeAllRanges(); window.getSelection()!.addRange(range);
@@ -227,7 +227,7 @@ it('keeps the full session ID in copyable details and uses a sentence when its t
   const { container } = render(<SessionView session={{ ...session, title: '' }}
     overview={overview} now={overview.now} disconnected={false}/>);
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Untitled session');
-  expect(container.querySelector('.session-header')).not.toHaveTextContent(session.session_id);
+  expect(screen.getByRole('banner')).not.toHaveTextContent(session.session_id);
   fireEvent.click(screen.getByRole('button', { name: 'Info' }));
   expect(screen.getByRole('button', { name: 'Copy session ID' })).toBeVisible();
   expect(screen.getByRole('region', { name: 'Session information' })).toHaveTextContent(session.session_id);
