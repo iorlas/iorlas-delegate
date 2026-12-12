@@ -155,7 +155,7 @@ class Core(unittest.TestCase):
             f"#!{sys.executable}\nimport sys\nsys.stdin.read()\nprint({message!r}, flush=True)\n"
             f"print({result_event!r}, flush=True)\n"
         )
-        for stage in ("export", "summary"):
+        for stage in ("export", "summary", "transcript", "cleanup"):
             with self.subTest(stage=stage):
                 directory = self.registry.create(replace(self.request, activity_cap=1))
                 real = agent.ClaudeHarness(env=dict(os.environ))
@@ -168,6 +168,10 @@ class Core(unittest.TestCase):
                 self.assertEqual(result["state"], "done")
                 self.assertEqual(result["summary"]["text"], "fake answer")
                 self.assertIn("post-processing failed: vendor unavailable", result["problems"])
+                self.assertEqual(result["attempt_problems"], [{
+                    "stage": "execute" if stage == "summary" else stage,
+                    "type": "ImportError", "error": "vendor unavailable",
+                }])
                 self.assertNotEqual(result["transcript"]["unavailable"], "run did not finish")
                 self.assertEqual(self.registry.status(directory.name)["answer_preview"], "fake answer")
 
@@ -183,6 +187,15 @@ class Core(unittest.TestCase):
         result = self.result(directory)
         self.assertEqual(result["state"], "failed")
         self.assertNotIn("summary", result)
+        self.assertIn("post-processing failed: vendor unavailable", result["problems"])
+        self.assertEqual(len(result["attempts"]), 1)
+        attempt = result["attempts"][0]
+        persisted = self.registry.read(directory, "attempt-" + attempt["attempt_id"] + ".json")
+        for record in (result, attempt, persisted):
+            self.assertNotIn("summary", record)
+            self.assertEqual(record["attempt_problems"], [{
+                "stage": "execute", "type": "ImportError", "error": "vendor unavailable",
+            }])
 
     def test_parent_isolation_in_same_cwd(self):
         session, directory = self.launch()

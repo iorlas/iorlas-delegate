@@ -16,10 +16,10 @@ dependencies = [
 package = false
 
 [tool.uv.sources]
-any-agent = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-agent", tag = "any-agent-v0.27.0" }
-app-dirs = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/app-dirs", tag = "any-agent-v0.27.0" }
-atomic-io = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/atomic-io", tag = "any-agent-v0.27.0" }
-child-env = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/child-env", tag = "any-agent-v0.27.0" }
-process-lock = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/process-lock", tag = "any-agent-v0.27.0" }
-stream-proc = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/stream-proc", tag = "any-agent-v0.27.0" }
-any-shell-policy = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-shell-policy", tag = "any-agent-v0.27.0" }
+any-agent = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-agent", tag = "any-agent-v0.28.0" }
+app-dirs = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/app-dirs", tag = "any-agent-v0.28.0" }
+atomic-io = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/atomic-io", tag = "any-agent-v0.28.0" }
+child-env = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/child-env", tag = "any-agent-v0.28.0" }
+process-lock = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/process-lock", tag = "any-agent-v0.28.0" }
+stream-proc = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/stream-proc", tag = "any-agent-v0.28.0" }
+any-shell-policy = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-shell-policy", tag = "any-agent-v0.28.0" }
