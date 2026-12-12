@@ -1,0 +1,7 @@
+{
+  "name": "mise-npm-install",
+  "private": true,
+  "dependencies": {
+    "dependency-cruiser": "18.9.1"
+  }
+}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import http.server
 import json
 import mimetypes
@@ -11,9 +12,10 @@ import subprocess
 import sys
 import threading
 import time
-import urllib.request
+from collections.abc import Mapping
+from contextlib import closing
 from pathlib import Path
-from typing import Any, override
+from typing import TypedDict, cast, override
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from atomic_io import atomic_write_json
@@ -50,8 +52,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raise TypeError("handler outside Loopback")
         return self.server
 
-    def reply(self, code: int, value: Any, mime: str = "application/json") -> None:
-        body = value if isinstance(value, bytes) else (json.dumps(value) if mime == "application/json" else value).encode()
+    def reply(self, code: int, value: object, mime: str = "application/json") -> None:
+        if isinstance(value, bytes):
+            body = value
+        elif mime == "application/json":
+            body = json.dumps(value).encode()
+        elif isinstance(value, str):
+            body = value.encode()
+        else:
+            raise TypeError("non-JSON response must be text or bytes")
         self.send_response(code)
         for key, val in {
             "Content-Type": mime,
@@ -158,7 +167,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.reply(400, {"error": str(exc)})
 
     @override
-    def log_message(self, format: str, *args: Any) -> None:
+    def log_message(self, format: str, *args: object) -> None:
         pass
 
 
@@ -206,17 +215,31 @@ def state_file(registry: Registry) -> Path:
 def reachable(url: str, registry: Registry) -> bool:
     """Our own page server answers: a stranger on the same port (a VM's forwarded server, another tool) does not count."""
     try:
-        with urllib.request.urlopen(url + "api/ping", timeout=1) as reply:
-            record = json.load(reply)
-            version = tuple(int(part) for part in record.get("version", "").split("."))
-            return reply.status == 200 and record.get("root") == str(registry.root) and version >= upgrade.version()
-    except (OSError, ValueError, AttributeError):
+        parsed = urlsplit(url)
+        if parsed.scheme != "http" or parsed.hostname != "127.0.0.1" or parsed.username or parsed.password:
+            return False
+        with closing(http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=1)) as connection:
+            connection.request("GET", "/api/ping")
+            with connection.getresponse() as reply:
+                record = json.load(reply)
+                version = tuple(int(part) for part in record.get("version", "").split("."))
+                return reply.status == 200 and record.get("root") == str(registry.root) and version >= upgrade.version()
+    except (OSError, ValueError, AttributeError, http.client.HTTPException):
         return False
 
 
-def saved(registry: Registry) -> dict[str, Any]:
+class SavedWeb(TypedDict, total=False):
+    port: int
+    version: list[int]
+    identity: dict[str, object]
+
+
+def saved(registry: Registry) -> SavedWeb:
     try:
-        return json.loads(state_file(registry).read_text())
+        value = json.loads(state_file(registry).read_text())
+        if not isinstance(value, dict):
+            raise ValueError("web state must be an object")
+        return cast(SavedWeb, value)
     except (OSError, ValueError):
         return {}
 
@@ -226,9 +249,12 @@ def saved_url(registry: Registry) -> str:
     return f"http://127.0.0.1:{port}/" if port else ""
 
 
-def replace_server(raw: dict[str, Any]) -> None:
+def replace_server(raw: Mapping[str, object]) -> None:
     """Signal only the recorded process, and require its exit before replacement."""
-    owned = OwnedProcess(**raw)
+    pid, pgid, start, boot = (raw[name] for name in ("pid", "pgid", "start", "boot"))
+    if not isinstance(pid, int) or not isinstance(pgid, int) or not isinstance(start, str) or not isinstance(boot, str):
+        raise ValueError("invalid page server process identity")
+    owned = OwnedProcess(pid, pgid, start, boot)
     seen = observe_owned(owned).kind
     if seen == "gone":
         return

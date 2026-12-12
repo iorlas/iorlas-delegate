@@ -1,5 +1,7 @@
 """Hermetic JSON console and HTTP handler tests; no sockets, accounts or built frontend required."""
 
+from __future__ import annotations
+
 import io
 import json
 import os
@@ -9,12 +11,15 @@ import unittest
 from datetime import UTC, datetime
 from email.message import Message
 from pathlib import Path
+from typing import override
 from unittest.mock import patch
 
 from any_agent import sum_usage
 
 from delegate import console, upgrade, web
-from delegate.registry import Registry, Request, owner_label
+from delegate.console_types import ActivitySummary, ConsoleRow
+from delegate.records import Session
+from delegate.registry import Record, Registry, Request, owner_label
 
 NATIVE = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "fixture"}
 HOSTILE = '</script><img src=x onerror="alert(1)"> &'
@@ -25,25 +30,39 @@ class PingReply(io.BytesIO):
     status = 200
 
 
-def command(identifier, reason="ok", text="make", code=0, **extra):
+def command(identifier: str, reason: str = "ok", text: str = "make", code: int = 0, **extra: object) -> Record:
     return {"k": "command", "s": "finished", "at": 0, "id": identifier, "t": text, "x": code, "reason": reason, **extra}
 
 
-def token_event(at, outgoing, incoming=100, cached=50):
-    return {"timestamp": datetime.fromtimestamp(at, UTC).isoformat(), "type": "event_msg",
-            "payload": {"type": "token_count", "info": {"last_token_usage": {
-                "input_tokens": incoming, "cached_input_tokens": cached, "output_tokens": outgoing}}}}
+def token_event(at: float, outgoing: int, incoming: int = 100, cached: int = 50) -> Record:
+    return {
+        "timestamp": datetime.fromtimestamp(at, UTC).isoformat(),
+        "type": "event_msg",
+        "payload": {
+            "type": "token_count",
+            "info": {"last_token_usage": {"input_tokens": incoming, "cached_input_tokens": cached, "output_tokens": outgoing}},
+        },
+    }
 
 
 class Console(unittest.TestCase):
+    @override
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.home = Path(temp.name)
-        env = patch.dict(os.environ, {
-            "HOME": str(self.home), "DELEGATE_DATA_DIR": str(self.home / "data"), "CLAUDE_CODE_SESSION_ID": "parent",
-            "PATH": str(self.home / "bin"), "XDG_CONFIG_HOME": str(self.home / "config"), "CODEX_HOME": str(self.home / "codex"),
-        }, clear=True)
+        env = patch.dict(
+            os.environ,
+            {
+                "HOME": str(self.home),
+                "DELEGATE_DATA_DIR": str(self.home / "data"),
+                "CLAUDE_CODE_SESSION_ID": "parent",
+                "PATH": str(self.home / "bin"),
+                "XDG_CONFIG_HOME": str(self.home / "config"),
+                "CODEX_HOME": str(self.home / "codex"),
+            },
+            clear=True,
+        )
         env.start()
         self.addCleanup(env.stop)
         for name, value in (("delegate.registry.identity", NATIVE), ("delegate.registry.observation", "matching")):
@@ -60,15 +79,16 @@ class Console(unittest.TestCase):
         console.activity_summary.cache_clear()
         console.rollout.cache_clear()
 
-    def create(self, state="done", **fields):
-        directory = self.registry.create(Request("codex", "model", "high", str(self.home), str(self.brief),
-                                                 requested="Sol", role="build", **fields))
+    def create(self, state: str = "done", *, title: str = "", owner: str = ""):
+        directory = self.registry.create(
+            Request("codex", "model", "high", str(self.home), str(self.brief), requested="Sol", role="build", title=title, owner=owner)
+        )
         self.registry.update(directory, state=state, created_at=NOW - 300, started_at=NOW - 200)
         if state in ("done", "failed", "stopped"):
             self.registry.finish(directory, {"state": state})
         return directory
 
-    def write_activity(self, directory, items):
+    def write_activity(self, directory: Path, items: list[Record]):
         (directory / "activity.jsonl").write_text("".join(json.dumps(item) + "\n" for item in items))
 
     def overview(self):
@@ -76,7 +96,7 @@ class Console(unittest.TestCase):
         with patch("delegate.console.time.time", return_value=NOW):
             return self.data.overview()
 
-    def request(self, path, method="GET", body=b"", **headers):
+    def request(self, path: str, method: str = "GET", body: bytes = b"", **headers: str):
         hub = web.Hub(self.registry)
         hub.origin = "http://127.0.0.1:1234"
         server = object.__new__(web.Loopback)
@@ -102,85 +122,143 @@ class Console(unittest.TestCase):
         midnight = datetime(2026, 12, 12).timestamp()
         directory = self.create()
         self.registry.update(directory, created_at=midnight)
-        self.registry.finish(directory, {"state": "done", "attempts": [
-            {"harness": "codex", "model": "first", "state": "failed", "outcome": {"reason": "rate_limited"},
-             "summary": {"res": {"tokens": {"in": 100, "cached": 40, "out": 10}}}},
-            {"harness": "claude", "model": "second", "state": "done",
-             "summary": {"res": {"tokens": {"in": 200, "cached": 50, "out": 20}}}},
-        ]})
+        self.registry.finish(
+            directory,
+            {
+                "state": "done",
+                "attempts": [
+                    {
+                        "harness": "codex",
+                        "model": "first",
+                        "state": "failed",
+                        "outcome": {"reason": "rate_limited"},
+                        "summary": {"res": {"tokens": {"in": 100, "cached": 40, "out": 10}}},
+                    },
+                    {
+                        "harness": "claude",
+                        "model": "second",
+                        "state": "done",
+                        "summary": {"res": {"tokens": {"in": 200, "cached": 50, "out": 20}}},
+                    },
+                ],
+            },
+        )
         missing = self.create()
         request = self.registry.read(missing, "request.json")
         request.pop("role")
         self.registry.put(missing, "request.json", request)
         self.registry.update(missing, created_at=midnight - 1)
-        with patch("delegate.console.time.time", return_value=now), patch.object(
-            self.registry, "list_all", wraps=self.registry.list_all
-        ) as scan:
+        with (
+            patch("delegate.console.time.time", return_value=now),
+            patch.object(self.registry, "list_all", wraps=self.registry.list_all) as scan,
+        ):
             self.data.overview()
             result = self.data.spend(2)
             self.assertEqual(scan.call_count, 1)
-            self.assertEqual(result["totals"], {
-                "in": 300, "cached": 90, "out": 30, "sessions": 2, "usage_incomplete": True,
-                "unknown_sessions": 1, "top_session_tokens": [330],
-            })
+            self.assertEqual(
+                result["totals"],
+                {
+                    "in": 300,
+                    "cached": 90,
+                    "out": 30,
+                    "sessions": 2,
+                    "usage_incomplete": True,
+                    "unknown_sessions": 1,
+                    "top_session_tokens": [330],
+                },
+            )
             self.assertEqual([row["day"] for row in result["rows"]], ["2026-12-11", "2026-12-12", "2026-12-12"])
             self.assertEqual(result["rows"][0]["role"], "unknown")
             self.assertEqual(result["rows"][0]["sessions"], 1)
             self.assertEqual(self.data.spend(0)["totals"]["sessions"], 1)
             self.assertEqual(self.data.spend(90)["days"], 30)
             detail = self.data.session(directory.name)
-            self.assertEqual(detail["tokens"]["in"], 300)
+            tokens = detail["tokens"]
+            if tokens is None:
+                self.fail("completed session must expose tokens")
+            self.assertEqual(tokens["in"], 300)
             self.assertEqual(len(detail["attempts"]), 2)
 
     def test_spend_repeated_model_counts_session_once_and_excludes_outside_days(self):
         now = datetime(2026, 12, 12, 12).timestamp()
-        attempt = {"harness": "codex", "model": "same", "tokens": {"in": 10, "cached": 3, "out": 2}}
-        base = {"parent_id": "parent", "harness": "codex", "model": "same", "role": "build",
-                "created_at": now, "attempts": [attempt, attempt]}
-        rows = [base, base | {"created_at": datetime(2026, 12, 5).timestamp()},
-                base | {"created_at": now + 1}]
+        attempt: Session = {"harness": "codex", "model": "same", "tokens": {"in": 10, "cached": 3, "out": 2}}
+        base: Session = {
+            "parent_id": "parent",
+            "harness": "codex",
+            "model": "same",
+            "role": "build",
+            "created_at": now,
+            "attempts": [attempt, attempt],
+        }
+        rows = [base, Session(base, created_at=datetime(2026, 12, 5).timestamp()), Session(base, created_at=now + 1)]
         with patch("delegate.console.time.time", return_value=now), patch.object(self.data, "sessions", return_value=rows):
             result = self.data.spend(7)
-        self.assertEqual(result["totals"], {
-            "in": 20, "cached": 6, "out": 4, "sessions": 1, "usage_incomplete": None,
-            "unknown_sessions": 0, "top_session_tokens": [24],
-        })
+        self.assertEqual(
+            result["totals"],
+            {
+                "in": 20,
+                "cached": 6,
+                "out": 4,
+                "sessions": 1,
+                "usage_incomplete": None,
+                "unknown_sessions": 0,
+                "top_session_tokens": [24],
+            },
+        )
         self.assertEqual(result["rows"][0]["sessions"], 1)
 
     def test_spend_known_lower_bounds_missing_attempts_and_distinct_unknown_sessions(self):
         now = datetime(2026, 12, 12, 12).timestamp()
-        base = {"parent_id": "parent", "harness": "codex", "model": "same", "created_at": now}
-        known = {"harness": "codex", "model": "same", "tokens": {"in": 100, "cached": 30, "out": 20}}
-        missing = {"harness": "codex", "model": "same"}
-        partial = {"harness": "claude", "model": "partial", "tokens": {"in": None, "cached": None, "out": 40}}
-        rows = [base | {"attempts": [known, missing, missing, partial]}, base | {"attempts": [missing]},
-                base | {"attempts": [known | {"tokens": {"in": 0, "cached": 0, "out": 0}}]}]
+        base: Session = {"parent_id": "parent", "harness": "codex", "model": "same", "created_at": now}
+        known: Session = {"harness": "codex", "model": "same", "tokens": {"in": 100, "cached": 30, "out": 20}}
+        missing: Session = {"harness": "codex", "model": "same"}
+        partial: Session = {"harness": "claude", "model": "partial", "tokens": {"in": None, "cached": None, "out": 40}}
+        rows = [
+            Session(base, attempts=[known, missing, missing, partial]),
+            Session(base, attempts=[missing]),
+            Session(base, attempts=[Session(known, tokens={"in": 0, "cached": 0, "out": 0})]),
+        ]
         with patch("delegate.console.time.time", return_value=now), patch.object(self.data, "sessions", return_value=rows):
             result = self.data.spend(7)
-        self.assertEqual(result["totals"], {
-            "in": 100, "cached": 30, "out": 60, "sessions": 3, "unknown_sessions": 2,
-            "top_session_tokens": [160, 0], "usage_incomplete": True,
-        })
+        self.assertEqual(
+            result["totals"],
+            {
+                "in": 100,
+                "cached": 30,
+                "out": 60,
+                "sessions": 3,
+                "unknown_sessions": 2,
+                "top_session_tokens": [160, 0],
+                "usage_incomplete": True,
+            },
+        )
         same = next(row for row in result["rows"] if row["model"] == "same")
         self.assertEqual((same["in"], same["out"], same["unknown_sessions"]), (100, 20, 2))
         self.assertEqual(same["sessions"], 3)
-        self.assertIsNone(console.spend_counts([{"in": None, "cached": None, "out": None,
-                                                "usage_incomplete": True}])["in"])
+        self.assertIsNone(console.spend_counts([{"in": None, "cached": None, "out": None, "usage_incomplete": True}])["in"])
         # Session records continue to propagate missing attempt fields.
         self.assertIsNone(sum_usage([console.usage(known), console.usage(missing)]).input)
 
     def test_spend_unknown_groups_do_not_erase_known_period_totals(self):
         now = datetime(2026, 12, 12, 12).timestamp()
-        base = {"parent_id": "parent", "harness": "codex", "model": "known", "created_at": now}
-        known = base | {"tokens": {"in": 1000, "cached": 400, "out": 200}, "usage_incomplete": False}
-        missing = base | {"model": "unknown"}
+        base: Session = {"parent_id": "parent", "harness": "codex", "model": "known", "created_at": now}
+        known: Session = Session(base, tokens={"in": 1000, "cached": 400, "out": 200}, usage_incomplete=False)
+        missing = Session(base, model="unknown")
         rows = [known] * 75 + [missing] * 12
         with patch("delegate.console.time.time", return_value=now), patch.object(self.data, "sessions", return_value=rows):
             result = self.data.spend(7)
-        self.assertEqual(result["totals"], {
-            "in": 75000, "cached": 30000, "out": 15000, "sessions": 87, "unknown_sessions": 12,
-            "top_session_tokens": [1200, 1200, 1200], "usage_incomplete": True,
-        })
+        self.assertEqual(
+            result["totals"],
+            {
+                "in": 75000,
+                "cached": 30000,
+                "out": 15000,
+                "sessions": 87,
+                "unknown_sessions": 12,
+                "top_session_tokens": [1200, 1200, 1200],
+                "usage_incomplete": True,
+            },
+        )
         unknown = next(row for row in result["rows"] if row["model"] == "unknown")
         self.assertIsNone(unknown["in"])
         self.assertIsNone(unknown["out"])
@@ -221,12 +299,26 @@ class Console(unittest.TestCase):
         self.registry.update(directory, stop_requested=True, actual_model="actual")
         tokens = {"in": 1000, "cached": 700, "out": 50}
         self.registry.finish(directory, {"state": "done", "actual_model": "actual", "summary": {"res": {"tokens": tokens}}})
-        self.write_activity(directory, [command("one", s="running"), command("one", at=NOW - 20, d=2000),
-                                        command("two", "no_match", "rg no_match", 1), command("three", "denied", "rg private", 1),
-                                        {"k": "message", "t": "message", "at": NOW - 10}])
+        self.write_activity(
+            directory,
+            [
+                command("one", s="running"),
+                command("one", at=NOW - 20, d=2000),
+                command("two", "no_match", "rg no_match", 1),
+                command("three", "denied", "rg private", 1),
+                {"k": "message", "t": "message", "at": NOW - 10},
+            ],
+        )
         row = self.overview()["rows"][0]
         expected = set(console.FIELDS) | {
-            "owner_label", "stop_requested", "last_activity_at", "tokens", "usage_incomplete", "commands", "problems"}
+            "owner_label",
+            "stop_requested",
+            "last_activity_at",
+            "tokens",
+            "usage_incomplete",
+            "commands",
+            "problems",
+        }
         self.assertEqual(set(row), expected)
         raw = self.registry.status(directory.name)
         for field in console.FIELDS:
@@ -258,13 +350,13 @@ class Console(unittest.TestCase):
     def test_history_includes_live_and_boundary_orders_and_caps(self):
         directory = self.create()
         base = self.registry.status(directory.name)
-        rows = [base | {"session_id": f"{i:032x}", "created_at": NOW - i} for i in range(505)]
-        boundary = base | {"session_id": "boundary", "created_at": NOW - 30 * console.DAY}
-        old = base | {"session_id": "old", "created_at": NOW - 30 * console.DAY - 1}
-        live = old | {"session_id": "live", "state": "running"}
+        rows = [Session(base, session_id=f"{i:032x}", created_at=NOW - i) for i in range(505)]
+        boundary = Session(base, session_id="boundary", created_at=NOW - 30 * console.DAY)
+        old = Session(base, session_id="old", created_at=NOW - 30 * console.DAY - 1)
+        live = Session(old, session_id="live", state="running")
         with patch.object(self.registry, "list_all", return_value=[old, boundary, live]):
             self.assertEqual([r["session_id"] for r in self.overview()["rows"]], ["boundary", "live"])
-        launching = live | {"session_id": "launching", "state": "launching", "created_at": NOW - 60 * console.DAY}
+        launching = Session(live, session_id="launching", state="launching", created_at=NOW - 60 * console.DAY)
         with patch.object(self.registry, "list_all", return_value=[*reversed(rows), live, launching]):
             result = self.overview()
             found = result["rows"]
@@ -303,8 +395,7 @@ class Console(unittest.TestCase):
         directory = self.create(title=HOSTILE)
         answer = HOSTILE + "a" * 40000
         transcript = {"path": None, "unavailable": HOSTILE}
-        self.registry.finish(directory, {"state": "done", "summary": {"text": answer}, "activity_capped": True,
-                                         "transcript": transcript})
+        self.registry.finish(directory, {"state": "done", "summary": {"text": answer}, "activity_capped": True, "transcript": transcript})
         self.write_activity(directory, [command("one", "no_match", "rg search", 1, at=12, d=100, out="x" * 1600, out_cut=True, w=5)])
         code, headers, body = self.request("/api/session?id=" + directory.name)
         self.assertEqual(code, 200)
@@ -318,8 +409,23 @@ class Console(unittest.TestCase):
         self.assertTrue(detail["capped"])
         self.assertEqual(detail["turns"], [])
         item = detail["activity"][0]
-        self.assertEqual(item, {"k": "command", "s": "finished", "id": "one", "t": "rg search", "x": 1,
-                                "reason": "no_match", "at": 12, "d": 100, "o": "x" * 1500, "cut": True, "w": 5, "n": 0})
+        self.assertEqual(
+            item,
+            {
+                "k": "command",
+                "s": "finished",
+                "id": "one",
+                "t": "rg search",
+                "x": 1,
+                "reason": "no_match",
+                "at": 12,
+                "d": 100,
+                "o": "x" * 1500,
+                "cut": True,
+                "w": 5,
+                "n": 0,
+            },
+        )
 
     def test_hostile_strings_are_json_and_never_inserted_in_static_html(self):
         directory = self.create(title=HOSTILE)
@@ -343,14 +449,27 @@ class Console(unittest.TestCase):
         directory = self.create()
         path = directory / "rollout.jsonl"
         events = [token_event(NOW - 40, 1), token_event(NOW - 30, 100), token_event(NOW - 20, 300), token_event(NOW - 10, 200)]
-        path.write_text('bad\n[]\n{"payload":null}\n' + "".join(json.dumps(event) + "\n" for event in events)
-                        + json.dumps(token_event(NOW, 500))[:-1])
+        path.write_text(
+            'bad\n[]\n{"payload":null}\n' + "".join(json.dumps(event) + "\n" for event in events) + json.dumps(token_event(NOW, 500))[:-1]
+        )
         self.registry.finish(directory, {"state": "done", "actual_model": "actual", "transcript": {"path": str(path)}})
         row = self.registry.status(directory.name)
         detail = self.data.session(directory.name)
-        self.assertEqual(detail["turns"], [{"at": NOW - seconds, "in": 100, "cached": 50, "out": out, "model": "",
-                                            "duration": None if seconds == 40 else 10, "usage_incomplete": False}
-                                           for seconds, out in ((40, 1), (30, 100), (20, 300), (10, 200))])
+        self.assertEqual(
+            detail["turns"],
+            [
+                {
+                    "at": NOW - seconds,
+                    "in": 100,
+                    "cached": 50,
+                    "out": out,
+                    "model": "",
+                    "duration": None if seconds == 40 else 10,
+                    "usage_incomplete": False,
+                }
+                for seconds, out in ((40, 1), (30, 100), (20, 300), (10, 200))
+            ],
+        )
         expected = [{"model": "actual", "harness": "codex", "tokens_per_s": 20, "turns": 3, "window_days": 7}]
         self.assertEqual(self.overview()["speed"], expected)
         self.assertEqual(console.speed([row, row], NOW), expected)
@@ -368,30 +487,40 @@ class Console(unittest.TestCase):
         directory = self.create()
         path = directory / "rollout.jsonl"
         first, second = token_event(NOW - 20, 10), token_event(NOW - 10, 100)
-        second["payload"]["info"]["total_token_usage"] = {"output_tokens": 110}
+        payload = second["payload"]
+        if not isinstance(payload, dict) or not isinstance(payload["info"], dict):
+            self.fail("token event must have an info object")
+        payload["info"]["total_token_usage"] = {"output_tokens": 110}
         context = {"type": "turn_context", "payload": {"model": "reported"}}
         path.write_text("".join(json.dumps(e) + "\n" for e in (first, context, second, second)))
-        row = self.registry.status(directory.name) | {"transcript": {"path": str(path)}, "actual_model": "fallback"}
+        row = Session(self.registry.status(directory.name), transcript={"path": str(path)}, actual_model="fallback")
         self.assertEqual(len(console.turns(row)), 2)
-        self.assertEqual(console.speed([row, row], NOW), [
-            {"model": "reported", "harness": "codex", "tokens_per_s": 10, "turns": 1, "window_days": 7}])
+        self.assertEqual(
+            console.speed([row, row], NOW), [{"model": "reported", "harness": "codex", "tokens_per_s": 10, "turns": 1, "window_days": 7}]
+        )
 
     def test_speed_ignores_non_codex_invalid_durations_and_missing_usage(self):
         directory = self.create()
         path = directory / "rollout.jsonl"
-        events = [token_event(NOW - 10, 1), token_event(NOW - 10, 100), token_event(NOW - 20, 100),
-                  token_event(NOW - 5, 0), {"timestamp": "broken", "payload": {"type": "token_count", "info": None}}]
+        events = [
+            token_event(NOW - 10, 1),
+            token_event(NOW - 10, 100),
+            token_event(NOW - 20, 100),
+            token_event(NOW - 5, 0),
+            {"timestamp": "broken", "payload": {"type": "token_count", "info": None}},
+        ]
         path.write_text("".join(json.dumps(event) + "\n" for event in events))
-        row = self.registry.status(directory.name) | {"transcript": {"path": str(path)}}
-        self.assertEqual(console.speed([row], NOW), [{"model": "model", "harness": "codex", "tokens_per_s": 0,
-                                                     "turns": 1, "window_days": 7}])
-        self.assertEqual(console.turns(row | {"harness": "claude"}), ())
+        row = Session(self.registry.status(directory.name), transcript={"path": str(path)})
+        self.assertEqual(
+            console.speed([row], NOW), [{"model": "model", "harness": "codex", "tokens_per_s": 0, "turns": 1, "window_days": 7}]
+        )
+        self.assertEqual(console.turns(Session(row, harness="claude")), ())
 
     def test_issues_all_kinds_and_exact_thresholds(self):
         directory = self.create(state="running")
         self.write_activity(directory, [command("1", "denied"), command("2", "crashed"), command("3"), command("4")])
         base = self.registry.status(directory.name)
-        rows = [base | {"session_id": f"{i:032x}", "created_at": NOW - i, "tokens": {"in": 1_000_000}} for i in range(10)]
+        rows = [Session(base, session_id=f"{i:032x}", created_at=NOW - i, tokens={"in": 1_000_000}) for i in range(10)]
         rows[0]["tokens"] = {"in": 3_100_000}
         limits = {"codex": {"windows": [{"label": "weekly", "used": 80, "resets_at": NOW + 100}]}}
         with patch.object(self.registry, "list_all", return_value=rows), patch("delegate.console.quota.snapshot", return_value=limits):
@@ -402,20 +531,28 @@ class Console(unittest.TestCase):
         self.assertEqual([item["session"] for item in found if item["kind"] == "spawns"], [rows[0]["session_id"]])
         self.assertEqual([item["session"] for item in found if item["kind"] == "expensive"], [rows[0]["session_id"]])
         self.assertTrue(all(set(item) == {"session", "kind", "text"} for item in found))
-        row = overview["rows"][0] | {"last_activity_at": NOW - 120, "commands": {"total": 4, "failed": 1}, "tokens": None}
-        summary = {"reasons": set()}
+        row = ConsoleRow(overview["rows"][0], last_activity_at=NOW - 120, commands={"total": 4, "failed": 1}, tokens=None)
+        summary: ActivitySummary = {"reasons": set()}
         self.assertEqual({i["kind"] for i in console.issues([row], [summary], None, NOW)}, {"quiet", "failing"})
         row.update(last_activity_at=NOW - 119, commands={"total": 3, "failed": 1})
-        self.assertEqual(console.issues([row], [summary], {"codex": {"windows": [{"label": "5h", "used": 79.99}]}}, NOW), [])
+        self.assertEqual(
+            console.issues(
+                [row],
+                [summary],
+                {"codex": {"at": NOW, "reached": None, "windows": [{"label": "5h", "used": 79.99, "resets_at": None}]}},
+                NOW,
+            ),
+            [],
+        )
         row.update(commands={"total": 5, "failed": 1}, state="launching", last_activity_at=NOW - 1000)
         self.assertEqual(console.issues([row], [summary], None, NOW), [])
 
     def test_issue_expensive_strict_median_per_model_and_spawn_window(self):
         directory = self.create()
         base = self.data.row(self.registry.status(directory.name))
-        rows = [base | {"session_id": str(i), "created_at": NOW - 600, "tokens": {"in": 1_000_000}} for i in range(10)]
+        rows = [ConsoleRow(base, session_id=str(i), created_at=NOW - 600, tokens={"in": 1_000_000}) for i in range(10)]
         rows[0]["tokens"] = {"in": 3_000_000}
-        summaries = [{"reasons": set()}] * len(rows)
+        summaries: list[ActivitySummary] = [{"reasons": set()}] * len(rows)
         self.assertEqual([i["kind"] for i in console.issues(rows, summaries, None, NOW)], ["spawns"])
         rows[-1]["created_at"] -= 0.01
         self.assertEqual(console.issues(rows, summaries, None, NOW), [])
@@ -424,7 +561,7 @@ class Console(unittest.TestCase):
         self.assertEqual(expensive[0]["kind"], "expensive")
         self.assertEqual(expensive[0]["text"], f"3.1M in, 3.1x the {base['model']} median")
         for row in rows:
-            row["tokens"]["in"] = 10
+            row["tokens"] = {"in": 10}
         rows[0]["tokens"] = {"in": 999_999}
         self.assertEqual(console.issues(rows, summaries, None, NOW), [])
         rows[0]["tokens"] = {"in": 1_000_000}
@@ -439,14 +576,22 @@ class Console(unittest.TestCase):
         self.assertEqual(json.loads(body), {"root": str(self.registry.root), "version": ".".join(map(str, upgrade.version()))})
         for root, expected in ((str(self.registry.root), True), ("other", False)):
             response = PingReply(json.dumps({"root": root, "version": ".".join(map(str, upgrade.version()))}).encode())
-            with patch("delegate.web.urllib.request.urlopen", return_value=response) as opening:
-                self.assertEqual(web.reachable("http://fixture/", self.registry), expected)
-                opening.assert_called_once_with("http://fixture/api/ping", timeout=1)
+            with patch("delegate.web.http.client.HTTPConnection") as connection:
+                connection.return_value.getresponse.return_value = response
+                self.assertEqual(web.reachable("http://127.0.0.1/", self.registry), expected)
+                connection.assert_called_once_with("127.0.0.1", None, timeout=1)
+                connection.return_value.request.assert_called_once_with("GET", "/api/ping")
 
     def test_api_errors_and_origin_guard(self):
-        for route in ("/api/session", "/api/session?id=../bad", "/api/session?id=" + "g" * 32,
-                      "/api/session?id=" + "a" * 32 + "&after=-1", "/api/session?id=" + "a" * 32 + "&after=no",
-                      "/api/session?id=" + "a" * 32 + "&after=", "/api/session?id=" + "a" * 32 + "&after=1&after=2"):
+        for route in (
+            "/api/session",
+            "/api/session?id=../bad",
+            "/api/session?id=" + "g" * 32,
+            "/api/session?id=" + "a" * 32 + "&after=-1",
+            "/api/session?id=" + "a" * 32 + "&after=no",
+            "/api/session?id=" + "a" * 32 + "&after=",
+            "/api/session?id=" + "a" * 32 + "&after=1&after=2",
+        ):
             self.assertEqual(self.request(route)[0], 400, route)
         code, _, body = self.request("/api/session?id=" + "a" * 32)
         self.assertEqual((code, json.loads(body)), (404, {"error": "unknown session"}))
@@ -489,8 +634,17 @@ class Console(unittest.TestCase):
                 self.assertEqual(code, 200)
                 self.assertIn(mime, headers["Content-Type"])
             (dist / "assets" / "escape.js").symlink_to(self.brief)
-            for route in ("/assets/../index.html", "/assets/%2e%2e/index.html", "/assets/%2e%2e/%2e%2e/brief",
-                          "/assets/escape.js", "/assets/missing.js", "/assets/%00.js", "/assets/", "/brief", "/../brief"):
+            for route in (
+                "/assets/../index.html",
+                "/assets/%2e%2e/index.html",
+                "/assets/%2e%2e/%2e%2e/brief",
+                "/assets/escape.js",
+                "/assets/missing.js",
+                "/assets/%00.js",
+                "/assets/",
+                "/brief",
+                "/../brief",
+            ):
                 self.assertEqual(self.request(route)[0], 404, route)
 
     def test_activity_summary_cache_invalidates_on_mtime_and_size(self):

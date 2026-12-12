@@ -4,6 +4,8 @@ PYTHONPATH=src uv run --locked python -B -m unittest discover -s tests/rebuild -
 A denied bind is a failure and stops setup; no sandbox bypass or skip.
 """
 
+from __future__ import annotations
+
 import http.client
 import json
 import os
@@ -18,20 +20,22 @@ import tempfile
 import threading
 import time
 import unittest
+from collections.abc import Callable
 from pathlib import Path
+from typing import override
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
-from delegate.registry import Registry, identity
+from delegate.registry import Record, Registry, identity
 from delegate.web import Hub, Manage, reachable, saved_url
 from delegate.worker import stop
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def install_fake_claude(home, scenario="stall"):
+def install_fake_claude(home: Path, scenario: str = "stall"):
     """The installed CLI answers readiness probes separately from worker runs."""
     binary = home / "bin/claude"
     binary.parent.mkdir(parents=True, exist_ok=True)
@@ -48,7 +52,7 @@ def install_fake_claude(home, scenario="stall"):
     return binary
 
 
-def wait_for(fn):
+def wait_for[T](fn: Callable[[], T | None]) -> T:
     deadline = time.monotonic() + 12
     while time.monotonic() < deadline:
         value = fn()
@@ -60,6 +64,7 @@ def wait_for(fn):
 
 class LoopbackTests(unittest.TestCase):
     @classmethod
+    @override
     def setUpClass(cls):
         with socket.socket() as probe:
             try:
@@ -67,6 +72,7 @@ class LoopbackTests(unittest.TestCase):
             except OSError as exc:
                 raise RuntimeError(f"Loopback bind denied; stop and run unsandboxed: {exc}") from exc
 
+    @override
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -97,7 +103,7 @@ class LoopbackTests(unittest.TestCase):
         url = urlsplit(manage.start())
         self.assertEqual(manage.start(), manage.url)
 
-        def request(method, path, headers=None, data=None):
+        def request(method: str, path: str, headers: dict[str, str] | None = None, data: str | None = None):
             conn = http.client.HTTPConnection(url.hostname or "", url.port, timeout=3)
             try:
                 conn.request(method, path, body=data, headers=headers or {})
@@ -123,7 +129,8 @@ class LoopbackTests(unittest.TestCase):
         with patch("delegate.web.DIST", self.home / "missing-console"):
             self.assertEqual(request("GET", "/"), (503, b"console not built"))
         manage.close()
-        assert manage.thread is not None
+        if manage.thread is None:
+            raise AssertionError
         self.assertFalse(manage.thread.is_alive())
         with socket.socket() as probe:
             self.assertNotEqual(probe.connect_ex((url.hostname, url.port)), 0)
@@ -158,12 +165,13 @@ class LoopbackTests(unittest.TestCase):
         )
         self.addCleanup(lambda: proc.poll() is None and proc.kill())
         stdin, stdout, stderr = proc.stdin, proc.stdout, proc.stderr
-        assert stdin and stdout and stderr
+        if not (stdin and stdout and stderr):
+            raise AssertionError
         self.addCleanup(stderr.close)
         self.addCleanup(stdout.close)
         self.addCleanup(stdin.close)
 
-        def call(method, params=None):
+        def call(method: str, params: Record | None = None):
             stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}) + "\n")
             stdin.flush()
             self.assertTrue(select.select([stdout], [], [], 12)[0], "stdio timed out")
@@ -191,11 +199,12 @@ class LoopbackTests(unittest.TestCase):
             self.assertNotIn("structuredContent", result)
         result = call("tools/call", {"name": "stop", "arguments": {"session": session}})
         self.assertFalse(result["isError"], result)
-        assert proc.stdin is not None
+        if proc.stdin is None:
+            raise AssertionError
         proc.stdin.close()
         self.assertEqual(proc.wait(timeout=5), 0)
 
-    def check_exit(self, sigterm):
+    def check_exit(self, sigterm: bool):
         proc, _call, session, url = self.start_stdio()
         scoped = Registry()
         directory = scoped.path(session)
@@ -203,10 +212,13 @@ class LoopbackTests(unittest.TestCase):
         if sigterm:
             proc.send_signal(signal.SIGTERM)
         else:
-            assert proc.stdin is not None
+            if proc.stdin is None:
+                raise AssertionError
             proc.stdin.close()
         self.assertEqual(proc.wait(timeout=5), 0)
-        self.assertEqual(observe_owned(OwnedProcess(**owned)).kind, "matching")
+        if owned is None:
+            self.fail("running session must have a worker")
+        self.assertEqual(observe_owned(OwnedProcess(owned["pid"], owned["pgid"], owned["start"], owned["boot"])).kind, "matching")
         # The shared live page outlives the MCP server that started it, at the same URL.
         self.assertEqual(saved_url(scoped), url)
         self.assertTrue(reachable(url, scoped))
@@ -257,8 +269,9 @@ class HotUpgradeTests(unittest.TestCase):
 
         self.addCleanup(close)
 
-        def ask(number, method="tools/list", params=None):
-            assert proc.stdin and proc.stdout
+        def ask(number: int, method: str = "tools/list", params: Record | None = None):
+            if not (proc.stdin and proc.stdout):
+                raise AssertionError
             proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": number, "method": method, "params": params or {}}) + "\n")
             proc.stdin.flush()
             frames = []
@@ -285,7 +298,12 @@ class HotUpgradeTests(unittest.TestCase):
             first = self.install(base, "1.0.0", "ONE")
             ask = self.start(first, base)
 
-            text = lambda frames: frames[-1]["result"]["tools"][1]["description"]  # noqa: E731
+            def text(frames: list[Record]):
+                result = frames[-1]["result"]
+                if not isinstance(result, dict):
+                    self.fail("expected a JSON-RPC result object")
+                return result["tools"][1]["description"]
+
             self.assertIn("ONE", text(ask(1)))
             self.install(base, "1.0.1", "TWO", broken=True)
             self.assertIn("ONE", text(ask(2)))  # broken release refused, old code answers

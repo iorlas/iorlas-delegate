@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+printf '%s\n' "$UV_PROJECT_ENVIRONMENT" >"$LAUNCH_CAPTURE"
+printf 'bytecode:%s\n' "$PYTHONDONTWRITEBYTECODE"
+printf 'arg:%s\n' "$@"
+exit "${UV_STUB_STATUS:-0}"

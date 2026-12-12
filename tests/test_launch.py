@@ -4,9 +4,11 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import override
 
 import hermetic  # noqa: F401
 
@@ -14,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class Launcher(unittest.TestCase):
+    @override
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="launch fixture ")
         self.addCleanup(self.temp.cleanup)
@@ -29,17 +32,21 @@ class Launcher(unittest.TestCase):
         self.record = self.base / "record.json"
         self.env = dict(os.environ, PATH=str(self.bin), XDG_CACHE_HOME=str(self.base / "cache"), RECORD=str(self.record))
 
-    def run_launcher(self, *args):
-        return subprocess.run(["/bin/sh", str(self.install / "launch.sh"), *args], env=self.env,
-                              capture_output=True, text=True, timeout=5, check=False)
+    def run_launcher(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["/bin/sh", str(self.install / "launch.sh"), *args], env=self.env, capture_output=True, text=True, timeout=5, check=False
+        )
 
     def fake_uv(self):
         path = self.bin / "uv"
-        path.write_text(f"#!{os.sys.executable}\n" + '''import json, os, sys
+        path.write_text(
+            f"#!{os.sys.executable}\n"
+            + """import json, os, sys
 from pathlib import Path
 Path(os.environ["RECORD"]).write_text(json.dumps({"args": sys.argv[1:], "env": os.environ["UV_PROJECT_ENVIRONMENT"]}))
 sys.exit(23)
-''')
+"""
+        )
         path.chmod(0o755)
 
     def test_missing_uv(self):
@@ -52,9 +59,55 @@ sys.exit(23)
         result = self.run_launcher("wait", "id with spaces", "--timeout", "7")
         self.assertEqual(result.returncode, 23, result.stderr)
         first = json.loads(self.record.read_text())
-        self.assertEqual(first["args"], ["run", "--project", str(self.install), "--locked", "--no-dev", "--python",
-                                         "3.12", "python", "-B", str(self.install / "src/delegate/server.py"),
-                                         "wait", "id with spaces", "--timeout", "7"])
+        self.assertEqual(
+            first["args"],
+            [
+                "run",
+                "--project",
+                str(self.install),
+                "--locked",
+                "--no-dev",
+                "--python",
+                "3.12",
+                "python",
+                "-B",
+                str(self.install / "src/delegate/server.py"),
+                "wait",
+                "id with spaces",
+                "--timeout",
+                "7",
+            ],
+        )
         (self.install / "uv.lock").write_text("second lock\n")
         self.assertEqual(self.run_launcher().returncode, 23)
         self.assertNotEqual(json.loads(self.record.read_text())["env"], first["env"])
+
+
+class CommandHelp(unittest.TestCase):
+    def test_module_help_and_invalid_flag_have_no_side_effects(self):
+        # src/delegate/__main__.py is the user CLI; MCP's server.py is a protocol process.
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            env = dict(
+                os.environ,
+                HOME=directory,
+                XDG_DATA_HOME=directory,
+                XDG_CONFIG_HOME=directory,
+                DELEGATE_CONFIG_DIR=directory,
+                PYTHONPATH=str(ROOT / "src"),
+                PYTHONDONTWRITEBYTECODE="1",
+            )
+            for argument, status, output in (("--help", 0, "usage:"), ("--unknown-option", 2, "usage:")):
+                with self.subTest(argument=argument):
+                    result = subprocess.run(
+                        [sys.executable, "-B", "-m", "delegate", argument],
+                        cwd=base,
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        timeout=5,
+                        check=False,
+                    )
+                    self.assertEqual(result.returncode, status, result.stderr)
+                    self.assertIn(output, result.stdout + result.stderr)
+                    self.assertEqual(list(base.iterdir()), [])

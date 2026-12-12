@@ -28,8 +28,14 @@ class Quota(unittest.TestCase):
 
     def test_latest_report_in_newest_rollout_wins(self):
         self.rollout("2026/12/10", "rollout-a.jsonl", event(10, at="2026-12-10T12:00:00Z"))
-        self.rollout("2026/12/11", "rollout-b.jsonl", event(16, at="2026-12-11T11:00:00Z"),
-                     "not json", event(18, 300), '{"payload":{"rate_limits":null}}')
+        self.rollout(
+            "2026/12/11",
+            "rollout-b.jsonl",
+            event(16, at="2026-12-11T11:00:00Z"),
+            "not json",
+            event(18, 300),
+            '{"payload":{"rate_limits":null}}',
+        )
         found = quota.snapshot()["codex"]
         self.assertEqual(found["windows"], [{"label": "5 h", "used": 18.0, "resets_at": 1797557833}])
 
@@ -42,7 +48,8 @@ class Quota(unittest.TestCase):
         old = self.rollout("2026/12/10", "rollout-a.jsonl", event(70, at="2026-12-12T12:00:00Z"))
         self.rollout("2026/12/11", "rollout-z.jsonl", event(10))
         before = quota.codex()
-        assert before is not None
+        if before is None:
+            raise AssertionError
         with old.open("a") as stream:
             stream.write('{"timestamp":"2026-12-13T12:00:00Z","payload":{}}\n')
         os.utime(old, (2000000000, 2000000000))
@@ -51,8 +58,9 @@ class Quota(unittest.TestCase):
         self.assertEqual(before["at"], 1797076800)
 
     def test_event_time_wins_over_line_order_and_invalid_times(self):
-        self.rollout("2026/12/11", "rollout-a.jsonl", event(70, at="2026-12-12T12:00:00Z"),
-                     event(10), event(90, at="invalid"), event(99, at=""))
+        self.rollout(
+            "2026/12/11", "rollout-a.jsonl", event(70, at="2026-12-12T12:00:00Z"), event(10), event(90, at="invalid"), event(99, at="")
+        )
         self.assertEqual((quota.codex() or {})["windows"][0]["used"], 70)
 
     def test_invalid_windows_disappear_without_losing_valid_secondary(self):
@@ -61,8 +69,7 @@ class Quota(unittest.TestCase):
                 raw = json.loads(event(bad))
                 raw["payload"]["rate_limits"]["secondary"] = {"used_percent": 0, "window_minutes": 60}
                 self.rollout("2026/12/11", "rollout-invalid.jsonl", json.dumps(raw))
-                self.assertEqual(quota.snapshot()["codex"]["windows"],
-                                 [{"label": "1 h", "used": 0, "resets_at": None}])
+                self.assertEqual(quota.snapshot()["codex"]["windows"], [{"label": "1 h", "used": 0, "resets_at": None}])
 
     def test_unreadable_rollout_is_ignored(self):
         self.assertEqual(quota.rollout_readings(Path(os.environ["CODEX_HOME"]) / "missing"), [])

@@ -1,4 +1,5 @@
 """The suite never reads the machine it runs on: a test's home, config dir and temp dir are its own, and the real agent folders are shut."""
+
 import os
 import unittest
 from pathlib import Path
@@ -20,5 +21,5 @@ class Hermetic(unittest.TestCase):
 
     def test_each_test_gets_a_fresh_config_dir(self):
         marker = Path(os.environ["DELEGATE_CONFIG_DIR"]) / "marker"
-        self.assertFalse(marker.exists())      # no earlier test's file is here, whatever the order
+        self.assertFalse(marker.exists())  # no earlier test's file is here, whatever the order
         marker.write_text("x")

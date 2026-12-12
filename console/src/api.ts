@@ -1,6 +1,11 @@
 import type { Overview, Session, SpendData, StopReport } from './types';
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
 }
 async function responseJson<T>(url: string, init: RequestInit): Promise<T> {
   const response = await fetch(url, { cache: 'no-store', ...init });
@@ -18,9 +23,13 @@ async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
   const timer = setTimeout(abort, 10000);
   try {
     const cancelled = new Promise<never>((_, reject) => {
-      controller.signal.addEventListener('abort', () => {
-        reject(new DOMException('GET deadline or cancellation', 'AbortError'));
-      }, { once: true });
+      controller.signal.addEventListener(
+        'abort',
+        () => {
+          reject(new DOMException('GET deadline or cancellation', 'AbortError'));
+        },
+        { once: true },
+      );
     });
     if (init.signal?.aborted) abort();
     return await Promise.race([responseJson<T>(url, { ...init, signal: controller.signal }), cancelled]);
@@ -33,10 +42,12 @@ export const api = {
   ping: (signal?: AbortSignal) => request<{ root: string; version: string }>('/api/ping', { signal }),
   spend: (days = 30, signal?: AbortSignal) => request<SpendData>(`/api/spend?days=${days}`, { signal }),
   overview: (signal?: AbortSignal) => request<Overview>('/api/overview', { signal }),
-  session: (id: string, after = 0, signal?: AbortSignal) => request<Session>(
-    `/api/session?${new URLSearchParams({ id, after: String(after) })}`, { signal },
-  ),
-  stop: (session: string) => request<StopReport>('/api/stop', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session }),
-  }),
+  session: (id: string, after = 0, signal?: AbortSignal) =>
+    request<Session>(`/api/session?${new URLSearchParams({ id, after: String(after) })}`, { signal }),
+  stop: (session: string) =>
+    request<StopReport>('/api/stop', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session }),
+    }),
 };

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Run the delegate unittest suite from any directory."""
+
 import sys
 import unittest
 from pathlib import Path

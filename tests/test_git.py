@@ -4,6 +4,7 @@ import os
 import subprocess
 import unittest
 from pathlib import Path
+from typing import override
 from unittest.mock import patch
 
 import hermetic
@@ -12,6 +13,7 @@ from delegate import git
 
 
 class FileSnapshots(unittest.TestCase):
+    @override
     def setUp(self):
         self.cwd = hermetic.home(Path.home()) / "project"
         self.cwd.mkdir()
@@ -26,9 +28,12 @@ class FileSnapshots(unittest.TestCase):
         deleted.unlink()
         (self.cwd / "added").write_text("new")
         after = git.snapshot(str(self.cwd), files=True)
-        self.assertEqual(git.change_problems(before, after), [
-            "files changed in the working tree during a read-only run: added, changed, deleted; may not come from this worker",
-        ])
+        self.assertEqual(
+            git.change_problems(before, after),
+            [
+                "files changed in the working tree during a read-only run: added, changed, deleted; may not come from this worker",
+            ],
+        )
         self.assertFalse(git.refs_changed(before, after))
 
     def test_ignored_directories_and_scan_cap(self):
@@ -54,9 +59,12 @@ class FileSnapshots(unittest.TestCase):
             os.utime(path, ns=(1, 1))
             (self.cwd / "added").write_text("new")
             after = git.snapshot(str(self.cwd), files=True)
-        self.assertEqual(git.change_problems(before, after), [
-            "files changed in the working tree during a read-only run: added, dirty; may not come from this worker",
-        ])
+        self.assertEqual(
+            git.change_problems(before, after),
+            [
+                "files changed in the working tree during a read-only run: added, dirty; may not come from this worker",
+            ],
+        )
         args, kwargs = run.call_args
         self.assertIn("--porcelain=v1", args[0])
         self.assertIn("--untracked-files=all", args[0])
@@ -79,11 +87,14 @@ class FileSnapshots(unittest.TestCase):
         self.assertEqual(git.change_problems({"files": {"a": (1, 1)}}, failed), [])
 
     def test_change_summary_shows_five_paths_and_remaining_count(self):
-        before = {"files": {}}
+        before = {"files": dict[str, tuple[int, int]]()}
         after = {"files": {str(index): (1, 1) for index in range(8)}}
-        self.assertEqual(git.change_problems(before, after), [
-            "files changed in the working tree during a read-only run: 0, 1, 2, 3, 4 +3 more; may not come from this worker",
-        ])
+        self.assertEqual(
+            git.change_problems(before, after),
+            [
+                "files changed in the working tree during a read-only run: 0, 1, 2, 3, 4 +3 more; may not come from this worker",
+            ],
+        )
 
 
 if __name__ == "__main__":

@@ -1,0 +1,89 @@
+# Phase 2 remediation: owner decisions recorded 2026-12-12.
+# Delegate 0.78.0, db6063f; shelf origin/main 8780a9dde, blueprint 0.43.5.
+# Keep stacks/frameworks detected: python-uv at ., node/Vite at console/, shell launch.sh.
+# Do not declare framework mcp: its FastMCP/verbs profile does not fit this custom server.
+# Owner rejected deployed, ships-image, holds-secrets and scheduled-jobs below.
+
+[[profile.classified]]
+claim = "application"
+where = "README.md:3"
+decided_by = "agent"
+reason = "Runs detached worker sessions with a Python backend and a React console; distributed as a Claude plugin, not a library."
+
+[[profile.classified]]
+claim = "mcp-server"
+where = "src/delegate/server.py:253"
+decided_by = "agent"
+reason = "Custom newline-delimited stdio JSON-RPC server handles MCP initialize, tools/list and tools/call; launch.sh is the plugin entrypoint. This is a surface claim, not FastMCP framework adoption."
+
+[[profile.classified]]
+claim = "http-server"
+where = "src/delegate/web.py:31"
+decided_by = "agent"
+reason = "Python ThreadingHTTPServer binds loopback, serves the JSON API and statically built console/dist."
+
+[[profile.classified]]
+claim = "web-ui"
+where = "console/package.json"
+decided_by = "agent"
+reason = "React/TypeScript console built with Vite and tested with Vitest is frontend application code; node-tooling does not fit."
+
+[[profile.classified]]
+claim = "cli"
+where = "src/delegate/__main__.py:54"
+decided_by = "agent"
+reason = "Argparse exposes sessions, stop and wait through python -m delegate, in addition to the stdio MCP entrypoint."
+
+[[profile.classified]]
+claim = "stores-data"
+where = "docs/dev/integrations.md:56"
+decided_by = "agent"
+reason = "The durable local registry persists sessions, attempt results, activity and completion markers under the application data directory."
+
+[[profile.classified]]
+claim = "llm-backed"
+where = "docs/dev/integrations.md:9"
+decided_by = "agent"
+reason = "Role routing launches installed model harnesses through any-agent with readiness checks and model fallback."
+
+[[profile.rejected]]
+claim = "deployed"
+where = "owner:2026-12-12"
+decided_by = "owner"
+reason = "no"
+
+[[profile.rejected]]
+claim = "ships-image"
+where = "owner:2026-12-12"
+decided_by = "owner"
+reason = "no"
+
+[[profile.rejected]]
+claim = "holds-secrets"
+where = "owner:2026-12-12"
+decided_by = "owner"
+reason = "no"
+
+[[profile.rejected]]
+claim = "scheduled-jobs"
+where = "owner:2026-12-12"
+decided_by = "owner"
+reason = "no"
+
+[[override]]
+id = "layout.stacks-in-own-folders"
+reason = "path rewrite of launcher, packaging, tests deferred to its own change"
+decided_by = "owner"
+expires = 2027-02-01
+
+[[module]]
+path = "console"
+stack = "node"
+frameworks = ["vite"]
+build = "console/dist"
+
+[[edge]]
+from = "python-uv"
+to = "node"
+via = "docs/dev/console-api.md"
+reason = "The Python loopback JSON API is the React console contract; web.py serves the committed console/dist artifact."

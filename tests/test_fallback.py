@@ -2,14 +2,16 @@
 
 import os
 import unittest
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import override
 from unittest.mock import patch
 
 import hermetic  # noqa: F401
 
 from delegate import evidence, routing, worker
-from delegate.registry import Registry, Request
+from delegate.registry import Record, Registry, Request
 from delegate.server import run_request
 from delegate.worker import agent
 
@@ -17,6 +19,7 @@ NATIVE = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "fixture"}
 
 
 class Fallback(unittest.TestCase):
+    @override
     def setUp(self):
         self.env = patch.dict(os.environ, {"DELEGATE_DATA_DIR": str(Path.home() / "data"), "CLAUDE_CODE_SESSION_ID": "parent"})
         self.env.start()
@@ -29,25 +32,39 @@ class Fallback(unittest.TestCase):
         self.brief = Path.home() / "brief"
         self.brief.write_text("build the task")
         self.request = Request(
-            "codex", "gpt-6.1-sol", "medium", str(Path.home()), str(self.brief), role="build", write=True,
-            fallback=(routing.CATALOG["astra"], routing.CATALOG["opus"]), requested="sol",
+            "codex",
+            "gpt-6.1-sol",
+            "medium",
+            str(Path.home()),
+            str(self.brief),
+            role="build",
+            write=True,
+            fallback=(routing.CATALOG["astra"], routing.CATALOG["opus"]),
+            requested="sol",
         )
         self.real_harness = agent.ClaudeHarness
 
-    def execute(self, summaries, request=None, readiness=None):
+    def execute(
+        self,
+        summaries: list[agent.Summary],
+        request: Request | None = None,
+        readiness: Callable[[str, str, dict[str, str]], tuple[bool, str, str]] | None = None,
+    ):
         directory = self.registry.create(request or self.request)
-        seen = []
+        seen: list[tuple[agent.LaunchSpec, dict[str, object]]] = []
 
-        def run(harness, spec, timeout, hooks, **kwargs):
+        def run(harness: agent.Harness, spec: agent.LaunchSpec, timeout: float, hooks: agent.RunHooks, **kwargs: object):
             seen.append((spec, kwargs))
-            hooks.started(agent.procs.Worker(**NATIVE))
+            if hooks.started is None:
+                raise AssertionError
+            hooks.started(agent.procs.Worker(pid=NATIVE["pid"], pgid=NATIVE["pgid"], start=NATIVE["start"], boot=NATIVE["boot"]))
             return agent.RunOutcome(rc=summaries[0].rc, summary=summaries.pop(0))
 
+        def make(name: str, env: dict[str, str], root: str):
+            return (agent.CodexHarness if name == "codex" else self.real_harness)(env=env)
+
         with (
-            patch(
-                "delegate.harnesses.make",
-                side_effect=lambda name, env, root: (agent.CodexHarness if name == "codex" else self.real_harness)(env=env),
-            ),
+            patch("delegate.harnesses.make", side_effect=make),
             patch("delegate.harnesses.ready", return_value=(True, "", "/fake/cli"), side_effect=readiness),
             patch("delegate.worker.agent.run", side_effect=run),
         ):
@@ -103,9 +120,9 @@ class Fallback(unittest.TestCase):
     def test_uncertain_attempt_write_is_reconciled_before_fallback(self):
         original = Registry.put
         for landed in (False, True):
-            writes = []
+            writes: list[str] = []
 
-            def put(registry, directory, name, value, writes=writes, landed=landed):
+            def put(registry: Registry, directory: Path, name: str, value: Record, writes: list[str] = writes, landed: bool = landed):
                 if name.startswith("attempt-") and not writes:
                     writes.append(name)
                     if landed:
@@ -133,8 +150,7 @@ class Fallback(unittest.TestCase):
         self.assertEqual([a["state"] for a in row["attempts"]], ["failed", "done"])
 
     def test_incomplete_usage_is_persisted_and_missing_attempt_poison_totals(self):
-        first = agent.Summary(rc=1, vendor="rate limit exceeded",
-                              res={"tokens": {"in": 100, "out": 20}, "usage_incomplete": True})
+        first = agent.Summary(rc=1, vendor="rate limit exceeded", res={"tokens": {"in": 100, "out": 20}, "usage_incomplete": True})
         final = agent.Summary(rc=0, res={"tokens": {"in": 200, "cached": 80, "out": 30}, "usage_incomplete": False})
         directory, result, _ = self.execute([first, final])
         self.assertEqual(result["tokens"], {"in": 300, "cached": None, "out": 50})
@@ -153,10 +169,15 @@ class Fallback(unittest.TestCase):
         request = replace(self.request, write=False, fallback=(routing.CATALOG["astra"],))
         directory = self.registry.create(request)
         groups = [["awk", "python3", "node", "ruby", "perl", "lua"], ["python3", "go", "awk"]]
-        results = [
-            {"state": "failed" if i == 0 else "done", "stops": [], "persistence_errors": [],
-             "outcome": {"reason": "rate_limited"} if i == 0 else None, "policy_findings": words,
-             "problems": evidence.policy_problems(words)}
+        results: list[Record] = [
+            {
+                "state": "failed" if i == 0 else "done",
+                "stops": [],
+                "persistence_errors": [],
+                "outcome": {"reason": "rate_limited"} if i == 0 else None,
+                "policy_findings": words,
+                "problems": evidence.policy_problems(words),
+            }
             for i, words in enumerate(groups)
         ]
         with (
@@ -166,20 +187,23 @@ class Fallback(unittest.TestCase):
         ):
             worker.execute(directory)
         result = self.registry.read(directory, "result.json")
-        self.assertEqual(result["problems"], [
-            "command policy findings: awk, python3, node, ruby, perl +2 more",
-        ])
+        self.assertEqual(
+            result["problems"],
+            [
+                "command policy findings: awk, python3, node, ruby, perl +2 more",
+            ],
+        )
         self.assertEqual([attempt["policy_findings"] for attempt in result["attempts"]], groups)
-        self.assertEqual(result["attempts"][0]["outcome"]["reason"], "rate_limited")
+        self.assertEqual((result["attempts"][0]["outcome"] or {})["reason"], "rate_limited")
 
     def test_candidates_becoming_unavailable_are_recorded_and_skipped(self):
-        def ready(harness, model, env):
+        def ready(harness: str, model: str, env: dict[str, str]):
             return model == "claude-opus-5-5", "login expired", "/fake/cli"
 
         directory, result, seen = self.execute([agent.Summary(rc=0, res={"ref": "last-ref"})], readiness=ready)
         self.assertEqual(result["state"], "done")
         self.assertEqual(len(seen), 1)
-        self.assertEqual([a["outcome"]["reason"] for a in result["attempts"][:-1]], ["unavailable", "unavailable"])
+        self.assertEqual([(a["outcome"] or {})["reason"] for a in result["attempts"][:-1]], ["unavailable", "unavailable"])
         self.assertIn("login expired", seen[0][0].stdin)
         self.assertEqual(self.registry.status(directory.name)["vendor_ref"], "last-ref")
 
@@ -211,7 +235,7 @@ class Fallback(unittest.TestCase):
         request = replace(self.request, role="", fallback=(), resume="saved-ref")
         _, result, seen = self.execute([agent.Summary(rc=1, vendor="rate limit exceeded")], request)
         self.assertEqual(len(seen), 1)
-        self.assertEqual(result["outcome"]["reason"], "rate_limited")
+        self.assertEqual((result["outcome"] or {})["reason"], "rate_limited")
 
     def test_empty_model_uses_native_default(self):
         request = replace(self.request, harness="opencode", model="", effort="", role="", fallback=())

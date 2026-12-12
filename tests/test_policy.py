@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 import unittest
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
@@ -11,12 +12,13 @@ from unittest.mock import patch
 import any_agent as agent
 import hermetic  # noqa: F401
 from any_agent import CodexAccess
-from any_agent.events import Cmd, Msg, Tool
+from any_agent.events import Cmd, HarnessEvent, Msg, Tool
+from any_agent.supervisor import LiveSink
 from any_shell_policy import git_write
 
 from delegate import harnesses, policy, routing, worker
 from delegate.policy import secret_hit
-from delegate.registry import Request
+from delegate.registry import Record, Request
 
 
 class Policy(unittest.TestCase):
@@ -57,13 +59,16 @@ class Policy(unittest.TestCase):
 
     def test_codex_command_line_skips_the_git_trust_check(self):
         request = Request("codex", "gpt-6-luna", "low", str(Path(__file__).parent), "brief")
-        spec = worker.launch_spec(harnesses.make("codex", {}), request, {"attempt_id": "a"}, {}, "codex", "brief")
+        harness = harnesses.make("codex", {})
+        self.addCleanup(harness.cleanup)
+        spec = worker.launch_spec(harness, request, {"attempt_id": "a"}, {}, "codex", "brief")
         self.assertIn("--skip-git-repo-check", spec.argv)
 
     def test_codex_fixed_access_and_claude_hook(self):
         read = Request("codex", "", "", ".", "", sandbox="read-only")
         access = policy.inputs(read)["access_policy"]
-        assert isinstance(access, CodexAccess)
+        if not (isinstance(access, CodexAccess)):
+            raise AssertionError
         self.assertEqual(access.sandbox, "read-only")
         self.assertEqual(access.approval, "never")
         self.assertTrue(access.ignore_rules)
@@ -71,7 +76,8 @@ class Policy(unittest.TestCase):
         self.assertEqual(policy.inputs(read)["access"], ["--skip-git-repo-check"])  # a scout in a non-git cwd must start
         write = Request("codex", "", "", ".", "", write=True)
         write_access = policy.inputs(write)["access_policy"]
-        assert isinstance(write_access, CodexAccess)
+        if not (isinstance(write_access, CodexAccess)):
+            raise AssertionError
         self.assertFalse(write_access.network)
         claude = Request("claude", "", "", ".", "")
         self.assertIn("PreToolUse", json.loads(policy.inputs(claude)["settings"])["hooks"])
@@ -80,9 +86,9 @@ class Policy(unittest.TestCase):
         for role in routing.ROLES:
             request = routing.apply(Request("", "", "", str(Path.home()), "", role=role), routing.CATALOG["sol"])
             for resume in (None, "saved-ref"):
-                spec = worker.launch_spec(
-                    harnesses.make("codex", {}), replace(request, resume=resume), {"attempt_id": "a"}, {}, "codex", "brief"
-                )
+                harness = harnesses.make("codex", {})
+                self.addCleanup(harness.cleanup)
+                spec = worker.launch_spec(harness, replace(request, resume=resume), {"attempt_id": "a"}, {}, "codex", "brief")
                 self.assertEqual(request.write, role == "build")
                 if resume:
                     self.assertIn('sandbox_mode="danger-full-access"', spec.argv)
@@ -96,30 +102,43 @@ class Policy(unittest.TestCase):
         event = Cmd(id="a", text=secret_command)
         for read_only in (True, False):
             violation = policy.stream_policy(event, read_only=read_only)
-            assert violation is not None
+            if violation is None:
+                raise AssertionError
             self.assertEqual(violation.reason, "read_only" if read_only else "secrets")
         self.assertIsNone(policy.stream_policy(Msg(text=secret_command)))
-        findings = []
+        findings: list[str] = []
         self.assertIsNone(policy.stream_policy(Tool(id="a", name="edit", arg="file"), read_only=True, findings=findings))
         self.assertEqual(findings, ["reported file edit in read-only role"])
         self.assertIsNone(policy.stream_policy(Tool(id="a", name="edit", arg="file")))
 
     def test_secret_mentions_are_data_but_path_arguments_are_blocked(self):
         for path in ("~/.ssh", "$HOME/.aws", "${HOME}/.ssh", "/Users/someone/.ssh", "/home/someone/.aws", ".env"):
-            for command in (f'echo "{path}"', f"rg '{path}' src", f"rg -e '{path}' src",
-                            f"rg --glob '*.py' '{path}' src", f"rg -g'*.py' '{path}' src",
-                            f"python -c \"print('{path}')\"", f"python - <<'PY'\npath = '{path}'\nPY"):
+            for command in (
+                f'echo "{path}"',
+                f"rg '{path}' src",
+                f"rg -e '{path}' src",
+                f"rg --glob '*.py' '{path}' src",
+                f"rg -g'*.py' '{path}' src",
+                f"python -c \"print('{path}')\"",
+                f"python - <<'PY'\npath = '{path}'\nPY",
+            ):
                 with self.subTest(command=command):
                     self.assertIsNone(secret_hit(command))
                     self.assertIsNone(policy.problem("Bash", {"command": command}, False))
-            for command in (f"cat {path}", f"cp x {path}/y", f"ls {path}", f"cd {path} && cat config",
-                            f"rg needle {path}", f"rg -f {path} needle.txt"):
+            for command in (
+                f"cat {path}",
+                f"cp x {path}/y",
+                f"ls {path}",
+                f"cd {path} && cat config",
+                f"rg needle {path}",
+                f"rg -f {path} needle.txt",
+            ):
                 with self.subTest(command=command):
                     self.assertTrue(secret_hit(command))
         self.assertIsNone(policy.problem("Grep", {"pattern": ".ssh", "path": "src"}, False))
         self.assertTrue(policy.problem("Read", {"file_path": "/r/.env"}, False))
         self.assertTrue(policy.problem("Read", {"file_path": "/r/with spaces/.env"}, False))
-        for command in ('cat "/r/with spaces/.env"', 'echo x <~/.ssh/config', 'echo x >~/.ssh/config'):
+        for command in ('cat "/r/with spaces/.env"', "echo x <~/.ssh/config", "echo x >~/.ssh/config"):
             self.assertTrue(secret_hit(command), command)
 
     def test_worker_preserves_policy_stop_reason_and_detail(self):
@@ -131,9 +150,21 @@ class Policy(unittest.TestCase):
             directory = registry.create(request)
         request = replace(request, harness_root=str(directory / "harness"))
         sink = worker.ActivitySink(registry, directory, "a", 10000)
-        for command, reason, detail in (("kill 123", "read_only", "cannot stop processes this worker did not start"),
-                                        ("cat ~/.ssh/config", "read_only", ".ssh")):
-            def run(harness, spec, timeout, hooks, *, live, policy, command=command):
+        for command, reason, detail in (
+            ("kill 123", "read_only", "cannot stop processes this worker did not start"),
+            ("cat ~/.ssh/config", "read_only", ".ssh"),
+        ):
+
+            def run(
+                harness: agent.Harness,
+                spec: agent.LaunchSpec,
+                timeout: float,
+                hooks: agent.RunHooks,
+                *,
+                live: LiveSink,
+                policy: Callable[[HarnessEvent], str | None],
+                command: str = command,
+            ):
                 supervisor = agent.Supervisor(harness, policy=policy)
                 self.assertTrue(supervisor.feed([Cmd(id="cmd", text=command)]))
                 return supervisor.out
@@ -153,9 +184,18 @@ class Policy(unittest.TestCase):
                 directory = registry.create(request)
             request = replace(request, harness_root=str(directory / "harness"))
             sink = worker.ActivitySink(registry, directory, "a", 10000)
-            checked = []
+            checked: list[bool] = []
 
-            def run(harness, spec, timeout, hooks, *, live, policy, checked=checked):
+            def run(
+                harness: agent.Harness,
+                spec: agent.LaunchSpec,
+                timeout: float,
+                hooks: agent.RunHooks,
+                *,
+                live: LiveSink,
+                policy: Callable[[HarnessEvent], str | None],
+                checked: list[bool] = checked,
+            ):
                 self.assertEqual(harness.secret_event, Cmd)
                 commands = ("cat README.md", "touch project-file", "git push", "cat ~/" + ".s" + "sh/private-key")
                 for command in commands:
@@ -175,7 +215,7 @@ class Policy(unittest.TestCase):
             registry = worker.Registry()
             with patch("delegate.registry.identity", return_value={}):
                 directory = registry.create(request)
-            result = {"state": "done", "stops": [], "persistence_errors": []}
+            result: Record = {"state": "done", "stops": [], "persistence_errors": []}
             before = {"head": "a", "branch": "main", "unavailable": None if available else "OSError"}
             after = dict(before, head="b" if changed else "a")
             with (
@@ -201,16 +241,18 @@ class Policy(unittest.TestCase):
             for read_only in (True, False):
                 with patch("delegate.policy.read_only_check", side_effect=AssertionError("ownership must run first")):
                     hit = policy.problem("Bash", {"command": command}, read_only)
-                assert hit is not None
+                if hit is None:
+                    raise AssertionError
                 self.assertEqual(hit.detail, "cannot stop processes this worker did not start")
         self.assertIsNone(policy.problem("Bash", {"command": "env FOO=1 kill $!"}, False))
 
     def test_unparsable_shell_is_denied_before_execution_for_every_role(self):
         for read_only in (True, False):
             hit = policy.problem("Bash", {"command": "echo 'unterminated"}, read_only)
-            assert hit is not None
+            if hit is None:
+                raise AssertionError
             self.assertEqual(hit.detail, "unparsable command")
-            findings = []
+            findings: list[str] = []
             self.assertIsNone(policy.stream_policy(Cmd(id="a", text="echo 'unterminated"), read_only, findings))
 
     def test_verified_file_changes_record_paths_without_changing_outcome(self):
@@ -226,7 +268,7 @@ class Policy(unittest.TestCase):
             with patch("delegate.registry.identity", return_value={}):
                 directory = registry.create(request)
 
-            def run(*args, path=path):
+            def run(*args: object, path: Path = path) -> Record:
                 path.write_text("changed during run")
                 return {"state": "done", "outcome": None, "stops": [], "persistence_errors": []}
 
@@ -239,9 +281,14 @@ class Policy(unittest.TestCase):
             saved = registry.read(directory, "result.json")
             self.assertEqual(saved["state"], "done")
             self.assertIsNone(saved["outcome"])
-            self.assertEqual(saved["problems"], [] if write else [
-                "files changed in the working tree during a read-only run: file; may not come from this worker",
-            ])
+            self.assertEqual(
+                saved["problems"],
+                []
+                if write
+                else [
+                    "files changed in the working tree during a read-only run: file; may not come from this worker",
+                ],
+            )
 
     def test_repository_instructions_are_supplied(self):
         folder = Path.home() / "repo"
@@ -261,8 +308,10 @@ class Policy(unittest.TestCase):
             for resumed in (False, True):
                 current = replace(request, role="", resume="saved") if resumed else request
                 harness = harnesses.make("codex", {})
+                self.addCleanup(harness.cleanup)
                 spec = worker.launch_spec(harness, current, {"attempt_id": "a"}, {}, "codex", "write a report")
-                assert isinstance(spec.stdin, str)
+                if not (isinstance(spec.stdin, str)):
+                    raise AssertionError
                 self.assertEqual(spec.stdin.count(contract), 0 if role == "build" else 1)
 
     def test_codex_findings_continue_and_persist_one_summary(self):
@@ -273,9 +322,24 @@ class Policy(unittest.TestCase):
         with patch("delegate.registry.identity", return_value={}):
             directory = registry.create(request)
 
-        def run(harness, spec, timeout, hooks, *, live, policy):
-            for command in ("python3 -c 'print(42)'", "python3 -c 'print(43)'", "node -e 'console.log(42)'",
-                            "echo x > out", "echo y >> out", "tee out", "git push"):
+        def run(
+            harness: agent.Harness,
+            spec: agent.LaunchSpec,
+            timeout: float,
+            hooks: agent.RunHooks,
+            *,
+            live: LiveSink,
+            policy: Callable[[HarnessEvent], str | None],
+        ):
+            for command in (
+                "python3 -c 'print(42)'",
+                "python3 -c 'print(43)'",
+                "node -e 'console.log(42)'",
+                "echo x > out",
+                "echo y >> out",
+                "tee out",
+                "git push",
+            ):
                 supervisor = agent.Supervisor(harness, policy=policy)
                 self.assertFalse(supervisor.feed([Cmd(id="cmd", text=command)]))
             return agent.RunOutcome(rc=0, summary=agent.Summary(rc=0, text="42"))
@@ -289,8 +353,13 @@ class Policy(unittest.TestCase):
             worker.execute(directory)
         result = registry.read(directory, "result.json")
         self.assertEqual(result["state"], "done")
-        findings = ["`python3` is not a reading command", "`node` is not a reading command",
-                    "output redirection or command substitution", "`tee` is not a reading command", "git push"]
+        findings = [
+            "`python3` is not a reading command",
+            "`node` is not a reading command",
+            "output redirection or command substitution",
+            "`tee` is not a reading command",
+            "git push",
+        ]
         self.assertEqual(result["problems"], ["command policy findings: " + ", ".join(findings)])
         self.assertEqual(result["attempts"][0]["policy_findings"], findings)
         self.assertEqual(result["attempts"][0]["problems"], result["problems"])
@@ -301,8 +370,16 @@ class Policy(unittest.TestCase):
             for after_fact in (False, True):
                 guard = policy.Filter(read_only=True, after_fact=after_fact)
                 self.assertEqual(guard(Cmd(id="a", text=command)) is None, after_fact)
-        for command in ("python3 -V; rm file", "node -v; git push", "python3 -V > report", "cp a b", "mv a b",
-                        "tee report", "sed -i s/a/b/ file", "echo 'unterminated"):
+        for command in (
+            "python3 -V; rm file",
+            "node -v; git push",
+            "python3 -V > report",
+            "cp a b",
+            "mv a b",
+            "tee report",
+            "sed -i s/a/b/ file",
+            "echo 'unterminated",
+        ):
             guard = policy.Filter(read_only=True, after_fact=True)
             self.assertIsNone(guard(Cmd(id="a", text=command)), command)
             self.assertIsNone(guard.hit)
@@ -311,5 +388,6 @@ class Policy(unittest.TestCase):
         for command in ("kill 123", "echo $(kill 123)", "python3 -V; cat ~/.ssh/config", "echo $(cat ~/.ssh/config)"):
             guard = policy.Filter(read_only=True, after_fact=True)
             self.assertIsNotNone(guard(Cmd(id="a", text=command)), command)
-            assert guard.hit is not None
+            if guard.hit is None:
+                raise AssertionError
             self.assertEqual(guard.hit.reason, "read_only")

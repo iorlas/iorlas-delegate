@@ -96,5 +96,7 @@ one row, the full answer, brief (up to 32,000 characters), incremental activity 
 All worker text is JSON data, separate from static HTML. See the [API contract](docs/dev/console-api.md).
 
 Runtime: `src/delegate/`; tests: `tests/rebuild/` plus structural and policy tests.
-Validate: `just check-all` (or `uv run --locked python -m unittest discover -s tests` for the suite).
+Development setup: `just tools`, then `uv sync --locked`. Tool pins live in `.config/mise.toml` and `.config/mise.lock`.
+Validate: `just check`; `just release-check` is the release gate.
+The regular gate checks Python, the launcher and the console, including coverage and a temporary build comparison.
 See [integration details](docs/dev/integrations.md) for readiness, attempt records, custody limitations and source provenance.

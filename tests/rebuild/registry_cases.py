@@ -1,5 +1,7 @@
 """Machine-wide discovery and reboot controls, with explicit native identity fixtures."""
 
+from __future__ import annotations
+
 import contextlib
 import io
 import json
@@ -9,7 +11,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
+from typing import override
 from unittest.mock import patch
 
 import any_agent as agent
@@ -18,14 +22,16 @@ from any_agent.procs import Worker
 from stream_proc import ProcessObservation
 
 from delegate.__main__ import main
-from delegate.registry import Registry, Request
-from delegate.worker import execute, stop
+from delegate.records import ProcessIdentity
+from delegate.registry import Record, Registry, Request
+from delegate.worker import ActivitySink, execute, stop
 
 ROOT = Path(__file__).resolve().parents[2]
-IDENTITY = {"pid": 7654321, "pgid": 7654321, "start": "123.456", "boot": "previous-boot"}
+IDENTITY: ProcessIdentity = {"pid": 7654321, "pgid": 7654321, "start": "123.456", "boot": "previous-boot"}
 
 
 class MachineRegistry(unittest.TestCase):
+    @override
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -55,7 +61,7 @@ class MachineRegistry(unittest.TestCase):
         self.request = Request("claude", "requested", "high", str(self.home), str(self.brief))
         self.registry = Registry()
 
-    def create(self, parent="parent_a", state="running"):
+    def create(self, parent: str = "parent_a", state: str = "running"):
         registry = Registry(parent)
         directory = registry.create(self.request)
         registry.update(directory, state=state, supervisor=IDENTITY.copy(), worker=IDENTITY.copy(), started_at=10.0, vendor_ref="resume-me")
@@ -67,9 +73,17 @@ class MachineRegistry(unittest.TestCase):
                 with self.subTest(name=name, landed=landed):
                     registry, directory = self.create()
                     original = registry.put
-                    calls = []
+                    calls: list[str] = []
 
-                    def put(folder, filename, value, name=name, calls=calls, landed=landed, original=original):
+                    def put(
+                        folder: Path,
+                        filename: str,
+                        value: Record,
+                        name: str = name,
+                        calls: list[str] = calls,
+                        landed: bool = landed,
+                        original: Callable[[Path, str, Record], None] = original,
+                    ):
                         if filename == name:
                             calls.append(filename)
                             if len(calls) == 1:
@@ -88,7 +102,7 @@ class MachineRegistry(unittest.TestCase):
         registry, directory = self.create()
         original = registry.put
 
-        def put(folder, name, value):
+        def put(folder: Path, name: str, value: Record):
             if name == "result.json":
                 raise OSError("disk full")
             original(folder, name, value)
@@ -192,8 +206,12 @@ class MachineRegistry(unittest.TestCase):
 
     def test_recovered_process_clears_dead_observation(self):
         registry, directory = self.create()
-        for now, observed, expected in ((100, "gone", "running"), (101, "matching", "running"),
-                                        (102, "gone", "running"), (104, "gone", "interrupted")):
+        for now, observed, expected in (
+            (100, "gone", "running"),
+            (101, "matching", "running"),
+            (102, "gone", "running"),
+            (104, "gone", "interrupted"),
+        ):
             with patch("delegate.registry.observation", return_value=observed), patch("delegate.registry.time.time", return_value=now):
                 self.assertEqual(registry.status(directory.name)["state"], expected)
 
@@ -227,7 +245,7 @@ class MachineRegistry(unittest.TestCase):
             "transcript": transcript,
         }
         for key, value in expected.items():
-            self.assertEqual(info[key], value, key)
+            self.assertEqual(dict(info)[key], value, key)
         self.assertIsInstance(info["ended_at"], float)
         os.environ.pop("CLAUDE_CODE_HOST_SESSION_ID")
         other = registry.create(self.request)
@@ -290,8 +308,10 @@ class MachineRegistry(unittest.TestCase):
         directory = self.registry.create(self.request)
         fixtures = runpy.run_path(str(ROOT / "tests/fakes/fake_agent.py"))
 
-        def run(harness, spec, timeout, hooks, **kwargs):
-            hooks.started(Worker(**IDENTITY))
+        def run(harness: agent.Harness, spec: agent.LaunchSpec, timeout: float, hooks: agent.RunHooks, **kwargs: object):
+            if hooks.started is None:
+                raise AssertionError
+            hooks.started(Worker(pid=IDENTITY["pid"], pgid=IDENTITY["pgid"], start=IDENTITY["start"], boot=IDENTITY["boot"]))
             registered = self.registry.read(directory, "state.json")
             self.assertEqual(registered["vendor_ref"], registered["attempt_id"])
             for message in (fixtures["TOOL"], fixtures["RESULT"]):
@@ -313,8 +333,12 @@ class MachineRegistry(unittest.TestCase):
     def test_ref_hook_is_durable_and_survives_missing_summary_ref(self):
         directory = self.registry.create(self.request)
 
-        def run(harness, spec, timeout, hooks, **kwargs):
-            hooks.started(Worker(**IDENTITY))
+        def run(harness: agent.Harness, spec: agent.LaunchSpec, timeout: float, hooks: agent.RunHooks, **kwargs: object):
+            if hooks.started is None:
+                raise AssertionError
+            hooks.started(Worker(pid=IDENTITY["pid"], pgid=IDENTITY["pgid"], start=IDENTITY["start"], boot=IDENTITY["boot"]))
+            if hooks.ref is None:
+                raise AssertionError
             hooks.ref("live-ref")
             self.assertEqual(self.registry.read(directory, "state.json")["vendor_ref"], "live-ref")
             return agent.RunOutcome(rc=0, summary=agent.Summary(rc=0))
@@ -330,9 +354,15 @@ class MachineRegistry(unittest.TestCase):
     def test_ref_persistence_failure_does_not_interrupt_stream(self):
         directory = self.registry.create(self.request)
 
-        def run(harness, spec, timeout, hooks, *, live, **kwargs):
-            hooks.started(Worker(**IDENTITY))
+        def run(
+            harness: agent.Harness, spec: agent.LaunchSpec, timeout: float, hooks: agent.RunHooks, *, live: ActivitySink, **kwargs: object
+        ):
+            if hooks.started is None:
+                raise AssertionError
+            hooks.started(Worker(pid=IDENTITY["pid"], pgid=IDENTITY["pgid"], start=IDENTITY["start"], boot=IDENTITY["boot"]))
             with patch.object(Registry, "update", side_effect=OSError("disk full")):
+                if hooks.ref is None:
+                    raise AssertionError
                 hooks.ref("live-ref")
             live.feed(events.Msg(text="Answer after ref", final=True))
             return agent.RunOutcome(rc=0, summary=agent.Summary(rc=0, text="Answer after ref"))

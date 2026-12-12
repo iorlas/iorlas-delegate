@@ -1,22 +1,66 @@
 import {
-  ChartColumn, Check, Clock, Copy, Cpu, ExternalLink, FileText, Gauge, GitFork, LayoutGrid,
-  LoaderCircle, Pause, Pencil, Search, ShieldX, Square, Terminal, TriangleAlert, CircleHelp, X,
+  ChartColumn,
+  Check,
+  CircleHelp,
+  Clock,
+  Copy,
+  Cpu,
+  ExternalLink,
+  FileText,
+  Gauge,
+  GitFork,
+  LayoutGrid,
+  LoaderCircle,
+  Pause,
+  Pencil,
+  Search,
+  ShieldX,
+  Square,
+  Terminal,
+  TriangleAlert,
+  X,
 } from 'lucide-react';
 import type { Activity, Issue, SessionRow } from './types';
 
 const icons = {
-  running: LoaderCircle, done: Check, failed: X, stopped: Square, interrupted: Pause, unknown: CircleHelp,
-  model: Cpu, shell: Terminal, edit: Pencil, read: FileText, search: Search, quiet: Clock, denied: ShieldX,
-  warning: TriangleAlert, limit: Gauge, spawns: GitFork, copy: Copy, stop: Square, external: ExternalLink,
-  overview: LayoutGrid, spend: ChartColumn,
+  running: LoaderCircle,
+  done: Check,
+  failed: X,
+  stopped: Square,
+  interrupted: Pause,
+  unknown: CircleHelp,
+  model: Cpu,
+  shell: Terminal,
+  edit: Pencil,
+  read: FileText,
+  search: Search,
+  quiet: Clock,
+  denied: ShieldX,
+  warning: TriangleAlert,
+  limit: Gauge,
+  spawns: GitFork,
+  copy: Copy,
+  stop: Square,
+  external: ExternalLink,
+  overview: LayoutGrid,
+  spend: ChartColumn,
 } as const;
 export type IconName = keyof typeof icons;
 export function Icon({ name, label }: { name: IconName; label?: string }) {
   const Glyph = icons[name];
-  return <Glyph className="icon" size={16} strokeWidth={1.7} focusable="false" role={label ? 'img' : undefined}
-    aria-label={label} aria-hidden={label ? undefined : true}/>;
+  return (
+    <Glyph
+      className="icon"
+      size={16}
+      strokeWidth={1.7}
+      focusable="false"
+      role={label ? 'img' : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+    />
+  );
 }
-export const stateIcon = (state: SessionRow['state']): IconName => state === 'launching' ? 'running' : state;
+export const stateIcon = (state: SessionRow['state']): IconName => (state === 'launching' ? 'running' : state);
 export const issueIcon = (kind: Issue['kind']): IconName =>
   kind === 'failing' || kind === 'crashed' || kind === 'expensive' ? 'warning' : kind;
 // Presentation hints only; outcome classification always comes from the recorded reason.

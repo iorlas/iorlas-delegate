@@ -17,7 +17,7 @@ from delegate.server import run_request
 
 
 class Routing(unittest.TestCase):
-    def models(self, value):
+    def models(self, value: object):
         path = config_dir("delegate") / "models.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(value))
@@ -66,7 +66,7 @@ class Routing(unittest.TestCase):
         self.assertEqual(path.read_bytes(), before)
 
     def test_invalid_models_config(self):
-        for value, error in (
+        invalid: tuple[tuple[object, str], ...] = (
             ({"tiers": {"invented": []}}, "unknown tier: invented"),
             ({"tiers": {"high": ["invented"]}}, "unknown alias: 'invented'"),
             ({"tiers": {"high": ["sol", "sol"]}}, "duplicate alias.*high"),
@@ -80,7 +80,8 @@ class Routing(unittest.TestCase):
             ({"sandbox": {"grok": "open"}}, "unsupported by harness: grok"),
             ({"sandbox": {"claude": "sandboxed"}}, "unsupported by harness: claude"),
             ([], "only tiers and sandbox objects"),
-        ):
+        )
+        for value, error in invalid:
             with self.subTest(value=value):
                 self.models(value)
                 with self.assertRaisesRegex(ValueError, error):
@@ -90,7 +91,10 @@ class Routing(unittest.TestCase):
             routing.tiers()
 
     def test_only_ready_models_count_and_errors_list_each_model(self):
-        with patch("delegate.harnesses.ready", side_effect=lambda n, m, e: (n == "grok", "unavailable", "/fake")):
+        def ready(name: str, model: str, env: dict[str, str]):
+            return name == "grok", "unavailable", "/fake"
+
+        with patch("delegate.harnesses.ready", side_effect=ready):
             self.assertEqual(routing.select("scout"), (routing.CATALOG["grok"],))
             with self.assertRaisesRegex(ValueError, "no ready model in high") as caught:
                 routing.select("think")
@@ -102,14 +106,16 @@ class Routing(unittest.TestCase):
     def test_readiness_admission_uses_typed_state(self):
         for name in ("codex", "deepseek", "pi"):
             for state in ("ready", "unverified", "not_ready"):
-                with self.subTest(name=name, state=state), patch(
-                    "delegate.harnesses.readiness", return_value=Readiness(state=state, reason="same words", executable="/cli")
-                ) as probe:
+                with (
+                    self.subTest(name=name, state=state),
+                    patch(
+                        "delegate.harnesses.readiness", return_value=Readiness(state=state, reason="same words", executable="/cli")
+                    ) as probe,
+                ):
                     ok, reason, exe = harnesses.ready(name, "model", {})
                     self.assertEqual(ok, state == "ready" or (name == "pi" and state == "unverified"))
                     self.assertEqual(exe, "/cli" if ok else "")
-                    self.assertEqual(reason, "" if state == "ready" else
-                                     "provider login unverified: same words" if ok else "same words")
+                    self.assertEqual(reason, "" if state == "ready" else "provider login unverified: same words" if ok else "same words")
                     self.assertEqual(probe.call_args.kwargs, {"model": "model"})
 
     def test_named_model_sets_tier_and_runs_first_with_same_tier_fallback(self):
@@ -142,13 +148,19 @@ class Routing(unittest.TestCase):
         self.assertEqual((named.effort, named.write), ("low", False))
 
     def test_named_unavailable_falls_back_in_tier_order_never_lower(self):
-        with patch("delegate.harnesses.ready", side_effect=lambda h, m, e: (m != "gpt-6.3-astra", "no login", "/fake")):
+        def ready(harness: str, model: str, env: dict[str, str]):
+            return model != "gpt-6.3-astra", "no login", "/fake"
+
+        def unready(harness: str, model: str, env: dict[str, str]):
+            return model == "gpt-6-luna", "no login", "/fake"
+
+        with patch("delegate.harnesses.ready", side_effect=ready):
             request = run_request({"role": "scout", "model": "astra"}, ".")
             self.assertEqual((request.harness, request.model), routing.CATALOG["sol"])
             self.assertEqual(request.fallback, (routing.CATALOG["opus"], routing.CATALOG["fable"]))
             self.assertEqual(request.requested, "astra")
         with (
-            patch("delegate.harnesses.ready", side_effect=lambda h, m, e: (m == "gpt-6-luna", "no login", "/fake")),
+            patch("delegate.harnesses.ready", side_effect=unready),
             self.assertRaisesRegex(ValueError, "no ready model in high"),
         ):
             run_request({"role": "scout", "model": "astra"}, ".")

@@ -1,14 +1,31 @@
 {
-  "_": "Ratchet for tests/test_rules.py; every number or entry may be lowered or deleted, never raised or added. pyrefly_baseline_errors: the error count in pyrefly-baseline.json. pyrefly_baseline_src: baselined errors per file under src/ (src is strict: no file joins). ruff_baseline: one key per file::rule left in ruff.toml's per-file-ignores.",
+  "_": "Ratchet for tests/test_rules.py; every number or entry may be lowered or deleted, never raised or added. pyrefly_baseline_errors: the error count in pyrefly-baseline.json. pyrefly_baseline_src: baselined errors per file under src/ (src is strict: no file joins). ruff_baseline: one key per file::rule left in ruff.toml's per-file-ignores. The 2026-12-12 corrective task explicitly permits the documented S603/S607 onboarding exceptions; the resulting table must only shrink.",
   "pyrefly_baseline_errors": 4,
   "pyrefly_baseline_src": {},
   "ruff_baseline": {
+    "src/delegate/git.py::S603": 1,
+    "src/delegate/git.py::S607": 1,
+    "src/delegate/worker.py::S603": 1,
+    "src/delegate/worker.py::S607": 1,
     "tests/fakes/fake_agent.py::C408": 1,
     "tests/fakes/fake_agent.py::E501": 1,
+    "tests/fakes/fake_agent.py::S603": 1,
     "tests/fakes/fake_agent.py::SIM115": 1,
     "tests/hermetic.py::E501": 1,
     "tests/hermetic.py::UP031": 1,
+    "tests/live/codex_hook.py::S603": 1,
+    "tests/live/codex_hook.py::S607": 1,
+    "tests/rebuild/cases.py::S603": 1,
+    "tests/rebuild/mcp_cases.py::S603": 1,
+    "tests/rebuild/network_cases.py::S603": 1,
+    "tests/rebuild/registry_cases.py::S603": 1,
+    "tests/rebuild/test_core.py::S603": 1,
+    "tests/rebuild/test_mcp.py::S603": 1,
+    "tests/test_codex_hook.py::S603": 1,
     "tests/test_hermetic.py::SIM115": 1,
+    "tests/test_launch.py::S603": 1,
+    "tests/test_policy.py::S603": 1,
+    "tests/test_routing.py::S603": 1,
     "tests/test_rules.py::E501": 1
   }
 }

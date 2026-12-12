@@ -42,3 +42,16 @@ Use `bd ready`, `bd show <id>`, `bd update <id> --claim`, and `bd close <id>` fo
 At handoff, record remaining work, run appropriate quality gates and report changed files, validation and issue status.
 The minimal profile does not authorize Git mutations or Dolt remote sync; the coordinator owns those operations.
 <!-- END BEADS INTEGRATION -->
+
+## Project map and constraints
+
+Read `docs/dev/constitution.md` before changing anything. Read `docs/dev/integrations.md` before changing worker launches, limits or stored state.
+Runtime code is the flat `src/delegate/` package; `server.py` launches stdio MCP. Its MCP tool descriptions are the orchestrator's only instructions; role suggestions and machine-local order live in `routing.py`.
+Signals are sent only by stream_proc. Caps and no-growth ratchets live in `tests/test_rules.py`.
+Python 3.12+, uv, macOS/Linux and POSIX only.
+
+## Validation and release
+
+`just check` is the development gate. The full unittest suite is `uv run --locked python -m unittest discover -s tests`.
+Before a release, run `just release-check`; red means no release. Bump `.claude-plugin/plugin.json` and the iorlas-marketplace entry on every release.
+The pyrefly baseline, ruff ignores and src/ table in `tests/rules_ratchet.json` may only shrink; src/ takes no new baseline entry.

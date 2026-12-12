@@ -1,24 +1,35 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import overviewFixture from '../fixtures/overview.json';
+import sessionFixture from '../fixtures/session.json';
 import App, { OverviewPage } from './App';
 import { api } from './api';
 import { installFixtures } from './fixtures';
-import overviewFixture from '../fixtures/overview.json';
-import sessionFixture from '../fixtures/session.json';
 import type { Overview, Session } from './types';
-const overview = overviewFixture as Overview, session = sessionFixture as Session;
-afterEach(() => { vi.restoreAllMocks(); location.hash = ''; });
+import { defined } from './value';
+
+const overview = overviewFixture as Overview,
+  session = sessionFixture as Session;
+afterEach(() => {
+  vi.restoreAllMocks();
+  location.hash = '';
+});
 it('opens old deep links, remembers only the viewed session, and updates title and current links', async () => {
   location.hash = `#${session.session_id}`;
   vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: '9.8.7-test' });
   vi.spyOn(api, 'overview').mockResolvedValue(overview);
   vi.spyOn(api, 'session').mockResolvedValue(session);
-  render(<App/>);
+  render(<App />);
   expect(await screen.findByRole('heading', { level: 1, name: session.title })).toBeInTheDocument();
-  await waitFor(() => expect(JSON.parse(localStorage.getItem('delegate.opened')!)).toEqual([session.session_id]));
+  await waitFor(() =>
+    expect(JSON.parse(defined(localStorage.getItem('delegate.opened')))).toEqual([session.session_id]),
+  );
   expect(document.title).toBe('(4 running) Delegate');
   expect(await screen.findAllByText('Delegate console · 9.8.7-test')).toHaveLength(1);
-  act(() => { location.hash = '#/'; fireEvent(window, new HashChangeEvent('hashchange')); });
+  act(() => {
+    location.hash = '#/';
+    fireEvent(window, new HashChangeEvent('hashchange'));
+  });
   expect(await screen.findByRole('heading', { name: 'Now' })).toBeInTheDocument();
   expect(screen.getAllByRole('link', { name: 'Overview' })[0]).toHaveAttribute('aria-current', 'page');
 });
@@ -26,7 +37,7 @@ it('uses hash routes for unknown sessions and rejects malformed IDs without deta
   location.hash = '#/session/not-a-session';
   vi.spyOn(api, 'overview').mockResolvedValue(overview);
   const detail = vi.spyOn(api, 'session');
-  render(<App/>);
+  render(<App />);
   expect(await screen.findByRole('heading', { name: 'Invalid session link' })).toBeInTheDocument();
   expect(detail).not.toHaveBeenCalled();
 });
@@ -35,15 +46,19 @@ it('serves rebased fixture data, cursor slices, unknown IDs, and Stop without ne
   try {
     installFixtures();
     const data = await api.overview();
-    expect(data.rows).toHaveLength(12); expect(Math.abs(data.now - Date.now() / 1000)).toBeLessThan(1);
+    expect(data.rows).toHaveLength(12);
+    expect(Math.abs(data.now - Date.now() / 1000)).toBeLessThan(1);
     const detail = await api.session(session.session_id);
-    expect(detail.activity).toHaveLength(10); expect(detail.next).toBe(10);
-    expect((await api.session(session.session_id, 8)).activity.map(i => i.n)).toEqual([8, 9]);
-    expect(detail.activity[0].at - detail.started_at!).toBe(2);
+    expect(detail.activity).toHaveLength(10);
+    expect(detail.next).toBe(10);
+    expect((await api.session(session.session_id, 8)).activity.map((i) => i.n)).toEqual([8, 9]);
+    expect(defined(detail.activity[0]).at - defined(detail.started_at)).toBe(2);
     await expect(api.session('f'.repeat(32))).rejects.toMatchObject({ status: 404 });
-    expect(await api.stop(data.rows[0].session_id)).toEqual({ survivors: [], uncertain: false });
-    expect((await api.overview()).rows[0].state).toBe('stopped');
-  } finally { window.fetch = original; }
+    expect(await api.stop(defined(data.rows[0]).session_id)).toEqual({ survivors: [], uncertain: false });
+    expect(defined((await api.overview()).rows[0]).state).toBe('stopped');
+  } finally {
+    window.fetch = original;
+  }
 });
 
 it('redirects the ledger alias to Spend and serves spend fixtures locally', async () => {
@@ -51,20 +66,25 @@ it('redirects the ledger alias to Spend and serves spend fixtures locally', asyn
   try {
     installFixtures();
     location.hash = '#/ledger';
-    render(<App/>);
+    render(<App />);
     expect(await screen.findByRole('heading', { name: 'Spend' })).toBeInTheDocument();
     await waitFor(() => expect(location.hash).toBe('#/spend'));
     const spend = await api.spend(7);
-    expect(spend.days).toBe(7); expect(spend.totals.in).toBe(1400);
-  } finally { window.fetch = original; }
+    expect(spend.days).toBe(7);
+    expect(spend.totals.in).toBe(1400);
+  } finally {
+    window.fetch = original;
+  }
 });
 
 it('shows elapsed stale time in the Disconnected notice and clears it after recovery', async () => {
   vi.useFakeTimers();
   vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: 'test' });
-  vi.spyOn(api, 'overview').mockResolvedValueOnce(overview).mockRejectedValueOnce(new Error('timeout'))
+  vi.spyOn(api, 'overview')
+    .mockResolvedValueOnce(overview)
+    .mockRejectedValueOnce(new Error('timeout'))
     .mockResolvedValue({ ...overview, now: overview.now + 4 });
-  const { unmount } = render(<App/>);
+  const { unmount } = render(<App />);
   try {
     await act(() => vi.advanceTimersByTimeAsync(2000));
     expect(screen.getByRole('status')).toHaveTextContent('Connection lost. Last response 2 secs ago');
@@ -72,36 +92,41 @@ it('shows elapsed stale time in the Disconnected notice and clears it after reco
     expect(screen.getByRole('status')).toHaveTextContent('Last response 3 secs ago');
     await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
-  } finally { unmount(); vi.useRealTimers(); }
+  } finally {
+    unmount();
+    vi.useRealTimers();
+  }
 });
 
 it('leads overview with current workers, then attention, limits and shared-clock history', () => {
-  const running = overview.rows.filter(row => ['running', 'launching'].includes(row.state));
-  const { container, rerender } = render(<OverviewPage data={overview} running={running} now={overview.now + 3} opened={[]}/>);
-  const sections = [...container.querySelector('.overview')!.children];
+  const running = overview.rows.filter((row) => ['running', 'launching'].includes(row.state));
+  const { container, rerender } = render(
+    <OverviewPage data={overview} running={running} now={overview.now + 3} opened={[]} />,
+  );
+  const sections = [...defined(container.querySelector('.overview')).children];
   const workers = screen.getByRole('region', { name: 'Current workers' });
   const attention = screen.getByRole('region', { name: 'Issues' });
   const limits = screen.getByRole('region', { name: 'Limits and real-work speed' });
   expect(sections.indexOf(workers)).toBeLessThan(sections.indexOf(attention));
   expect(sections.indexOf(attention)).toBeLessThan(sections.indexOf(limits));
-  expect(sections.indexOf(limits)).toBeLessThan(sections.indexOf(container.querySelector('.swimlanes')!));
-  expect(workers).toHaveTextContent(running[0].owner_label);
+  expect(sections.indexOf(limits)).toBeLessThan(sections.indexOf(defined(container.querySelector('.swimlanes'))));
+  expect(workers).toHaveTextContent(defined(running[0]).owner_label);
   expect(workers).toHaveTextContent('Codex');
   expect(workers).toHaveTextContent('elapsed');
   expect(workers).toHaveTextContent('activity');
   expect(screen.getByText(/updated/)).toBeInTheDocument();
-  rerender(<OverviewPage data={{ ...overview, rows: [], issues: [] }} running={[]} now={overview.now} opened={[]}/>);
+  rerender(<OverviewPage data={{ ...overview, rows: [], issues: [] }} running={[]} now={overview.now} opened={[]} />);
   expect(screen.getByText(/Nothing is running right now/)).toBeInTheDocument();
   expect(screen.getByText(/Ask your agent to delegate/)).toBeInTheDocument();
 });
 
 it('parses durable command routes independently of the session ID', async () => {
-  const command = session.activity.find(item => item.k === 'command')!;
+  const command = defined(session.activity.find((item) => item.k === 'command'));
   location.hash = `#/session/${session.session_id}?cmd=${command.n}`;
   vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: 'test' });
   vi.spyOn(api, 'overview').mockResolvedValue(overview);
   const detail = vi.spyOn(api, 'session').mockResolvedValue(session);
-  const { container } = render(<App/>);
+  const { container } = render(<App />);
   await waitFor(() => expect(container.querySelector('.selected-command')).toBeInTheDocument());
   expect(detail).toHaveBeenCalledWith(session.session_id, 0, expect.any(AbortSignal));
 });
@@ -109,12 +134,12 @@ it('parses durable command routes independently of the session ID', async () => 
 it('persists compact density and restores it on remount', async () => {
   vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: 'test' });
   vi.spyOn(api, 'overview').mockResolvedValue(overview);
-  const first = render(<App/>);
+  const first = render(<App />);
   fireEvent.change(screen.getByLabelText('Density'), { target: { value: 'compact' } });
   expect(document.documentElement).toHaveAttribute('data-density', 'compact');
   expect(localStorage.getItem('delegate.density')).toBe('compact');
   first.unmount();
-  render(<App/>);
+  render(<App />);
   expect(screen.getByLabelText('Density')).toHaveValue('compact');
   await screen.findByRole('heading', { name: 'Now' });
 });
@@ -126,15 +151,22 @@ it('resolves system theme changes and preserves an explicit saved preference', a
   vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: 'test' });
   vi.spyOn(api, 'overview').mockResolvedValue(overview);
   localStorage.setItem('delegate.theme', 'system');
-  const { unmount } = render(<App/>);
+  const { unmount } = render(<App />);
   try {
     expect(document.documentElement).toHaveAttribute('data-theme', 'light');
-    act(() => { query.matches = true; query.dispatchEvent(new Event('change')); });
+    act(() => {
+      query.matches = true;
+      query.dispatchEvent(new Event('change'));
+    });
     expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
     fireEvent.change(screen.getByLabelText('Theme'), { target: { value: 'light' } });
     expect(localStorage.getItem('delegate.theme')).toBe('light');
     act(() => query.dispatchEvent(new Event('change')));
     expect(document.documentElement).toHaveAttribute('data-theme', 'light');
     await screen.findByRole('heading', { name: 'Now' });
-  } finally { unmount(); vi.unstubAllGlobals(); localStorage.removeItem('delegate.theme'); }
+  } finally {
+    unmount();
+    vi.unstubAllGlobals();
+    localStorage.removeItem('delegate.theme');
+  }
 });

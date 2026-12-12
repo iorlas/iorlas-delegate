@@ -13,9 +13,11 @@ dependencies = [
 ]
 
 [tool.uv]
+required-version = ">=0.13.0"
 package = false
 
 [tool.uv.sources]
+blueprint = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/blueprint", tag = "any-agent-v0.30.1" }
 any-agent = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-agent", tag = "any-agent-v0.30.1" }
 app-dirs = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/app-dirs", tag = "any-agent-v0.30.1" }
 atomic-io = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/atomic-io", tag = "any-agent-v0.30.1" }
@@ -23,3 +25,44 @@ child-env = { git = "https://github.com/yoselabs/shelf", subdirectory = "package
 process-lock = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/process-lock", tag = "any-agent-v0.30.1" }
 stream-proc = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/stream-proc", tag = "any-agent-v0.30.1" }
 any-shell-policy = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-shell-policy", tag = "any-agent-v0.30.1" }
+
+[dependency-groups]
+dev = [
+    "blueprint",
+    "codespell>=2.4.3",
+    "deptry>=0.25.1",
+    "pip-audit>=2.10.1",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "pytest-timeout>=2.4.0",
+    "pytest-xdist>=3.9.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
+addopts = "--strict-markers"
+timeout = 900
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+branch = true
+patch = ["subprocess"]
+source = ["src/delegate"]
+data_file = ".cache/coverage"
+
+[tool.coverage.paths]
+# Upgrade tests copy the same package into disposable plugin install trees.
+delegate = ["src/delegate", "*/src/delegate"]
+
+[tool.coverage.report]
+fail_under = 65
+show_missing = true
+
+[tool.codespell]
+# Locked/generated dependencies and built bundles are not authored prose.
+skip = "uv.lock,.venv,.git,*/node_modules/*,*/dist/*,*/coverage/*,pnpm-lock.yaml,.cache,.config/blueprint/reports/*,*/fixtures/*"
+check-filenames = ""
+
+[tool.deptry]
+known_first_party = ["delegate", "hermetic", "rebuild"]

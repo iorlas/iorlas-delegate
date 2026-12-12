@@ -223,9 +223,7 @@
         "total": 13,
         "failed": 2
       },
-      "problems": [
-        "network preflight failed"
-      ]
+      "problems": ["network preflight failed"]
     },
     {
       "session_id": "00000000000000000000000000000008",

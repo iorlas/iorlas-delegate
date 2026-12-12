@@ -1,9 +1,10 @@
+preset = "strict"
 # Type checking. `just check` runs `pyrefly check`; the baseline may only shrink (tests/test_rules.py).
 python-version = "3.12"
 project-includes = ["src", "tests", "dev"]
 # Local packages; just types supplies the locked project interpreter for installed dependencies.
 search-path = ["src", "tests", "dev"]
-project-excludes = ["**/__pycache__/**", "tests/fixtures/**"]
+project-excludes = ["**/__pycache__/**"]
 check-unannotated-defs = true
 # Off: pyrefly matches .gitignore against absolute paths, so under a worktree it would match no file and pass.
 use-ignore-files = false
@@ -11,6 +12,14 @@ baseline = "pyrefly-baseline.json"
 
 # New code is strict from its first commit; only the old files carry the baseline. A sub-config cannot take `preset`, so the
 # kinds the strict preset adds are spelled out.
+[errors]
+unused-coroutine = "error"
+explicit-any = "error"
+no-any-return-explicit = "error"
+no-any-return-implicit = "error"
+unused-ignore = "error"
+unused-type-ignore = "error"
+
 [[sub-config]]
 matches = "src/**"
 [sub-config.errors]

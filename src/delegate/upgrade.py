@@ -6,7 +6,7 @@ import importlib
 import json
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     from .server import Server
@@ -61,7 +61,9 @@ def fresh(server: Server) -> Server:
             del sys.modules[name]
         sys.path[:] = [p for p in sys.path if not p.startswith(old)]
         sys.path.insert(0, str(target / "src"))
-        return importlib.import_module("delegate.server").Server()
+        # The immutable plugin install exposes the same Server contract; its class is reimported with the package.
+        server_type = cast("type[Server]", importlib.import_module("delegate.server").Server)
+        return server_type()
     except Exception as exc:
         sys.modules.clear()
         sys.modules.update(modules)

@@ -4,7 +4,6 @@ import os
 import unittest
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
 from unittest.mock import patch
 
 import hermetic  # noqa: F401
@@ -28,24 +27,28 @@ class Profiles(unittest.TestCase):
         ):
             registry = Registry()
             request = Request("deepseek", "opencode/deepseek-v4.1-flash-free", "medium", str(Path.home()), str(brief))
-            seen: list[Any] = []
+            seen: list[agent.LaunchSpec] = []
             exports: list[dict[str, str]] = []
-            roots: list[Any] = []
+            roots: list[Path | None] = []
             real_make = harnesses.make
 
-            def make(name, env, root):
+            def make(name: str, env: dict[str, str], root: Path | None):
                 roots.append(root)
                 harness = real_make(name, env, root)
 
                 def record(env: dict[str, str]) -> None:
                     exports.append(env)
 
-                harness.export = record
+                export_patch = patch.object(harness, "export", side_effect=record)
+                export_patch.start()
+                self.addCleanup(export_patch.stop)
                 return harness
 
-            def run(harness, spec, timeout, hooks, **kwargs):
+            def run(harness: agent.Harness, spec: agent.LaunchSpec, timeout: float, hooks: agent.RunHooks, **kwargs: object):
                 seen.append(spec)
-                hooks.started(agent.procs.Worker(**NATIVE))
+                if hooks.started is None:
+                    raise AssertionError
+                hooks.started(agent.procs.Worker(pid=NATIVE["pid"], pgid=NATIVE["pgid"], start=NATIVE["start"], boot=NATIVE["boot"]))
                 harness.evidence.ref = "saved"
                 return agent.RunOutcome(rc=0, summary=agent.Summary(rc=0, res={"ref": "saved"}))
 
@@ -56,7 +59,7 @@ class Profiles(unittest.TestCase):
             ):
                 first = registry.create(request)
                 worker.execute(first)
-                saved = Request(**registry.read(first, "request.json"))
+                saved = registry.request(first)
                 second = registry.create(replace(saved, resume="saved"))
                 worker.execute(second)
             self.assertEqual(registry.read(second, "result.json")["state"], "done")

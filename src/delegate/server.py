@@ -13,7 +13,7 @@ import tempfile
 import time
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import TypedDict
 
 # Direct script registration works without PYTHONPATH or an installed package.
 if __package__ in (None, ""):
@@ -21,10 +21,56 @@ if __package__ in (None, ""):
 
 from delegate import harnesses, routing, upgrade, worker
 from delegate.evidence import compact, problems_text, result_text, tokens_text
-from delegate.registry import _MUTEX, TERMINAL, Record, Registry, Request, observation, owner_label
+from delegate.records import Transcript
+from delegate.registry import _MUTEX, TERMINAL, Record, Registry, Request, Session, observation, owner_label
 from delegate.web import Manage
 
-PROPERTIES = {
+
+class Content(TypedDict):
+    type: str
+    text: str
+
+
+class FileInfo(TypedDict):
+    session: str
+    parent_id: str
+    transcript: Transcript
+    activity: str
+
+
+Meta = TypedDict("Meta", {"delegate/files": list[FileInfo], "delegate/url": str, "delegate/parent": str})
+
+
+class ToolResult(TypedDict):
+    content: list[Content]
+    isError: bool
+    _meta: Meta
+
+
+class ToolSchema(TypedDict):
+    type: str
+    properties: dict[str, dict[str, str | int | list[str]]]
+    required: list[str]
+    additionalProperties: bool
+
+
+class Tool(TypedDict):
+    name: str
+    description: str
+    inputSchema: ToolSchema
+
+
+class Reply(TypedDict, total=False):
+    content: list[Content]
+    isError: bool
+    _meta: Meta
+    tools: list[Tool]
+    protocolVersion: object
+    capabilities: Record
+    serverInfo: dict[str, str]
+
+
+PROPERTIES: dict[str, dict[str, dict[str, str | int | list[str]]]] = {
     "run": {
         "brief": {"type": "string", "minLength": 1},
         "role": {"type": "string", "enum": list(routing.ROLES)},
@@ -50,14 +96,14 @@ DESCRIPTIONS = {
 }
 
 
-def run_request(args: Record, cwd: str) -> Request:
+def run_request(args: dict[str, str], cwd: str) -> Request:
     request = Request("", "", "", cwd, "", title=args.get("title", ""), owner=args.get("owner", ""), role=args["role"])
     selector = args.get("model", "").strip()
     candidates = routing.select(request.role, selector=selector)
     return replace(routing.apply(request, candidates[0]), fallback=candidates[1:], requested=selector)
 
 
-def validate(name: Any, args: Any) -> None:
+def validate(name: object, args: object) -> tuple[str, dict[str, str]]:
     if not isinstance(name, str) or name not in PROPERTIES or not isinstance(args, dict):
         raise ValueError("unknown tool or invalid arguments")
     if set(args) - set(PROPERTIES[name]) or set(REQUIRED[name]) - set(args):
@@ -66,6 +112,7 @@ def validate(name: Any, args: Any) -> None:
         raise ValueError("arguments must be nonempty strings")
     if any(len(v) > (32000 if k == "brief" else 1000) for k, v in args.items()):
         raise ValueError("argument too long")
+    return name, {key: str(value) for key, value in args.items()}
 
 
 def models_text() -> str:
@@ -85,7 +132,7 @@ def models_text() -> str:
     return "Tiers: " + lists + ". Sandbox: " + modes + ". Models: " + "; ".join(lines) + ". Any other: harness:model-id."
 
 
-def describe(row: Record, *, compact: bool = False) -> str:
+def describe(row: Session, *, compact: bool = False) -> str:
     if compact:
         text = f"{row['session_id'][:8]} {row['state']} {row.get('title') or 'untitled'}"
         closing = problems_text(row)
@@ -100,26 +147,27 @@ def describe(row: Record, *, compact: bool = False) -> str:
     return text + (f" · transcript: {row['transcript'].get('path') or row['transcript'].get('unavailable')}" if done else "")
 
 
-def recent(rows: list[Record], all_rows: bool = False) -> tuple[list[Record], int]:
+def recent(rows: list[Session], all_rows: bool = False) -> tuple[list[Session], int]:
     cutoff = time.time() - 7 * 86400
     ordered = sorted(rows, key=lambda r: r["created_at"], reverse=True)
     shown = ordered if all_rows else [r for r in ordered if r["created_at"] >= cutoff][:10]
     return shown, len(rows) - len(shown)
 
 
-def session_line(row: Record) -> str:
+def session_line(row: Session) -> str:
     model = row.get("actual_model") or row["model"] or "default"
     title = " ".join((row.get("title") or "untitled").split())[:80]
     tokens = row.get("tokens") or {}
     usage = f"{compact(tokens.get('in'))} in / {compact(tokens.get('out'))} out"
-    outcome = row.get("outcome") or {}
-    problem = outcome.get("reason") or next(iter(row.get("problems") or []), "")
+    outcome = row.get("outcome")
+    reason = outcome.get("reason", "") if outcome else ""
+    problem = reason or next(iter(row.get("problems") or []), "")
     problem = " ".join(problem.split())[:60]
     text = f"{row['session_id'][:8]} {row['state']} {model} · {title} · {usage}"
     return text + (" · " + problem if problem else "")
 
 
-def sessions_text(rows: list[Record], all_rows: bool = False) -> str:
+def sessions_text(rows: list[Session], all_rows: bool = False) -> str:
     shown, older = recent(rows, all_rows)
     text = "Sessions:\n" + "\n".join(session_line(row) for row in shown) if shown else "No sessions"
     return text + (f"\n+{older} older; scope=all for more" if older else "")
@@ -137,7 +185,7 @@ class Server:
             brief.flush()
             return worker.spawn(replace(request, brief=brief.name))
 
-    def resume(self, args: Record, rows: list[Record]) -> str:
+    def resume(self, args: dict[str, str], rows: list[Session]) -> str:
         scoped, directory = self.registry.locate(args["session"])
         row = next((r for r in rows if r["session_id"] == directory.name), None)
         if row is None:
@@ -146,7 +194,7 @@ class Server:
             raise ValueError("session still active or identity unknown; inspect or stop first")
         if not row.get("vendor_ref"):
             raise ValueError("no vendor session reference available for resume")
-        request = Request(**scoped.read(directory, "request.json"))
+        request = scoped.request(directory)
         brief = args.get("brief")
         if brief is None:
             brief = scoped.safe(Path(request.brief)).read_text()
@@ -164,7 +212,7 @@ class Server:
             scoped.put(directory, "state.json", current)
         return selected
 
-    def perform(self, name: str, args: Record, rows: list[Record]) -> tuple[str | None, str]:
+    def perform(self, name: str, args: dict[str, str], rows: list[Session]) -> tuple[str | None, str]:
         if name == "run":
             cwd = str(Path(args.get("cwd", os.getcwd())).resolve())
             if not Path(cwd).is_dir():
@@ -184,7 +232,7 @@ class Server:
         rows = [r for r in rows if args.get("scope") == "all" or r["parent_id"] == self.registry.parent]
         return None, sessions_text(rows, all_rows=args.get("scope") == "all")
 
-    def finished(self, rows: list[Record], since: float) -> tuple[str, list[Record]]:
+    def finished(self, rows: list[Session], since: float) -> tuple[str, list[Session]]:
         unseen = self.registry.unreported(rows, since=since)
         shown = [row for row in unseen[:5] if self.registry.reported(row["session_id"])]
         if not shown:
@@ -193,14 +241,14 @@ class Server:
         more = f" +{len(unseen) - 5} more" if len(unseen) > 5 else ""
         return f"Finished since you last looked: {text}{more}. Run `sessions` for details. ", unseen
 
-    def call(self, name: Any, args: Any) -> Record:
+    def call(self, name: object, args: object) -> ToolResult:
         selected, error = None, False
         scope = args.get("scope") if isinstance(args, dict) else None
         since = self.registry.since()
         rows = self.registry.list_all()
         prefix, _unseen = self.finished(rows, since)
         try:
-            validate(name, args)
+            name, args = validate(name, args)
             selected, message = self.perform(name, args, rows)
             row = next((r for r in rows if r["session_id"] == selected), None)
             if selected and row is None:
@@ -213,7 +261,7 @@ class Server:
             error, message = True, "Delegate failed: " + str(exc)
         if name == "sessions" and scope != "models":
             rows, _ = recent([r for r in rows if scope == "all" or r["parent_id"] == self.registry.parent], all_rows=scope == "all")
-        files = [
+        files: list[FileInfo] = [
             {
                 "session": r["session_id"],
                 "parent_id": r["parent_id"],
@@ -250,8 +298,11 @@ class Server:
             },
         }
 
-    def handle(self, message: Record) -> Record:
-        method, params = message.get("method"), message.get("params", {})
+    def handle(self, message: Record) -> Reply:
+        method, raw_params = message.get("method"), message.get("params", {})
+        if not isinstance(raw_params, dict):
+            raise ValueError("params must be an object")
+        params: Record = raw_params
         if method == "initialize":
             return {
                 "protocolVersion": params.get("protocolVersion", "2025-11-25"),
@@ -275,7 +326,8 @@ class Server:
                 ]
             }
         if method == "tools/call":
-            return self.call(params.get("name"), params.get("arguments", {}))
+            result = self.call(params.get("name"), params.get("arguments", {}))
+            return {"content": result["content"], "isError": result["isError"], "_meta": result["_meta"]}
         if method in ("ping", "shutdown"):
             return {}
         raise LookupError("method not found")

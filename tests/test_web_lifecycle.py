@@ -44,8 +44,9 @@ class Replacement(unittest.TestCase):
         reply.status = 200
         for version, acceptable in (("0.0.0", False), (".".join(map(str, upgrade.version())), True)):
             reply.read.return_value = json.dumps({"root": str(registry.root), "version": version})
-            with patch("delegate.web.urllib.request.urlopen", return_value=reply):
-                self.assertEqual(web.reachable("http://fixture/", registry), acceptable)
+            with patch("delegate.web.http.client.HTTPConnection") as connection:
+                connection.return_value.getresponse.return_value = reply
+                self.assertEqual(web.reachable("http://127.0.0.1/", registry), acceptable)
 
     def test_surviving_old_listener_never_accepted_as_startup(self):
         registry = Registry()
@@ -60,3 +61,10 @@ class Replacement(unittest.TestCase):
         ):
             manager.start()
         self.assertEqual(manager.url, "")
+
+    def test_ping_refuses_non_loopback_and_non_http_urls(self):
+        registry = Registry()
+        for url in ("file:///tmp/ping", "https://127.0.0.1/", "http://example.invalid/", "http://user@127.0.0.1/"):
+            with self.subTest(url=url), patch("delegate.web.http.client.HTTPConnection") as connection:
+                self.assertFalse(web.reachable(url, registry))
+                connection.assert_not_called()
