@@ -8,8 +8,9 @@ from unittest.mock import patch
 
 import hermetic  # noqa: F401
 
-from delegate import worker
+from delegate import routing, worker
 from delegate.registry import Registry, Request
+from delegate.server import run_request
 from delegate.worker import agent
 
 NATIVE = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "fixture"}
@@ -26,13 +27,14 @@ class Fallback(unittest.TestCase):
             self.addCleanup(mock.stop)
         self.registry = Registry()
         self.brief = Path.home() / "brief"
-        self.brief.write_text("implement the task")
+        self.brief.write_text("build the task")
         self.request = Request(
-            "codex", "gpt-6.1-sol", "medium", str(Path.home()), str(self.brief), role="implement", fallback=("grok", "claude"), write=True
+            "codex", "gpt-6.1-sol", "medium", str(Path.home()), str(self.brief), role="build", write=True,
+            fallback=(routing.CATALOG["astra"], routing.CATALOG["opus"]), requested="sol",
         )
         self.real_harness = agent.ClaudeHarness
 
-    def execute(self, summaries, request=None):
+    def execute(self, summaries, request=None, readiness=None):
         directory = self.registry.create(request or self.request)
         seen = []
 
@@ -46,7 +48,7 @@ class Fallback(unittest.TestCase):
                 "delegate.harnesses.make",
                 side_effect=lambda name, env, root: (agent.CodexHarness if name == "codex" else self.real_harness)(env=env),
             ),
-            patch("delegate.harnesses.ready", return_value=(True, "", "/fake/cli")),
+            patch("delegate.harnesses.ready", return_value=(True, "", "/fake/cli"), side_effect=readiness),
             patch("delegate.worker.agent.run", side_effect=run),
         ):
             worker.execute(directory)
@@ -59,7 +61,8 @@ class Fallback(unittest.TestCase):
         directory, result, seen = self.execute([first, second, final])
         self.assertEqual(result["state"], "done")
         self.assertEqual(result["parent_id"], "parent")
-        self.assertEqual([a["harness"] for a in result["attempts"]], ["codex", "grok", "claude"])
+        self.assertEqual([a["harness"] for a in result["attempts"]], ["codex", "codex", "claude"])
+        self.assertEqual([a["model"] for a in result["attempts"]], ["gpt-6.1-sol", "gpt-6-astra", "claude-opus-5-5"])
         self.assertEqual(len({a["attempt_id"] for a in result["attempts"]}), 3)
         self.assertEqual(len(list(directory.glob("attempt-*.json"))), 3)
         self.assertIn("inspect existing work", seen[1][0].stdin)
@@ -67,7 +70,36 @@ class Fallback(unittest.TestCase):
         self.assertIn("policy", seen[0][1])
         request = self.registry.read(directory, "request.json")
         self.assertEqual(request["harness"], "claude")
+        self.assertEqual(request["model"], "claude-opus-5-5")
+        self.assertEqual(request["requested"], "sol")
+        self.assertEqual(request["fallback"], [])
+        self.assertEqual(self.registry.status(directory.name)["requested_model"], "claude-opus-5-5")
         self.assertEqual(self.registry.status(directory.name)["vendor_ref"], "final-ref")
+
+    def test_candidates_becoming_unavailable_are_recorded_and_skipped(self):
+        def ready(harness, model, env):
+            return model == "claude-opus-5-5", "login expired", "/fake/cli"
+
+        directory, result, seen = self.execute([agent.Summary(rc=0, res={"ref": "last-ref"})], readiness=ready)
+        self.assertEqual(result["state"], "done")
+        self.assertEqual(len(seen), 1)
+        self.assertEqual([a["outcome"]["reason"] for a in result["attempts"][:-1]], ["unavailable", "unavailable"])
+        self.assertIn("login expired", seen[0][0].stdin)
+        self.assertEqual(self.registry.status(directory.name)["vendor_ref"], "last-ref")
+
+    def test_named_limit_chain_exhausts_same_tier_and_keeps_build_permissions(self):
+        with patch("delegate.harnesses.ready", return_value=(True, "", "/fake/cli")):
+            request = run_request({"role": "build", "model": "opus"}, str(Path.home()))
+        request = replace(request, brief=str(self.brief))
+        summaries = [agent.Summary(rc=1, vendor="rate limit exceeded") for _ in range(4)]
+        directory, result, seen = self.execute(summaries, request)
+        self.assertEqual(result["state"], "failed")
+        self.assertEqual([a["model"] for a in result["attempts"]], [routing.CATALOG[a][1] for a in ("opus", "sol", "astra", "fable")])
+        self.assertEqual(len(seen), 4)
+        self.assertTrue(all(a["effort"] == "medium" for a in result["attempts"]))
+        saved = self.registry.read(directory, "request.json")
+        self.assertTrue(saved["write"])
+        self.assertEqual((saved["sandbox"], saved["requested"]), ("workspace-write", "opus"))
 
     def test_other_failures_and_model_prose_do_not_trigger_fallback(self):
         for summary, expected in [
@@ -79,8 +111,8 @@ class Fallback(unittest.TestCase):
                 self.assertEqual(result["state"], expected)
                 self.assertEqual(len(seen), 1)
 
-    def test_explicit_request_stays_pinned_on_limit(self):
-        request = replace(self.request, role="", fallback=())
+    def test_resumed_request_stays_pinned_on_limit(self):
+        request = replace(self.request, role="", fallback=(), resume="saved-ref")
         _, result, seen = self.execute([agent.Summary(rc=1, vendor="rate limit exceeded")], request)
         self.assertEqual(len(seen), 1)
         self.assertEqual(result["outcome"]["reason"], "rate_limited")

@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -13,15 +14,11 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-import delegate  # noqa: F401  (puts the vendored shelf packages on sys.path)
-
-# isort: split
-
 import any_agent as agent
 from stream_proc import ProcessObservation
 
 from delegate import __main__ as cli
-from delegate import panel, worker
+from delegate import panel, routing, worker
 from delegate.registry import Registry, Request, owner_label
 from delegate.server import DESCRIPTIONS, Server
 
@@ -114,11 +111,26 @@ class MCP(unittest.TestCase):
         with redirect_stdout(StringIO()):
             self.assertEqual(cli.wait(failed.name, 0), 1)
         spawn = patch("delegate.worker.spawn", side_effect=lambda request: self.registry.create(request).name)
-        with patch("delegate.routing.select", return_value=("codex",)), spawn:
+        with patch("delegate.routing.select", return_value=(routing.CATALOG["luna"],)), spawn:
             result = self.server.call("run", {"role": "scout", "brief": "go"})
         self.assertFalse(result["isError"], result)
         notify = result["content"][0]["text"].split("Notify: ")[1]
-        self.assertTrue(notify.startswith("python3 -B ") and " wait " in notify)
+        command = shlex.split(notify)
+        self.assertEqual(command, [sys.executable, "-B", str(ROOT / "src/delegate/server.py"), "wait", command[-1]])
+        self.assertTrue((self.registry.path(command[-1]) / "request.json").is_file())
+
+    def test_notify_quotes_the_project_interpreter_and_script(self):
+        _, directory = self.create(state="running")
+        interpreter = str(self.home / "env with 'quotes'/bin/python")
+        script = self.home / "plugin with 'quotes'/src/delegate/server.py"
+        with (
+            patch("delegate.server.sys.executable", interpreter),
+            patch("delegate.server.__file__", str(script)),
+            patch.object(self.server, "perform", return_value=(directory.name, "Started")),
+        ):
+            result = self.server.call("run", {"role": "scout", "brief": "go"})
+        notify = result["content"][0]["text"].split("Notify: ")[1]
+        self.assertEqual(shlex.split(notify), [interpreter, "-B", str(script.resolve()), "wait", directory.name])
 
     def test_wait_does_not_believe_a_momentary_interrupted(self):
         _, directory = self.create(state="running")
@@ -138,9 +150,25 @@ class MCP(unittest.TestCase):
         with patch("delegate.harnesses.ready", return_value=(False, "not logged in", "")):
             result = self.server.call("sessions", {"scope": "models"})
         text = result["content"][0]["text"]
-        self.assertIn("sol = codex/gpt-6.1-sol (not logged in)", text)
+        self.assertIn("sol = codex/gpt-6.1-sol (mid/high; not logged in)", text)
         self.assertIn("Any other: harness:model-id", text)
+        self.assertIn("high=[sol,opus,astra,fable]", text)
         self.assertIn("Notify", DESCRIPTIONS["run"])
+        tools = self.server.handle({"method": "tools/list"})["tools"]
+        self.assertEqual(tools[0]["inputSchema"]["properties"]["role"]["enum"], ["scout", "build", "think"])
+        self.assertIn("think=analyze/plan/review", DESCRIPTIONS["run"])
+
+    def test_models_scope_uses_local_overrides_and_model_specific_readiness(self):
+        config = self.home / "config" / "delegate" / "models.json"
+        config.parent.mkdir(parents=True)
+        config.write_text(json.dumps({"tiers": {"high": ["astra", "sol"]}}))
+        with patch("delegate.harnesses.ready", side_effect=lambda h, m, e: (m == "gpt-6-astra", "no login", "/x")):
+            result = self.server.call("sessions", {"scope": "models"})
+        text = result["content"][0]["text"]
+        self.assertIn("high=[astra,sol]", text)
+        self.assertIn("astra = codex/gpt-6-astra (high; ready)", text)
+        self.assertIn("sol = codex/gpt-6.1-sol (mid/high; no login)", text)
+        self.assertIn("opus = claude/claude-opus-5-5 (unavailable; no login)", text)
 
     def test_scoping_and_cross_parent_stop(self):
         _, a = self.create()
@@ -214,6 +242,7 @@ class MCP(unittest.TestCase):
         self.assertFalse(result["isError"])
         request, text = launch.call_args.args
         self.assertEqual((request.resume, text), ("vendor-1", "continue here"))
+        self.assertEqual((request.role, request.fallback), ("", ()))
         _, active = self.create(state="running")
         with patch.object(self.server, "launch") as launch:
             self.assertTrue(self.server.call("resume", {"session": active.name})["isError"])
@@ -265,12 +294,15 @@ class MCP(unittest.TestCase):
             captured.append(request)
             return self.registry.create(request).name
 
-        with patch("delegate.routing.select", return_value=("codex", "claude")), patch("delegate.worker.spawn", side_effect=spawn):
-            result = self.server.call("run", {"role": "review", "brief": "review this"})
+        with (
+            patch("delegate.routing.select", return_value=(routing.CATALOG["sol"], routing.CATALOG["opus"])),
+            patch("delegate.worker.spawn", side_effect=spawn),
+        ):
+            result = self.server.call("run", {"role": "think", "brief": "analyze this"})
         self.assertFalse(result["isError"])
         self.assertEqual(captured[0].model, "gpt-6.1-sol")
         self.assertEqual(captured[0].effort, "high")
-        self.assertEqual(captured[0].fallback, ("claude",))
+        self.assertEqual(captured[0].fallback, (routing.CATALOG["opus"],))
         files = result["_meta"]["delegate/files"]
         self.assertEqual(files[0]["parent_id"], "parent_a")
         self.assertIn(files[0]["session"], result["content"][0]["text"])

@@ -1,6 +1,6 @@
 {
   "_": "Ratchet for tests/test_rules.py; every number or entry may be lowered or deleted, never raised or added. pyrefly_baseline_errors: the error count in pyrefly-baseline.json. pyrefly_baseline_src: baselined errors per file under src/ (src is strict: no file joins). ruff_baseline: one key per file::rule left in ruff.toml's per-file-ignores.",
-  "pyrefly_baseline_errors": 5,
+  "pyrefly_baseline_errors": 4,
   "pyrefly_baseline_src": {},
   "ruff_baseline": {
     "tests/fakes/fake_agent.py::C408": 1,
@@ -9,8 +9,6 @@
     "tests/hermetic.py::E501": 1,
     "tests/hermetic.py::UP031": 1,
     "tests/test_hermetic.py::SIM115": 1,
-    "tests/test_rules.py::E501": 1,
-    "tests/test_rules.py::PLC0415": 1,
-    "tests/test_rules.py::PLW1510": 1
+    "tests/test_rules.py::E501": 1
   }
 }

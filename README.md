@@ -1,17 +1,24 @@
 # iorlas-delegate
 
 Detached worker sessions through a small stdio MCP server backed by any-agent.
-Python 3.12+, POSIX. Dependencies ship in `skills/delegate/_vendor/`.
+Python 3.12+, POSIX.
+Dependencies are declared in `pyproject.toml` and locked in `uv.lock`; shelf packages come by immutable git tag;
+no vendoring; the plugin starts through `launch.sh` and needs uv and git on the machine.
 
 Install: `/plugin install iorlas-delegate --marketplace iorlas/iorlas-marketplace` (the plugin registers its MCP server).
-Other hosts: run `python3 -B src/delegate/server.py` as a stdio MCP server.
-The tools are `run`, `sessions`, `stop`, and `resume`; `run` takes a brief and role
-(`scout`, `implement`, `review`, `design`) or an explicit harness/model/effort.
-The role table selects ready harnesses in codex, deepseek, grok, claude order and falls back on quota failures.
+Other hosts: run `/bin/sh /path/to/iorlas-delegate/launch.sh` as a stdio MCP server.
+The environment stays outside the plugin at `${XDG_CACHE_HOME:-$HOME/.cache}/iorlas-delegate/envs/<hash>`;
+the hash includes the install path and lock contents. First launch installs the locked dependencies.
+The tools are `run`, `sessions`, `stop`, and `resume`; `run` takes a brief and role:
+`scout` finds facts (low tier, low effort), `build` changes files (mid tier, medium effort),
+`think` analyzes, plans and evaluates (high tier, high effort, no project writes).
+The first ready model in the role's tier runs; unavailable or quota-limited attempts fall back within that tier.
 Never choose a model in the orchestration prompt unless the user names one.
 
-Optional machine-local order: `~/.config/delegate/preferences.json` (XDG_CONFIG_HOME supported),
-`{"order":["codex","deepseek","grok","claude"]}`. No configuration is required.
+Optional machine-local `app_dirs.config_dir("delegate")/models.json` (XDG_CONFIG_HOME supported):
+`{"tiers":{"high":["astra","sol"]}}`. Only supplied tiers override defaults; an empty list disables a tier.
+Unknown tier names or aliases fail; aliases must occur at most once per tier. Models outside all effective tiers are unavailable.
+Default tier lists live in `routing.TIERS`; no configuration is required.
 DeepSeek and Grok use OpenCode with pinned provider profiles; OpenCode requires its supported command sandbox.
 
 Runs survive the MCP session. Tool results include the owner, transcript location or a reason it is missing,
@@ -22,18 +29,23 @@ The owner is the calling session: `CLAUDE_CODE_SESSION_ID`, else `CODEX_THREAD_I
 
 Models: `run` takes a required `role` and an optional `model`, the name the user gave: an alias (`sol`, `luna`, `astra`, `sonnet`,
 `haiku`, `opus`, `fable`, `deepseek`, `grok`, `glm`; case-insensitive), a cataloged model id, or `harness:model-id` for anything else.
-The role sets permissions and effort; a named model is never swapped on a limit (no fallback) and fails with its reason when not
-ready. An unknown name returns the valid ones, and `sessions` with `scope=models` lists the catalog with readiness; neither costs
-standing tokens. Sessions show `(asked Sol)` next to the model that ran. The catalog is `CATALOG` in `routing.py`.
+The role sets permissions and effort; a named model sets the tier (highest if shared) and starts first when ready.
+On unavailability or quota failure, the rest of that tier is tried in preference order, never a lower tier. An uncataloged `harness:model-id` uses the role's tier
+for fallback. An unknown name returns the valid ones; `sessions` with `scope=models` lists the catalog with per-model readiness,
+tier membership and effective tier lists. Sessions show `(asked Sol)` next to the model that ran.
+The catalog is `CATALOG` in `routing.py`.
 
-Done notice: `run` and `resume` results end with `Notify: python3 -B <server.py> wait <id>`. The calling AI runs it in the background
+Done notice: `run` and `resume` results end with `Notify: <project-python> -B <server.py> wait <id>`. The calling AI runs it in the background
 (a background Bash command); it exits when the worker ends and prints the state, the closing answer (cut at 4000 characters) and
 the transcript path, so the harness tells the model and the user keeps working. `wait` also takes `--timeout SECONDS`
 (exit 2 while still running; 0 done, 1 any other end). Nothing blocks and no tool schema grows.
 
-Updates: a running session swaps to a newer installed version at its next request (all `delegate` modules are imported fresh;
+Updates: a running session swaps to a newer installed version at its next request only when the `uv.lock` bytes match
+(all `delegate` modules are imported fresh;
 a failed import keeps the old code and logs to stderr) and announces `tools/list_changed`; the shared page server is
-replaced when older. Only the stdin/JSON-RPC loop in `server.py` needs a reconnect to change.
+replaced when older. A changed or unreadable lock keeps the running code and adds
+"Update ready: reconnect the delegate server to apply it." to tool results.
+The stdin/JSON-RPC loop in `server.py` also needs a reconnect to change.
 
 Live page: one shared, detached loopback server (`python -m delegate.web`, started lazily by the first tool call)
 keeps one port (prefers 47853, `DELEGATE_WEB_PORT` overrides, any free port when taken; recorded in `<data>/web.json`),
@@ -44,9 +56,9 @@ and exits after an hour idle with no active worker. A finished worker also fires
 (`DELEGATE_NOTIFY=0` turns it off).
 No token: the page binds 127.0.0.1 only and refuses a foreign Host or Origin (that is what stops a web page in your browser from
 calling it). Anything beyond one local user belongs in a reverse proxy. The MCP app panel was dropped: Claude Desktop gives panels no way to call tools.
-`PYTHONPATH=src python3 -m delegate sessions --all --json` and `stop SESSION` also work without a server.
+`PYTHONPATH=src uv run --locked python -m delegate sessions --all --json` and `stop SESSION` also work without a server.
 Workers leave git changes uncommitted. Resume retains the last selected harness, model, cwd and vendor reference.
 
 Runtime: `src/delegate/`; tests: `tests/rebuild/` plus structural and policy tests.
-Validate: `python3 -m unittest discover -s tests`; vendor integrity: `python3 dev/vendor.py check`.
+Validate: `just check-all` (or `uv run --locked python -m unittest discover -s tests` for the suite).
 See [integration details](docs/dev/integrations.md) for readiness, attempt records, custody limitations and source provenance.

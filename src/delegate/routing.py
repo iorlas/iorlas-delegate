@@ -1,4 +1,4 @@
-"""Fixed role suggestions and a machine-local burn order. No model discovery."""
+"""Model tiers and machine-local overrides. No model discovery."""
 
 import json
 import os
@@ -11,7 +11,6 @@ from . import harnesses
 from .registry import Request
 
 LIMITS = {"rate_limited", "credit_exhausted"}
-DEFAULT_ORDER = ("codex", "deepseek", "grok", "claude")
 # One catalog: alias -> (harness, model id). `fable` is the Claude-native name; its full id is not verified.
 CATALOG = {
     "sol": ("codex", "gpt-6.1-sol"),
@@ -26,25 +25,37 @@ CATALOG = {
     "glm": ("zai", "zai-coding-plan/glm-5.3"),
     "opencode": ("opencode", ""),
 }
-# Role -> (codex alias, claude alias); other harnesses use their own catalog entry.
-MODELS = {"scout": ("luna", "haiku"), "implement": ("sol", "sonnet"), "review": ("sol", "sonnet"), "design": ("sol", "opus")}
-EFFORT = {"scout": "low", "implement": "medium", "review": "high", "design": "high"}
+ROLES = {"scout": ("low", "low"), "build": ("mid", "medium"), "think": ("high", "high")}
+TIERS = {
+    "low": ["luna", "haiku", "deepseek", "grok", "glm"],
+    "mid": ["sol", "sonnet"],
+    # Sol first for the existing default, then Opus, Astra and Fable for independent capacity before alternate models.
+    "high": ["sol", "opus", "astra", "fable"],
+}
 
 
-def order(env: Mapping[str, str] | None = None) -> tuple[str, ...]:
-    path = config_dir("delegate", env=env) / "preferences.json"
+def tiers(env: Mapping[str, str] | None = None) -> dict[str, list[str]]:
+    effective = {name: list(aliases) for name, aliases in TIERS.items()}
+    path = config_dir("delegate", env=env) / "models.json"
     try:
         value = json.loads(path.read_text())
     except FileNotFoundError:
-        return DEFAULT_ORDER
-    if not isinstance(value, dict) or set(value) != {"order"}:
-        raise ValueError("preferences.json must contain only order")
-    names = value["order"]
-    if not isinstance(names, list) or not names or any(not isinstance(n, str) or n not in harnesses.NAMES for n in names):
-        raise ValueError("order must be a nonempty list of supported harness names")
-    if len(set(names)) != len(names):
-        raise ValueError("duplicate harness in order")
-    return tuple(names)
+        return effective
+    if not isinstance(value, dict) or set(value) != {"tiers"} or not isinstance(value["tiers"], dict):
+        raise ValueError("models.json must contain only a tiers object")
+    for name, aliases in value["tiers"].items():
+        if name not in TIERS:
+            raise ValueError("unknown tier: " + name)
+        if not isinstance(aliases, list):
+            raise ValueError("tier must be a list: " + name)
+        for alias in aliases:
+            if not isinstance(alias, str) or alias not in CATALOG:
+                raise ValueError(f"unknown alias: {alias!r}")
+        effective[name] = aliases
+    for name, aliases in effective.items():
+        if len(set(aliases)) != len(aliases):
+            raise ValueError("duplicate alias in tier: " + name)
+    return effective
 
 
 def resolve(selector: str) -> tuple[str, str]:
@@ -61,42 +72,45 @@ def resolve(selector: str) -> tuple[str, str]:
     raise ValueError(f"unknown model {key!r}; use {', '.join(CATALOG)} or harness:model-id")
 
 
-def suggestion(role: str, name: str) -> tuple[str, str, str]:
-    if role not in MODELS:
+def select(role: str, env: dict[str, str] | None = None, selector: str = "") -> tuple[tuple[str, str], ...]:
+    if role not in ROLES:
         raise ValueError("unknown role: " + role)
-    codex, claude = MODELS[role]
-    alias = codex if name == "codex" else claude if name == "claude" else {"zai": "glm"}.get(name, name)
-    return name, CATALOG[alias][1], EFFORT[role]
-
-
-def select(role: str, env: dict[str, str] | None = None) -> tuple[str, ...]:
     env = dict(os.environ) if env is None else env
-    names = order(env)
-    candidates: list[str] = []
+    effective = tiers(env)
+    tier, _effort = ROLES[role]
+    named = resolve(selector) if selector else None
+    if named:
+        # A shared model explicitly named selects its highest tier; role-only runs keep the role's tier.
+        tier = next((name for name in reversed(effective) if any(CATALOG[a] == named for a in effective[name])), "")
+        if not tier and named in CATALOG.values():
+            raise ValueError(f"model {selector!r} unavailable: not in any tier")
+        tier = tier or ROLES[role][0]
+    candidates = [(alias, CATALOG[alias]) for alias in effective[tier] if CATALOG[alias] != named]
+    if named:
+        candidates.insert(0, (selector, named))
+    ready_models: list[tuple[str, str]] = []
     reasons: list[str] = []
-    for name in names:
-        _, model, _ = suggestion(role, name)
-        ready, detail, _exe = harnesses.ready(name, model, env)
+    for alias, pair in candidates:
+        ready, detail, _exe = harnesses.ready(*pair, env)
         if ready:
-            candidates.append(name)
+            ready_models.append(pair)
         else:
-            reasons.append(name + ": " + detail)
-    if not candidates:
-        raise ValueError("no ready harness; " + "; ".join(reasons))
-    return tuple(candidates)
+            reasons.append(alias + ": " + detail)
+    if not ready_models:
+        raise ValueError(f"no ready model in {tier}; " + ("; ".join(reasons) or "tier is empty"))
+    return tuple(ready_models)
 
 
-def apply(request: Request, name: str, model: str | None = None) -> Request:
-    harness, suggested, effort = suggestion(request.role, name)
-    model = suggested if model is None else model
+def apply(request: Request, pair: tuple[str, str]) -> Request:
+    harness, model = pair
     return replace(
         request,
         harness=harness,
         model=model,
-        effort=effort,
+        effort=ROLES[request.role][1],
         exe="",
         resume=None,
         harness_root="",
-        write=request.role == "implement",
-        sandbox="workspace-write" if request.role == "implement" else "read-only",
+        write=request.role == "build",
+        sandbox="workspace-write" if request.role == "build" else "read-only",
     )

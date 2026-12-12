@@ -1,4 +1,4 @@
-"""Swap a running server onto a newer installed version without a restart; a failed swap keeps the old code."""
+"""Swap onto newer code with the same lock; dependency changes need a reconnect, and failed swaps keep the old code."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 
 ROOT = Path(__file__).resolve().parents[2]
 _failed: set[str] = set()
+pending: set[str] = set()
 
 
 def key(name: str) -> tuple[int, ...] | None:
@@ -45,6 +46,13 @@ def fresh(server: Server) -> Server:
     """Return `server`, or a new one on newer code. Imports everything anew first; any failure restores the old modules."""
     target = newest()
     if target is None:
+        return server
+    try:
+        compatible = (target / "uv.lock").read_bytes() == (ROOT / "uv.lock").read_bytes()
+    except OSError:
+        compatible = False
+    if not compatible:
+        pending.add(target.name)
         return server
     modules, path = dict(sys.modules), list(sys.path)
     old = str(ROOT)
