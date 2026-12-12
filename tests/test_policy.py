@@ -12,6 +12,7 @@ import any_agent as agent
 import hermetic  # noqa: F401
 from any_agent import CodexAccess
 from any_agent.events import Cmd, Msg, Tool
+from any_agent.readiness import Readiness
 from any_shell_policy import git_write
 
 from delegate import harnesses, policy, routing, worker
@@ -163,7 +164,9 @@ class Policy(unittest.TestCase):
                     checked.append(supervisor.feed([Cmd(id="cmd", text=command)]))
                 return agent.RunOutcome(rc=0, summary=agent.Summary(rc=0))
 
-            with patch("delegate.worker.agent.run", side_effect=run), patch("delegate.harnesses.ready", return_value=(True, "", "/fake")):
+            with patch("delegate.worker.agent.run", side_effect=run), patch("delegate.harnesses.ready",
+                return_value=(True, "", Readiness(state="ready", executable="/fake"))
+            ):
                 worker.run_attempt(registry, directory, request, {"attempt_id": "a"}, sink, "brief")
             self.assertEqual(checked, [False, False, False, True])
 

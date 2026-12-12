@@ -12,9 +12,11 @@ it('opens old deep links, remembers only the viewed session, and updates title a
   location.hash = `#${session.session_id}`;
   vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: '9.8.7-test' });
   vi.spyOn(api, 'overview').mockResolvedValue(overview);
-  vi.spyOn(api, 'session').mockResolvedValue(session);
+  vi.spyOn(api, 'session').mockResolvedValue({ ...session, harness_version: '0.1.0',
+    harness_update: { installed: '0.1.0', latest: '0.2.0', behind: true, upgrade: 'codex update' } });
   render(<App/>);
   expect(await screen.findByRole('heading', { level: 1, name: session.title })).toBeInTheDocument();
+  expect(await screen.findByText(`${session.harness} 0.1.0 · behind`)).toHaveAttribute('title', 'codex update');
   await waitFor(() => expect(JSON.parse(localStorage.getItem('delegate.opened')!)).toEqual([session.session_id]));
   expect(document.title).toBe('(4 running) Delegate');
   expect(await screen.findAllByText('Delegate console · 9.8.7-test')).toHaveLength(1);

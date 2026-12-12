@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import any_agent as agent
 import hermetic  # noqa: F401
+from any_agent.readiness import Readiness
 from app_dirs import config_dir
 
 from delegate import harnesses, routing, worker
@@ -34,22 +35,22 @@ class Pi(unittest.TestCase):
                 self.assertFalse(ok)
                 self.assertIn("pinned 1.8.0", why)
                 self.assertIn(detail, why)
-                self.assertEqual(found, "")
+                self.assertEqual(found.executable, str(_exe))
 
     def test_ambiguous_login_is_ready_but_explicitly_unverified(self):
         exe, env = self.executable()
         ok, why, found = harnesses.ready("pi", "openai/gpt-4o-mini", env)
         self.assertTrue(ok, why)
         self.assertIn("login unverified", why)
-        self.assertEqual(found, str(exe))
+        self.assertEqual(found.executable, str(exe))
         with patch.object(agent.PiHarness, "login_probe", return_value=(False, "provider logged out")):
-            self.assertEqual(harnesses.ready("pi", "", env), (False, "provider logged out", ""))
+            self.assertEqual(harnesses.ready("pi", "", env)[:2], (False, "provider logged out"))
 
     def test_alias_and_qualified_model_are_explicit_choices(self):
         self.assertEqual(routing.resolve(" PI "), ("pi", ""))
         self.assertEqual(routing.resolve("PI:provider/model-id"), ("pi", "provider/model-id"))
         self.assertNotIn("pi", harnesses.PROFILES)
-        with patch("delegate.harnesses.ready", return_value=(True, "", "/fake")):
+        with patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake"))):
             for role, (tier, effort) in routing.ROLES.items():
                 self.assertTrue(all(pair[0] != "pi" for pair in routing.select(role)))
                 for selector, model in (("pi", ""), ("pi:provider/model-id", "provider/model-id")):
@@ -70,7 +71,8 @@ class Pi(unittest.TestCase):
 
     def test_sessions_models_lists_explicit_pi_with_readiness_warning(self):
         def ready(harness, model, env):
-            return (True, "provider login unverified", "/fake") if harness == "pi" else (False, "absent", "")
+            return ((True, "provider login unverified", Readiness(state="ready", executable="/fake"))
+                   if harness == "pi" else (False, "absent", Readiness(state="not_ready")))
 
         server = Server()
         with patch("delegate.harnesses.ready", side_effect=ready), patch.object(server.web, "start", return_value=""):
@@ -133,7 +135,7 @@ class Pi(unittest.TestCase):
     def test_missing_provider_credentials_surface_in_attempt_outcome(self):
         harness = harnesses.make("pi", {})
         summary = harness.summary(1, "", "No API key found for openai.", None, False)
-        outcome = worker.outcome(agent.RunOutcome(rc=1, summary=summary))
+        outcome = agent.attempt_outcome(agent.RunOutcome(rc=1, summary=summary), harness="pi").classification
         self.assertIsNotNone(outcome)
         assert outcome is not None
         self.assertIn("No API key found for openai", outcome.detail)
