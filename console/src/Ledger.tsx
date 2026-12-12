@@ -1,8 +1,8 @@
-import { plural } from './polish';
+import { exact, duration, sessionTitle, share, modelDisplay, plural } from './humanize';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Overview, Session, SessionRow } from './types';
 import { api } from './api';
-import { appendSession, end, live, modelLabel, start, steps } from './model';
+import { appendSession, end, live, start, steps } from './model';
 import { useVisibility } from './polling';
 import { coverage } from './geometry';
 interface Entry {
@@ -45,14 +45,16 @@ export function Ledger({ data }: { data: Overview }) {
     const detail = details[row.session_id];
     const values = coverage(row, detail?.activity ?? [], data.now, since);
     return {
-      key: row.session_id, title: row.title, ...values, sessions: 1,
+      key: row.session_id, title: sessionTitle(row), ...values, sessions: 1,
       commands: steps(detail?.activity ?? []).filter(i => i.k === 'command').length, href: `#/session/${row.session_id}`,
     };
   });
   const models = new Map<string, Entry>();
   sessions.forEach((session, i) => {
     const row = rows[i], key = `${row.harness}/${row.actual_model || row.model}`;
-    const entry = models.get(key) ?? { key, title: key, total: 0, observed: 0, unobserved: 0, commands: 0, sessions: 0 };
+    const entry = models.get(key) ?? {
+      key, title: modelDisplay(row.actual_model || row.model, row.harness), total: 0, observed: 0, unobserved: 0, commands: 0, sessions: 0,
+    };
     for (const field of ['total', 'observed', 'unobserved', 'commands', 'sessions'] as const) entry[field] += session[field];
     models.set(key, entry);
   });
@@ -93,12 +95,12 @@ function LedgerBars({ title, entries, percent }: { title: string; entries: Entry
   return <section className="ledger-section"><h2>{title}</h2>{entries.map(entry => {
     const scale = percent ? Math.max(entry.total, .0001) : max;
     const observed = entry.observed / scale * 1000, unobserved = entry.unobserved / scale * 1000;
-    const label = `${entry.title}: ${entry.observed.toFixed(1)} observed minutes, ${entry.unobserved.toFixed(1)} unobserved minutes`;
-    const observedShare = (entry.total ? entry.observed / entry.total * 100 : 0).toFixed(0);
-    const unobservedShare = (entry.total ? entry.unobserved / entry.total * 100 : 0).toFixed(0);
+    const label = `${entry.title}: ${exact(entry.observed)} observed minutes, ${exact(entry.unobserved)} unobserved minutes`;
+    const observedShare = share(entry.observed, entry.total);
+    const unobservedShare = share(entry.unobserved, entry.total);
     return <div className="ledger-row" key={entry.key}>
       <div className="ledger-label">
-        {entry.href ? <a href={entry.href}>{entry.title}</a> : <strong>{entry.title}</strong>}
+        {entry.href ? <a href={entry.href}>{entry.title}</a> : <strong title={entry.key}>{entry.title}</strong>}
         <small>{plural(entry.sessions, 'session')} · {plural(entry.commands, 'command sample')}</small>
       </div>
       <div>
@@ -107,8 +109,10 @@ function LedgerBars({ title, entries, percent }: { title: string; entries: Entry
           <rect className="unobserved-bar" x={observed} y="0" width={unobserved} height="24"/>
           <rect fill="url(#hatch)" x={observed} y="0" width={unobserved} height="24"/>
         </svg>
-        <p className="meta">{percent ? `${observedShare}% observed / ${unobservedShare}% unobserved`
-          : `${entry.observed.toFixed(1)} observed / ${entry.unobserved.toFixed(1)} unobserved`} · {entry.total.toFixed(1)} min total</p>
+        <p className="meta" title={label}>{percent ? `${observedShare} observed / ${unobservedShare} unobserved`
+          : `${duration(entry.observed * 60, '0 min')} observed / `
+            + `${duration(entry.unobserved * 60, '0 min')} unobserved`} ·
+          {duration(entry.total * 60, '0 min')} total</p>
       </div>
     </div>;
   })}</section>;

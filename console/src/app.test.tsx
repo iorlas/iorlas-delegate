@@ -67,9 +67,9 @@ it('shows elapsed stale time in the Disconnected notice and clears it after reco
   const { unmount } = render(<App/>);
   try {
     await act(() => vi.advanceTimersByTimeAsync(2000));
-    expect(screen.getByRole('status')).toHaveTextContent('Disconnected · stale: no response for 2s');
+    expect(screen.getByRole('status')).toHaveTextContent('Connection lost. Last response 2 secs ago');
     await act(() => vi.advanceTimersByTimeAsync(1000));
-    expect(screen.getByRole('status')).toHaveTextContent('stale: no response for 3s');
+    expect(screen.getByRole('status')).toHaveTextContent('Last response 3 secs ago');
     await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
   } finally { unmount(); vi.useRealTimers(); }
@@ -86,12 +86,12 @@ it('leads overview with current workers, then attention, limits and shared-clock
   expect(sections.indexOf(attention)).toBeLessThan(sections.indexOf(limits));
   expect(sections.indexOf(limits)).toBeLessThan(sections.indexOf(container.querySelector('.swimlanes')!));
   expect(workers).toHaveTextContent(running[0].owner_label);
-  expect(workers).toHaveTextContent(running[0].harness);
+  expect(workers).toHaveTextContent('Codex');
   expect(workers).toHaveTextContent('elapsed');
   expect(workers).toHaveTextContent('activity');
-  expect(screen.getByText(/snapshot 3s ago/)).toBeInTheDocument();
+  expect(screen.getByText(/updated/)).toBeInTheDocument();
   rerender(<OverviewPage data={{ ...overview, rows: [], issues: [] }} running={[]} now={overview.now} opened={[]}/>);
-  expect(screen.getByText(/Nothing running/)).toBeInTheDocument();
+  expect(screen.getByText(/Nothing is running right now/)).toBeInTheDocument();
   expect(screen.getByText(/Ask your agent to delegate/)).toBeInTheDocument();
 });
 

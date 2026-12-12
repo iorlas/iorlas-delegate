@@ -1,7 +1,8 @@
+import { stateWord } from './humanize';
 import { render, screen } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { Icon, commandIcon, issueIcon, stateIcon } from './icons';
-import { StateBadge } from './components';
+import { StatusPill } from './ui/StatusPill';
 import fixture from '../fixtures/session.json';
 import type { Activity, Session } from './types';
 it('names standalone icons and hides icons accompanied by text', () => {
@@ -11,8 +12,8 @@ it('names standalone icons and hides icons accompanied by text', () => {
 });
 it.each(['running', 'done', 'failed', 'stopped', 'interrupted', 'unknown', 'launching'] as const)
 ('retains the state word for %s', state => {
-  const { container } = render(<StateBadge row={{ ...fixture as Session, state, problems: [] }}/>);
-  expect(container.textContent).toBe(state);
+  const { container } = render(<StatusPill row={{ ...fixture as Session, state, problems: [] }}/>);
+  expect(container.textContent).toBe(stateWord(state));
   expect(container.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
   expect(stateIcon(state)).toBe(state === 'launching' ? 'running' : state);
 });

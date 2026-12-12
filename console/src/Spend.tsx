@@ -1,4 +1,7 @@
-import { plural } from './polish';
+import { percentage, share, speedLabel, groupLabel, calendarDate, exact, plural } from './humanize';
+import { Disclosure } from './ui/Disclosure';
+import { Empty } from './ui/Empty';
+import { Num } from './ui/Num';
 import { Icon } from './icons';
 import { useEffect, useState } from 'react';
 import { api } from './api';
@@ -8,13 +11,8 @@ import { startPolling } from './polling';
 import { aggregateVolume, categoryColor, concentration, groupSpend, lowerBound, percent, volume } from './spendModel';
 import type { Grouping } from './spendModel';
 import type { Overview, SpendData } from './types';
-const count = (value: number | null) => value === null ? 'unknown' : value.toLocaleString();
-const share = (part: number | null, total: number | null) => {
-  const value = percent(part, total);
-  return value === null ? 'unknown' : `${value.toFixed(1)}%`;
-};
 const observed = (entry: Parameters<typeof lowerBound>[0]) =>
-  `${lowerBound(entry) && volume(entry) !== null ? '≥ ' : ''}${count(volume(entry))}`;
+  `${lowerBound(entry) && volume(entry) !== null ? '≥ ' : ''}${exact(volume(entry))}`;
 export function Spend({ overview }: { overview: Overview }) {
   const [days, setDays] = useState(7);
   const [by, setBy] = useState<Grouping>('model');
@@ -73,17 +71,19 @@ export function Spend({ overview }: { overview: Overview }) {
       </p>
     </div><QuotaLimits quota={overview.quota} now={overview.now} heading="Codex quota"/></div>
     <div role="status">{error && <p className="notice warn">Spend disconnected. Showing last known data; retrying.</p>}</div>
-    <p className="concentration">Top 3 sessions = {top === null ? 'unknown' : `${top.toFixed(1)}%`} of known usage.
+    <p className="concentration" title={top == null ? undefined : `${top}% of known usage`}>
+      Top 3 sessions = {top === null ? 'unknown' : percentage(top)} of known usage.
       {top === null && ' No token usage has been observed.'}</p>
     <section aria-label="Daily token chart"><h2>Tokens by day</h2>
       <p className="meta">Solid: uncached input + output. Lighter: cached input. Scale starts at zero. Unknown volumes have no bar.</p>
-      <ul className="spend-legend">{groups.map(group => <li key={group.label}>
-        <span style={{ background: categoryColor(group.label) }} aria-hidden="true"/>{group.label}</li>)}</ul>
+      <ul className="spend-legend">{groups.map(group => <li key={group.label} title={group.label}>
+        <span style={{ background: categoryColor(group.label) }} aria-hidden="true"/>{groupLabel(group.label, by)}</li>)}</ul>
       <div className="spend-chart">{dates.map((day, index) => <div className="spend-day" key={day}>
-        <span className="meta">{day}</span><div className={`spend-track ${daily[index].some(lowerBound) ? 'partial-day' : ''}`} role="img"
+        <span className="meta" title={day}>{calendarDate(day)}</span>
+        <div className={`spend-track ${daily[index].some(lowerBound) ? 'partial-day' : ''}`} role="img"
           aria-label={`${day}: ${daily[index].map(g =>
-            `${g.label}, ${observed(g)} tokens, ${count(g.in)} in, `
-            + `${count(g.cached)} cached, ${count(g.out)} out`).join('; ') || '0 tokens'}`}>
+            `${g.label}, ${observed(g)} tokens, ${exact(g.in)} in, `
+            + `${exact(g.cached)} cached, ${exact(g.out)} out`).join('; ') || '0 tokens'}`}>
           {groups.map(group => {
             const entry = daily[index].find(g => g.label === group.label);
             if (!entry) return null;
@@ -91,13 +91,13 @@ export function Spend({ overview }: { overview: Overview }) {
             if (size === null) return null;
             const cached = entry.in === null || entry.cached === null ? null : Math.min(entry.in, entry.cached);
             return <span className={`spend-segment ${lowerBound(entry) ? 'incomplete-segment' : ''}`}
-              title={lowerBound(entry) ? `${group.label}: lower bound` : group.label}
+              title={lowerBound(entry) ? `${groupLabel(group.label, by)}: lower bound` : group.label}
               key={group.label} style={{
               width: `${size / max * 100}%`, background: categoryColor(group.label),
             }}><span className="spend-cached" style={{ width: `${percent(cached, size) ?? 0}%` }}/></span>;
           })}
         </div><span className="meta">{daily[index].some(lowerBound) && aggregateVolume(daily[index]) !== null ? '≥ ' : ''}
-          {count(aggregateVolume(daily[index]))}</span>
+          {exact(aggregateVolume(daily[index]))}</span>
       </div>)}</div>
     </section>
     <div className="spend-table" tabIndex={0} role="region" aria-label="Usage comparison">
@@ -111,14 +111,17 @@ export function Spend({ overview }: { overview: Overview }) {
       </tr></thead>
       <tbody>{sorted.map(group => <tr key={group.label}
         className={group.usage_incomplete !== false || volume(group) === null ? 'usage-uncertain' : undefined}>
-        <th scope="row">{by === 'model' && <Icon name="model"/>}{group.label}</th>
-        <td>{count(group.sessions)}</td><td>{observed(group)}</td><td>{count(speed(group.label))}</td>
-        <td>{count(group.in)} ({share(group.cached, group.in)} cached)</td>
-        <td>{count(group.out)}{group.usage_incomplete === true ? ' · incomplete (lower bound)'
+        <th scope="row" title={group.label}>{by === 'model' && <Icon name="model"/>}{groupLabel(group.label, by)}</th>
+        <td><Num value={group.sessions} compact={false}/></td>
+        <td title={observed(group)}>{lowerBound(group) && volume(group) !== null ? '≥ ' : ''}<Num value={volume(group)}/></td>
+        <td title={`${speed(group.label) ?? 'unknown'} tokens/s`}>{speedLabel(speed(group.label))}</td>
+        <td title={`Input: ${exact(group.in)}; cached: ${exact(group.cached)}`}>
+          <Num value={group.in}/> ({share(group.cached, group.in)} cached)</td>
+        <td><Num value={group.out}/>{group.usage_incomplete === true ? ' · incomplete (lower bound)'
           : group.usage_incomplete == null ? ' · completeness unknown' : ''}</td>
-        <td>{share(volume(group), total)}</td></tr>)}</tbody>
+        <td title={`${percent(volume(group), total) ?? 'unknown'}%`}>{share(volume(group), total)}</td></tr>)}</tbody>
     </table></div>
-    {data && !groups.length && <p>No sessions in this period.</p>}
+    {data && !groups.length && <Empty>No sessions in this period.</Empty>}
     <p className="meta">Shares and top sessions use known input + output tokens, including partial observations.
       Missing usage is excluded from the denominator. Lower bounds use ≥; entirely unknown groups have no numeric bar.
       Hatched days contain missing or incomplete usage. Cache percentages use known counts and may be partial.
@@ -126,7 +129,7 @@ export function Spend({ overview }: { overview: Overview }) {
       Days use the server’s local calendar and session creation date.
       Speed is the model’s rolling 7-day median output tokens/s, including tool and idle time;
       owner and role speed is unknown. Incomplete token counts are lower bounds; their ratios are provisional.</p>
-    <details onToggle={event => setCoverage(event.currentTarget.open)}><summary>Command minutes coverage · last 7 days</summary>
-      {coverage && <Ledger data={overview}/>}</details>
+    <Disclosure title="Command minutes coverage · last 7 days" onToggle={event => setCoverage(event.currentTarget.open)}>
+      {coverage && <Ledger data={overview}/>}</Disclosure>
   </div>;
 }

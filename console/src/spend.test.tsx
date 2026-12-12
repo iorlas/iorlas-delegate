@@ -25,18 +25,19 @@ it('renders a labeled daily chart, cached percentages, quota and grouping contro
   const spend = vi.spyOn(api, 'spend').mockImplementation(async days => ({
     ...fixture, days, calendar_days: calendarDays(fixture.now, days ?? 30) } as SpendData));
   render(<Spend overview={overview as Overview}/>);
-  expect(await screen.findByRole('rowheader', { name: 'codex / sol' })).toBeInTheDocument();
-  expect(screen.getByText('1,000 (60.0% cached)')).toBeInTheDocument();
+  expect(await screen.findByRole('rowheader', { name: 'GPT-6.1 Sol · Codex' })).toBeInTheDocument();
+  expect(screen.getByText((_, el) =>
+    el?.tagName === 'TD' && el.textContent === '1k (60% cached)')).toBeInTheDocument();
   expect(screen.getAllByText('unknown').length).toBeGreaterThan(0);
   expect(screen.getByText(/4 sessions · ≥ 1,700 tokens · 1 session with unknown usage/)).toBeInTheDocument();
   expect(screen.getByText('observed limit use, not cost')).toBeInTheDocument();
   expect(screen.getAllByRole('progressbar')[0]).toHaveAttribute('value', '38');
   expect(screen.getByText('62% remaining')).toBeInTheDocument();
-  expect(screen.getAllByText('observed 1m 0s ago')).toHaveLength(2);
-  expect(screen.getByText('resets in 2h 0m')).toBeInTheDocument();
+  expect(screen.getAllByText((_, el) => el?.tagName === 'SMALL' && el.textContent === 'observed 1 min ago')).toHaveLength(2);
+  expect(screen.getByText('resets in 2h')).toBeInTheDocument();
   expect(screen.getAllByRole('img')).toHaveLength(7);
   fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'role' } });
-  expect(screen.getByRole('rowheader', { name: 'build' })).toBeInTheDocument();
+  expect(screen.getByRole('rowheader', { name: 'Build' })).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'owner_label' } });
   expect(screen.getByRole('rowheader', { name: 'Console work' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '30 days' }));
@@ -49,7 +50,7 @@ it('renders empty usage and unavailable quota honestly', async () => {
   } });
   render(<Spend overview={{ ...overview, quota: null } as Overview}/>);
   expect(await screen.findByText('No sessions in this period.')).toBeInTheDocument();
-  expect(screen.getByText('Limit data unavailable')).toBeInTheDocument();
+  expect(screen.getByText('Limit data is unavailable.')).toBeInTheDocument();
 });
 
 it('preserves known fields through regrouping and keeps entirely unknown distinct from measured zero', () => {
@@ -72,7 +73,8 @@ it('labels reported counts from incomplete attempts as lower bounds', async () =
     totals: { ...fixture.totals, ...fixture.rows[0], usage_incomplete: true },
   });
   render(<Spend overview={overview as Overview}/>);
-  expect(await screen.findByText('200 · incomplete (lower bound)')).toBeInTheDocument();
+  expect(await screen.findByText((_, el) =>
+    el?.tagName === 'TD' && el.textContent === '200 · incomplete (lower bound)')).toBeInTheDocument();
   expect(screen.getByText(/≥ 1,200 tokens.*lower bound/)).toBeInTheDocument();
 });
 
@@ -102,15 +104,15 @@ it('sorts comparable tokens, sessions and measured model speed, keeping unknown 
     { harness: 'codex', model: 'small', tokens_per_s: 80, turns: 5, window_days: 7 },
     { harness: 'codex', model: 'large', tokens_per_s: 20, turns: 5, window_days: 7 },
   ] } as Overview}/>);
-  await screen.findByRole('rowheader', { name: 'codex / large' });
+  await screen.findByRole('rowheader', { name: 'Large · Codex' });
   const order = () => screen.getAllByRole('rowheader').map(el => el.textContent);
-  expect(order()).toEqual(['codex / large', 'codex / small', 'codex / missing']);
+  expect(order()).toEqual(['Large · Codex', 'Small · Codex', 'Missing · Codex']);
   fireEvent.click(screen.getByRole('button', { name: 'Sessions' }));
-  expect(order()[0]).toBe('codex / small');
+  expect(order()[0]).toBe('Small · Codex');
   fireEvent.click(screen.getByRole('button', { name: 'Speed (out tokens/s)' }));
-  expect(order()).toEqual(['codex / small', 'codex / large', 'codex / missing']);
+  expect(order()).toEqual(['Small · Codex', 'Large · Codex', 'Missing · Codex']);
   fireEvent.click(screen.getByRole('button', { name: 'Speed (out tokens/s)' }));
-  expect(order()).toEqual(['codex / large', 'codex / small', 'codex / missing']);
+  expect(order()).toEqual(['Large · Codex', 'Small · Codex', 'Missing · Codex']);
 });
 it('uses server top-session known sums even with missing usage and truncated overview history', async () => {
   const { concentration } = await import('./spendModel');
@@ -129,7 +131,7 @@ it('scales measured segments within the chart when the same day also has unknown
     { ...fixture.rows[0], day, model: 'unknown', in: null, out: null },
   ] });
   const { container } = render(<Spend overview={overview as Overview}/>);
-  await screen.findByRole('rowheader', { name: 'codex / sol' });
+  await screen.findByRole('rowheader', { name: 'GPT-6.1 Sol · Codex' });
   const segments = [...container.querySelectorAll<HTMLElement>('.spend-segment')];
   expect(segments).toHaveLength(1);
   expect(segments[0].style.width).toBe('100%');
@@ -146,12 +148,12 @@ it('shows the known total, known shares and partial day bars alongside entirely 
     in: 1000, out: 500, cached: 600, unknown_sessions: 2, top_session_tokens: [600, 600, 300],
   } });
   const { container } = render(<Spend overview={{ ...overview, rows: [], history_truncated: true } as Overview}/>);
-  await screen.findByRole('rowheader', { name: 'codex / partial' });
+  await screen.findByRole('rowheader', { name: 'Partial · Codex' });
   expect(screen.getByText(/≥ 1,500 tokens · 2 sessions with unknown usage/)).toBeInTheDocument();
-  expect(screen.getByText('Top 3 sessions = 100.0% of known usage.')).toBeInTheDocument();
-  expect(screen.getByText('80.0%')).toBeInTheDocument();
-  expect(screen.getByText('20.0%')).toBeInTheDocument();
+  expect(screen.getByText('Top 3 sessions = 100% of known usage.')).toBeInTheDocument();
+  expect(screen.getByText('80%')).toBeInTheDocument();
+  expect(screen.getByText('20%')).toBeInTheDocument();
   expect(container.querySelectorAll('.spend-segment')).toHaveLength(2);
   expect(container.querySelector('.partial-day')).toBeInTheDocument();
-  expect(screen.getByRole('rowheader', { name: 'codex / missing' }).closest('tr')).toHaveTextContent('unknown');
+  expect(screen.getByRole('rowheader', { name: 'Missing · Codex' }).closest('tr')).toHaveTextContent('unknown');
 });
