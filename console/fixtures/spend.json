@@ -47,7 +47,11 @@
     "sessions": 4,
     "usage_incomplete": true,
     "unknown_sessions": 1,
-    "top_session_tokens": [700, 500, 500]
+    "top_session_tokens": [
+      700,
+      500,
+      500
+    ]
   },
   "calendar_days": [
     "2026-11-13",

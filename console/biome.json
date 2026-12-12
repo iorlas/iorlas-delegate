@@ -1,13 +1,21 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
   "files": {
-    "includes": ["src/**", "fixtures/**", "*.ts", "*.cjs", "*.json", "*.jsonc", "*.html"]
+    "includes": [
+      "src/**",
+      "fixtures/**",
+      "*.ts",
+      "*.cjs",
+      "*.json",
+      "*.jsonc",
+      "*.html"
+    ]
   },
   "formatter": {
-    "enabled": true,
+    "enabled": false,
     "indentStyle": "space",
     "indentWidth": 2,
-    "lineWidth": 120
+    "lineWidth": 140
   },
   "linter": {
     "enabled": true,
@@ -15,15 +23,16 @@
       "preset": "recommended"
     }
   },
-  "javascript": {
-    "formatter": {
-      "quoteStyle": "single",
-      "semicolons": "always"
-    }
-  },
   "css": {
     "parser": {
       "tailwindDirectives": true
+    }
+  },
+  "assist": {
+    "actions": {
+      "source": {
+        "organizeImports": "off"
+      }
     }
   }
 }

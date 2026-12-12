@@ -57,3 +57,8 @@ Notifications require an observed live-to-terminal transition and are deduplicat
 Session command summaries keep the command, outcome and duration together. Expanded evidence contains offsets, exit codes,
 recorded size and distinct command/output/link copy actions. The brief and secondary metrics stay collapsed while reading.
 The 30-day Spend chart combines consecutive days with confirmed zero usage; its date range retains every server calendar key.
+
+Blueprint uses Biome for linting across sources, tests, fixtures and tool configuration.
+The formatter and import organizer are disabled to retain the compact source layout;
+the structural Blueprint formatter checkpoint checks the config and gate command,
+not whether formatting is enabled. The source line limit is enforced by the Python gate.
