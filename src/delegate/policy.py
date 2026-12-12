@@ -42,6 +42,18 @@ def problem(tool: str | None, inputs: dict[str, Any], read_only: bool) -> agent.
     return None
 
 
+def tool_path(arg: str | None) -> str:
+    """PI preserves JSON arguments: inspect the path, never replacement text or search patterns."""
+    try:
+        value = json.loads(arg or "")
+    except ValueError:
+        return arg or ""
+    if isinstance(value, dict):
+        path = value.get("path", "")
+        return path if isinstance(path, str) else ""
+    return arg or ""
+
+
 def stream_policy(event: Any, read_only: bool = False, findings: list[str] | None = None) -> agent.Outcome | None:
     """After execution, text findings are evidence to record, never reasons to terminate."""
     if isinstance(event, agent.events.Cmd):
@@ -55,9 +67,9 @@ def stream_policy(event: Any, read_only: bool = False, findings: list[str] | Non
         for detail in details:
             record_finding(findings, detail)
     if isinstance(event, agent.events.Tool):
-        if hit := secret_hit(shlex.quote(event.arg or "")):
+        if hit := secret_hit(shlex.quote(tool_path(event.arg))):
             return agent.Outcome("read_only" if read_only else "secrets", hit, "ours")
-        if read_only and event.name in ("edit", "Edit", "Write", "MultiEdit", "NotebookEdit"):
+        if read_only and event.name in ("edit", "write", "Edit", "Write", "MultiEdit", "NotebookEdit"):
             record_finding(findings, "reported file edit in read-only role")
     return None
 
@@ -122,6 +134,8 @@ class Extras(TypedDict, total=False):
 
 
 def inputs(request: Request) -> Extras:
+    if request.harness == "pi":
+        return {"access_policy": agent.PiAccess(trust_project=False)}
     if request.harness == "codex":
         return {
             "access_policy": agent.CodexAccess(

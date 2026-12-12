@@ -8,12 +8,14 @@ Roles map to low/mid/high tiers and low/medium/high effort; only `build` permits
 Every file write, including a report, requires build. `policy.instructions(cwd, write)` appends the scout/think output contract
 after project instructions: return the whole result as final text, never edit files or run repository bookkeeping/task trackers,
 and supply requested file contents with an explicit statement that they could not be saved. Build keeps its existing contract.
-Ordered catalog aliases in `src/delegate/routing.py` define each tier. Only installed, supported, login-ready models qualify.
+Ordered catalog aliases in `src/delegate/routing.py` define each tier. Installed, supported, login-ready models qualify;
+Pi instead admits an exact CLI pin with provider login explicitly unverified (see below).
 DeepSeek also requires the exact zero-price model check. No ready model fails before launch, naming each candidate and its reason.
 Optional machine-local `app_dirs.config_dir("delegate")/models.json`:
 `{"tiers":{"high":["astra","sol"]},"sandbox":{"codex":"open"}}`. Both objects are optional; one loader validates the file.
 Only supplied tiers override defaults; empty lists disable tiers. Unknown aliases or tier names fail, as do duplicate aliases within a tier.
-Models absent from every effective tier are unavailable. `sessions scope=models` reports membership, effective lists and sandbox modes.
+Models absent from every effective tier are unavailable except explicitly requested Pi models.
+`sessions scope=models` reports membership, effective lists and sandbox modes.
 
 A named model selects its highest containing tier and starts first when ready; an uncataloged `harness:id` uses the role's tier.
 Unavailable models are skipped; quota/credit failures classified by any-agent advance through the remaining ready models
@@ -22,6 +24,28 @@ alternates on the same harness. Readiness is checked again before each launch; a
 Each attempt saves its outcome, vendor ref, usage and transcript information. A fallback receives the prior attempt's
 result and is instructed to inspect any partial work before continuing. Resume pins the last selected harness/model/ref;
 it does not reroute. Generic OpenCode has an empty model suggestion (native default); named providers retain fixed IDs.
+
+Pi uses any-agent 0.26.0's `PiHarness` and `PiAccess(trust_project=False)`. All shelf sources share the immutable
+`any-agent-v0.26.0` tag: it contains the latest tagged app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
+process-lock 0.6.0 and stream-proc 0.20.0, keeping workspace dependency sources coherent.
+`model="pi"` selects the native provider/model; `model="pi:provider/model-id"` passes that id through unchanged.
+Pi is absent from default tiers. An explicit request outside configured tiers starts with Pi and falls back within the role's tier.
+Readiness finds the executable through the injected PATH and calls `require_pin(HarnessPin(kind="pi", version="1.8.0"), ...)`,
+the exact version documented by shelf. Missing executables, unknown versions and version drift fail before launch.
+Pi's provider-independent login probe returns `None`; this means ready with a visible `provider login unverified` warning,
+not a failed login. A definite negative probe still fails. The first request surfaces provider authentication errors as an attempt
+failure, without credential inspection or a setup prompt. No authenticated canary is implied by readiness.
+
+Pi has no built-in sandbox. Its only models.json mode is `open`; `sandboxed` is rejected by harness name.
+Routing sends an empty LaunchInputs sandbox and explicit PiAccess; it grants no filesystem, network or process isolation.
+The adapter uses `--no-approve`, disables extensions/MCP/skills/prompt templates/themes and selects reading tools for scout/think,
+adding bash/edit/write for build. Project trust and these tool lists are not isolation. The role contract is unchanged.
+The factory broadens shelf's Tool-only policy event gate to include Cmd events, so bash and file-tool starts both reach delegate's
+after-the-fact stream filter. Pi tool arguments remain JSON in activity; policy extracts only their path, not content or search patterns.
+As for Codex, command text findings record problems; actual secret-path arguments and foreign-process kills request stop.
+File edits are observations, not grounds to terminate. Reads may already have happened when a tool event is observed.
+Final file/ref snapshots still apply. Fresh/resumed launches retain the same access and role; native JSONL transcript lookup,
+settlement and usage accounting are owned by shelf.
 
 Registry data lives under `app_dirs.data_dir("delegate")` (`DELEGATE_DATA_DIR` overrides it).
 `CLAUDE_CODE_SESSION_ID` identifies the parent; absence is explicitly `unscoped`.
