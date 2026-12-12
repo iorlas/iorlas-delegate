@@ -19,6 +19,7 @@ from stream_proc import OwnedProcess, inspect_process, observe_owned
 
 State = Literal["launching", "running", "done", "failed", "stopped", "interrupted", "unknown"]
 TERMINAL = ("done", "failed", "stopped", "interrupted")  # nothing more will happen; `unknown` is neither terminal nor active
+ANSWER = 4000
 Record = dict[str, Any]
 Records = list[Record]  # `Registry.list` shadows the builtin inside the class body
 _MUTEX = threading.RLock()
@@ -168,6 +169,7 @@ class Registry:
                     "transcript": result.get("transcript", {"path": None, "unavailable": "no result recorded"}),
                     "problems": result.get("problems", []),
                     "outcome": result.get("outcome"),
+                    "full_answer": str(result_path) if len(result.get("summary", {}).get("text") or "") > ANSWER else None,
                     "tokens": {key: (result.get("summary", {}).get("res", {}).get("tokens") or {}).get(key)
                                for key in ("in", "cached", "out")},
                     "turns": result.get("summary", {}).get("res", {}).get("turns"),

@@ -18,7 +18,7 @@ from stream_proc import ProcessObservation
 from delegate import __main__ as cli
 from delegate import console, routing, worker
 from delegate.registry import Registry, Request, owner_label
-from delegate.server import DESCRIPTIONS, Server
+from delegate.server import DESCRIPTIONS, Server, describe
 
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "fixture"}
@@ -103,6 +103,9 @@ class MCP(unittest.TestCase):
         self.assertIn("ANSWER ANSWER", text)
         self.assertIn("[cut at 4000 characters]", text)
         self.assertIn("full record: /x/t.jsonl", text)
+        full_answer = f"full answer: {directory / 'result.json'}"
+        self.assertIn(full_answer, text)
+        self.assertIn(full_answer, describe(self.registry.status(directory.name)))
         _, failed = self.create(state="failed")
         with redirect_stdout(StringIO()):
             self.assertEqual(cli.wait(failed.name, 0), 1)
@@ -114,6 +117,37 @@ class MCP(unittest.TestCase):
         command = shlex.split(notify)
         self.assertEqual(command, [sys.executable, "-B", str(ROOT / "src/delegate/server.py"), "wait", command[-1]])
         self.assertTrue((self.registry.path(command[-1]) / "request.json").is_file())
+
+    def test_read_only_recovery_is_identical_in_describe_and_notify(self):
+        _, directory = self.create(state="failed")
+        detail = "output redirection or command substitution"
+        self.registry.finish(directory, {
+            "state": "failed", "outcome": {"reason": "read_only", "detail": detail},
+            "problems": ["partial work possible"], "summary": {"text": "partial answer"},
+        })
+        recovery = (
+            f"Read-only policy stopped this run: {detail}. Commands may already have executed. "
+            "For an authorized file write, start a new run with role=build and inspect partial work first. "
+            "For analysis, request final text. Plain resume keeps the same restriction."
+        )
+        output = StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(cli.wait(directory.name, 0), 1)
+        for text in (output.getvalue(), describe(self.registry.status(directory.name))):
+            self.assertIn(recovery, text)
+            self.assertIn("read_only", text)
+            self.assertIn(detail, text)
+            self.assertIn("problems: partial work possible", text)
+
+    def test_full_answer_path_is_only_shown_for_long_done_answers(self):
+        _, directory = self.create()
+        for state, length in (("done", 4000), ("done", 4001), ("failed", 4001)):
+            self.registry.finish(directory, {"state": state, "summary": {"text": "x" * length}})
+            output = StringIO()
+            with redirect_stdout(output):
+                cli.wait(directory.name, 0)
+            for text in (output.getvalue(), describe(self.registry.status(directory.name))):
+                self.assertEqual("full answer: " in text, state == "done" and length > 4000)
 
     def test_notify_quotes_the_project_interpreter_and_script(self):
         _, directory = self.create(state="running")
@@ -151,6 +185,11 @@ class MCP(unittest.TestCase):
         for name, mode in routing.SANDBOX.items():
             self.assertIn(f"{name}: {mode}", text)
         self.assertIn("Notify", DESCRIPTIONS["run"])
+        self.assertEqual(DESCRIPTIONS["run"], (
+            "scout=find facts; think=analyze/plan/review; both return text only. build=write any file, even reports. "
+            "Set model only if user-named. Pass cwd and owner. Show Live view; run Notify in background for completion. "
+            "Workers must not run git mutations."
+        ))
         tools = self.server.handle({"method": "tools/list"})["tools"]
         self.assertEqual(tools[0]["inputSchema"]["properties"]["role"]["enum"], ["scout", "build", "think"])
         self.assertIn("think=analyze/plan/review", DESCRIPTIONS["run"])

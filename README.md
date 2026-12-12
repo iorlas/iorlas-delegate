@@ -12,6 +12,9 @@ the hash includes the install path and lock contents. First launch installs the 
 The tools are `run`, `sessions`, `stop`, and `resume`; `run` takes a brief and role:
 `scout` finds facts (low tier, low effort), `build` changes files (mid tier, medium effort),
 `think` analyzes, plans and evaluates (high tier, high effort, no project writes).
+Scout and think return the whole result as final text, including unsaved file contents when a file was requested.
+They must skip repository bookkeeping and task trackers even when project instructions require them.
+Use `build` for every authorized file write, including reports.
 The first ready model in the role's tier runs; unavailable or quota-limited attempts fall back within that tier.
 Never choose a model in the orchestration prompt unless the user names one.
 
@@ -26,7 +29,9 @@ Codex `open` uses `danger-full-access` for every role; `sandboxed` uses `workspa
 Claude retains its existing `auto` permissions and PreToolUse guard; the adapter has no equivalent safe sandbox switch.
 Unsupported mode changes for Claude or OpenCode profiles fail with the harness name, as do unknown harness names or invalid values.
 Only build permits project writes. Open Codex scout/think detection is after the fact: the Codex exec adapter has no pre-execution hook.
-Read-only shell, secret and git-write stream tripwires stop the worker when command events reveal a violation, independent of mode.
+Explicit writes, secret paths, git mutations and foreign-process kills stop read-only runs with reason `read_only`.
+An unclassified command such as `python3` or `node` continues in the Codex stream path, recording one problem per distinct command word.
+Claude's PreToolUse hook and OpenCode keep strict whitelist denial before execution.
 Codex file-change tool events do not reach that callback. Git snapshots detect HEAD/branch changes, not ordinary file edits;
 a non-write run with a git violation adds `wrote files despite read-only role` to its problems. A pre-execution authorizer is future work.
 
@@ -45,9 +50,14 @@ tier membership, effective tier lists and sandbox mode per harness. Sessions sho
 The catalog is `CATALOG` in `routing.py`.
 
 Done notice: `run` and `resume` results end with `Notify: <project-python> -B <server.py> wait <id>`. The calling AI runs it in the background
-(a background Bash command); it exits when the worker ends and prints the state, the closing answer (cut at 4000 characters) and
+(a background Bash command); it exits when the worker ends and prints the state, outcome reason and detail, problems,
+the closing answer (cut at 4000 characters) and
 the transcript path, so the harness tells the model and the user keeps working. `wait` also takes `--timeout SECONDS`
 (exit 2 while still running; 0 done, 1 any other end). Nothing blocks and no tool schema grows.
+For a done answer longer than 4000 characters, both sessions and Notify print `full answer: <path>` pointing to `result.json`;
+copy its `summary.text` into a project file when authorized.
+Read-only stops explain that commands may already have executed: inspect partial work before a new `role=build` run for file output,
+or request final text for analysis. Plain resume retains the same restriction.
 
 Updates: a running session swaps to a newer installed version at its next request only when the `uv.lock` bytes match
 (all `delegate` modules are imported fresh;
@@ -67,7 +77,7 @@ The server exits after an hour idle with no active worker. A finished worker als
 No token: the page binds 127.0.0.1 only and refuses a foreign Host or Origin (that is what stops a web page in your browser from
 calling it). Anything beyond one local user belongs in a reverse proxy. The MCP app panel was dropped: Claude Desktop gives panels no way to call tools.
 `PYTHONPATH=src uv run --locked python -m delegate sessions --all --json` and `stop SESSION` also work without a server.
-Workers leave git changes uncommitted. Resume retains the last selected harness, model, cwd and vendor reference.
+Workers must not run git mutations. Resume retains the last selected harness, model, cwd and vendor reference.
 
 Evidence: command cards include up to 1,500 characters of recorded output tail and a typed reason; failures open expanded.
 Benign exit 1 from search, comparison and predicate commands is neutral. A completed worker stays `done`, with an amber

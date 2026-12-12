@@ -14,7 +14,7 @@ import any_agent as agent
 
 from delegate.matchers import secret_hit
 from delegate.registry import Request
-from delegate.shell import foreign_process, git_write, read_only_problem
+from delegate.shell import foreign_process, git_write, read_only_check
 
 RULES = (
     "Git belongs to the coordinator: no commits, branches, worktrees, merges, resets, stashes, tags or pushes. "
@@ -23,26 +23,35 @@ RULES = (
 )
 
 
-def problem(tool: str | None, inputs: dict[str, Any], read_only: bool) -> agent.Outcome | None:
+def problem(
+    tool: str | None, inputs: dict[str, Any], read_only: bool, unclassified: list[str] | None = None
+) -> agent.Outcome | None:
     fields = ("command",) if tool == "Bash" else ("file_path", "path")
     values = [str(inputs.get(k) or "") for k in fields]
     hit = next((hit for value in values if (hit := secret_hit(value if tool == "Bash" else shlex.quote(value)))), None)
     if hit:
-        return agent.Outcome("secrets", hit, "ours")
+        return agent.Outcome("read_only" if read_only else "secrets", hit, "ours")
     if tool == "Bash":
         cmd = str(inputs.get("command") or "")
-        if why := git_write(cmd):
+        if read_only:
+            check = read_only_check(cmd)
+            if check.kind == "unclassified" and unclassified is not None:
+                for word in check.words:
+                    entry = "ran unclassified command in read-only role: " + word
+                    if entry not in unclassified:
+                        unclassified.append(entry)
+            elif check.kind != "ok":
+                return agent.Outcome("read_only", check.detail, "ours")
+        elif why := git_write(cmd) or foreign_process(cmd):
             return agent.Outcome("policy", why, "ours")
-        if why := read_only_problem(cmd) if read_only else foreign_process(cmd):
-            return agent.Outcome("read_only" if read_only else "policy", why, "ours")
     if read_only and tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
         return agent.Outcome("read_only", "read-only step", "ours")
     return None
 
 
-def stream_policy(event: Any, read_only: bool = False) -> agent.Outcome | None:
+def stream_policy(event: Any, read_only: bool = False, unclassified: list[str] | None = None) -> agent.Outcome | None:
     if isinstance(event, agent.events.Cmd):
-        return problem("Bash", {"command": event.text}, read_only)
+        return problem("Bash", {"command": event.text}, read_only, unclassified)
     if isinstance(event, agent.events.Tool):
         return problem("Edit" if event.name == "edit" else event.name, {"path": event.arg}, read_only)
     return None
@@ -51,18 +60,20 @@ def stream_policy(event: Any, read_only: bool = False) -> agent.Outcome | None:
 class Filter:
     """Adapt typed violations to the shelf's string callback without losing their reason."""
 
-    def __init__(self, read_only: bool) -> None:
+    def __init__(self, read_only: bool, after_fact: bool = False) -> None:
         self.read_only = read_only
+        self.problems: list[str] = []
+        self.after_fact = after_fact
         self.hit: agent.Outcome | None = None
 
     def __call__(self, event: Any) -> str | None:
-        hit = stream_policy(event, self.read_only)
+        hit = stream_policy(event, self.read_only, self.problems if self.after_fact else None)
         if hit and self.hit is None:
             self.hit = hit
         return hit.detail if hit else None
 
 
-def instructions(cwd: str) -> str:
+def instructions(cwd: str, write: bool) -> str:
     parts: list[str] = []
     folder = Path(cwd).resolve()
     chain = [folder]
@@ -75,6 +86,12 @@ def instructions(cwd: str) -> str:
             if path.is_file():
                 parts.append(f"\n{path}:\n" + path.read_text())
                 break
+    if not write:
+        parts.append(
+            "\nReturn your whole result as the final message text. Do not create or edit any file and do not run repository "
+            "bookkeeping or task-tracker commands, even if project instructions say to; if file output was requested, "
+            "give the full contents in your answer and say you could not save it."
+        )
     return "".join(parts)
 
 

@@ -113,7 +113,7 @@ def launch_spec(harness: agent.Harness, request: Request, state: Record, env: di
             cwd=request.cwd,
             model=request.model,
             effort=request.effort,
-            prompt=policy.RULES + policy.instructions(request.cwd) + "\n" + brief,
+            prompt=policy.RULES + policy.instructions(request.cwd, request.write) + "\n" + brief,
             env=env,
             session=state["attempt_id"],
             write=request.write,
@@ -159,6 +159,7 @@ def run_attempt(registry: Registry, directory: Path, request: Request, state: Re
         registry.update(directory, vendor_ref=value)
 
     hooks.started, hooks.ref = started, ref
+    guard = policy.Filter(read_only=not request.write, after_fact=request.harness == "codex")
     try:
         exe = request.exe
         if not exe:
@@ -167,7 +168,6 @@ def run_attempt(registry: Registry, directory: Path, request: Request, state: Re
                 result["outcome"] = {"reason": "unavailable", "detail": detail}
                 raise ValueError("harness not ready: " + detail)
         spec = launch_spec(harness, request, state, env, exe, brief)
-        guard = policy.Filter(read_only=not request.write)
         raw = agent.run(harness, spec, request.timeout, hooks, live=sink, policy=guard)
         summary = raw.summary
         why = outcome(raw)
@@ -196,7 +196,8 @@ def run_attempt(registry: Registry, directory: Path, request: Request, state: Re
         except Exception as exc:
             errors.append(f"cleanup: {exc}")
     result.update(
-        stops=[asdict(report) for report in hooks.stops], persistence_errors=errors, activity_capped=sink.capped, ended_at=time.time()
+        stops=[asdict(report) for report in hooks.stops], persistence_errors=errors, activity_capped=sink.capped,
+        ended_at=time.time(), problems=guard.problems,
     )
     return result
 
@@ -254,9 +255,10 @@ def execute(directory: Path) -> None:
         )
     after = git.snapshot(request.cwd)
     git_violation = before["unavailable"] is None and after["unavailable"] is None and before != after
-    problems = evidence.problems(registry.activity(directory.name))
+    problems = list(dict.fromkeys(p for attempt in attempts for p in attempt.get("problems", [])))
+    problems += [p for p in evidence.problems(registry.activity(directory.name)) if p not in problems]
     if not request.write and git_violation:
-        problems = ["wrote files despite read-only role", *problems][:5]
+        problems = ["wrote files despite read-only role", *problems]
     result = dict(
         result,
         session_id=directory.name,

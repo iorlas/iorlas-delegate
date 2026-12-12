@@ -21,6 +21,25 @@ def failure_text(outcome: Record | None) -> str:
     return label + (": " + outcome["detail"] if outcome.get("detail") else "")
 
 
+def result_text(row: Record) -> str:
+    """Shared closing diagnostics for sessions and the background Notify command."""
+    parts = []
+    outcome = row.get("outcome")
+    if outcome:
+        parts.append(outcome["reason"] + " · " + failure_text(outcome))
+        if outcome["reason"] == "read_only":
+            parts.append(
+                f"Read-only policy stopped this run: {outcome.get('detail') or 'read-only step'}. "
+                "Commands may already have executed. For an authorized file write, start a new run with role=build "
+                "and inspect partial work first. For analysis, request final text. Plain resume keeps the same restriction."
+            )
+    if row.get("problems"):
+        parts.append("problems: " + "; ".join(row["problems"]))
+    if row["state"] == "done" and row.get("full_answer"):
+        parts.append("full answer: " + row["full_answer"])
+    return " · ".join(parts)
+
+
 def command_word(text: str) -> str:
     """First word of the last &&/; segment, including after cd prefixes; never inspect arguments as commands."""
     try:

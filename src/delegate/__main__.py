@@ -6,10 +6,9 @@ import sys
 import time
 from collections.abc import Sequence
 
-from .registry import TERMINAL, Registry, owner_label
+from .evidence import result_text
+from .registry import ANSWER, TERMINAL, Registry, owner_label
 from .worker import stop
-
-ANSWER = 4000
 
 
 def wait(session: str, timeout: float) -> int:
@@ -25,6 +24,8 @@ def wait(session: str, timeout: float) -> int:
             return 2
         time.sleep(1)
     print(f"{session} {row['state']} {row['harness']}/{row.get('actual_model') or row['model']} · {owner_label(row)}")
+    if closing := result_text(row):
+        print(closing)
     try:
         answer = str(scoped.read(directory, "result.json")["summary"]["text"])
     except (OSError, ValueError, KeyError, TypeError):

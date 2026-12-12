@@ -12,6 +12,8 @@ Decisions are Denis's unless marked `(proposed)`. Inputs: `docs/dev/reassess-ui.
 ## What the AI states (tool surface stays tiny)
 - `role` required, `model` optional (alias, id or `harness:id`), `cwd`, `title`, `owner`, `brief`. No sandbox, no harness, no effort, no needs.
 - Roles: `scout` (low tier), `build` (mid, write), `think` (high; analyze, plan, review).
+  Scout/think return text only, including the full contents of requested files they could not save; they skip bookkeeping and task trackers
+  even if project instructions demand them. Any authorized file output, including reports, uses build. One worker contract lives in policy.
 - Role = tier + default needs (`write`, `shell`, `web`, `mcp:<name>`), looked up by the script; never reclassified from prose.
 - Named model = preferred start inside ITS tier. Unavailable or out of credits: next model in the same tier, never a weaker tier. The result says what ran. Reverses the 0.63.0 no-fallback rule.
 - Needs the machine cannot meet fail before launch, with the reason and options ("mcp:k not available to codex workers; do it yourself or use X"). No MCP proxy.
@@ -20,6 +22,14 @@ Decisions are Denis's unless marked `(proposed)`. Inputs: `docs/dev/reassess-ui.
   Codex exec has no pre-execution hook in the adapter: open scout/think command tripwires detect after the fact and request stop.
   File-change tool events do not reach the command callback; HEAD/branch snapshots do not detect ordinary file edits.
   A non-write git violation adds a problems entry. A pre-execution authorizer remains future work.
+- Wasted read-only runs: one typed shell classification distinguishes fatal writes from unclassified commands and known reads.
+  Only Codex's after-the-fact stream continues unclassified commands such as python3/node, recording one problem per distinct word.
+  Redirection, known writes, git mutations, secret paths and foreign-process kills still stop read-only runs with reason `read_only`.
+  Claude hooks and OpenCode retain whitelist denial before execution.
+- Sessions and background Notify share outcome/detail/problems and read-only recovery text: commands may have executed;
+  inspect partial work before an authorized new build run, or request final text for analysis. Plain resume keeps the restriction.
+  No role-changing resume. Done answers beyond Notify's 4000-character cap expose `full answer: <result.json path>` in both outputs;
+  callers can copy the persisted `summary.text` into a project file.
 
 ## Machine-local config
 - `<config>/delegate/models.json`: `{"tiers": {"high": [...], "mid": [...], "low": [...]},

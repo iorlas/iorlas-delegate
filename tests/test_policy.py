@@ -35,6 +35,7 @@ class Policy(unittest.TestCase):
             ("Bash", {"command": "git push"}),
             ("Read", {"file_path": "/r/.env"}),
             ("Bash", {"command": "touch file"}),
+            ("Bash", {"command": "python3 -c 'print(42)'"}),
             ("Edit", {"file_path": "file"}),
         ]:
             run = subprocess.run(
@@ -96,7 +97,7 @@ class Policy(unittest.TestCase):
         for read_only in (True, False):
             violation = policy.stream_policy(event, read_only=read_only)
             assert violation is not None
-            self.assertEqual(violation.reason, "secrets")
+            self.assertEqual(violation.reason, "read_only" if read_only else "secrets")
         self.assertIsNone(policy.stream_policy(Msg(text=secret_command)))
         self.assertTrue(policy.stream_policy(Tool(id="a", name="edit", arg="file"), read_only=True))
         self.assertIsNone(policy.stream_policy(Tool(id="a", name="edit", arg="file")))
@@ -129,7 +130,7 @@ class Policy(unittest.TestCase):
         request = replace(request, harness_root=str(directory / "harness"))
         sink = worker.ActivitySink(registry, directory, "a", 10000)
         for command, reason, detail in (("echo x > file", "read_only", "output redirection or command substitution"),
-                                        ("cat ~/.ssh/config", "secrets", ".ssh"), ("git push", "policy", "git push")):
+                                        ("cat ~/.ssh/config", "read_only", ".ssh"), ("git push", "read_only", "git push")):
             def run(harness, spec, timeout, hooks, *, live, policy, command=command):
                 supervisor = agent.Supervisor(harness, policy=policy)
                 self.assertTrue(supervisor.feed([Cmd(id="cmd", text=command)]))
@@ -197,4 +198,59 @@ class Policy(unittest.TestCase):
         folder.mkdir()
         (folder / ".git").mkdir()
         (folder / "AGENTS.md").write_text("project rule")
-        self.assertIn("project rule", policy.instructions(str(folder)))
+        self.assertIn("project rule", policy.instructions(str(folder), write=True))
+
+    def test_worker_output_contract_per_role_and_on_resume(self):
+        contract = (
+            "Return your whole result as the final message text. Do not create or edit any file and do not run repository "
+            "bookkeeping or task-tracker commands, even if project instructions say to; if file output was requested, "
+            "give the full contents in your answer and say you could not save it."
+        )
+        for role in routing.ROLES:
+            request = routing.apply(Request("", "", "", str(Path.home()), "", role=role), routing.CATALOG["sol"])
+            for resumed in (False, True):
+                current = replace(request, role="", resume="saved") if resumed else request
+                harness = harnesses.make("codex", {})
+                spec = worker.launch_spec(harness, current, {"attempt_id": "a"}, {}, "codex", "write a report")
+                assert isinstance(spec.stdin, str)
+                self.assertEqual(spec.stdin.count(contract), 0 if role == "build" else 1)
+
+    def test_codex_unclassified_commands_continue_and_persist_once_per_word(self):
+        brief = Path.home() / "brief"
+        brief.write_text("count characters")
+        request = Request("codex", "", "", str(Path.home()), str(brief), exe="/fake")
+        registry = worker.Registry()
+        with patch("delegate.registry.identity", return_value={}):
+            directory = registry.create(request)
+
+        def run(harness, spec, timeout, hooks, *, live, policy):
+            for command in ("python3 -c 'print(42)'", "python3 -c 'print(43)'", "node -e 'console.log(42)'"):
+                supervisor = agent.Supervisor(harness, policy=policy)
+                self.assertFalse(supervisor.feed([Cmd(id="cmd", text=command)]))
+            return agent.RunOutcome(rc=0, summary=agent.Summary(rc=0, text="42"))
+
+        with (
+            patch("delegate.worker.agent.run", side_effect=run),
+            patch("delegate.worker.identity", return_value={}),
+            patch("delegate.worker.notify"),
+        ):
+            worker.execute(directory)
+        result = registry.read(directory, "result.json")
+        self.assertEqual(result["state"], "done")
+        self.assertEqual(result["problems"], [
+            "ran unclassified command in read-only role: python3", "ran unclassified command in read-only role: node",
+        ])
+        self.assertEqual(result["attempts"][0]["problems"], result["problems"])
+
+    def test_stream_unknown_commands_do_not_hide_fatal_commands_and_prechecks_stay_strict(self):
+        for command in ("python3 -c 'print(42)'", "node -e 'console.log(42)'"):
+            self.assertIsNotNone(policy.problem("Bash", {"command": command}, True))
+            for after_fact in (False, True):
+                guard = policy.Filter(read_only=True, after_fact=after_fact)
+                self.assertEqual(guard(Cmd(id="a", text=command)) is None, after_fact)
+        for command in ("python3 -V; rm file", "node -v; git push", "python3 -V > report", "cp a b", "mv a b",
+                        "tee report", "sed -i s/a/b/ file", "kill 123", "python3 -V; cat ~/.ssh/config"):
+            guard = policy.Filter(read_only=True, after_fact=True)
+            self.assertIsNotNone(guard(Cmd(id="a", text=command)), command)
+            assert guard.hit is not None
+            self.assertEqual(guard.hit.reason, "read_only")
