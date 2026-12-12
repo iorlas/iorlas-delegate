@@ -45,13 +45,19 @@ export function installFixtures() {
       const rows = spendFixture.rows.map(row => ({ ...row,
         day: calendarDays(Date.now() / 1000, 2)[row.day === '2026-12-12' ? 1 : 0],
       })).filter(row => dates.includes(row.day));
-      const totals: SpendData["totals"] = { in: 0, cached: 0, out: 0, sessions: 0 };
+      const totals: SpendData["totals"] = {
+        in: null, cached: null, out: null, sessions: 0, unknown_sessions: 0, top_session_tokens: [],
+      };
       for (const row of rows) {
         totals.sessions += row.sessions;
+        totals.unknown_sessions += row.unknown_sessions;
         for (const key of ['in', 'cached', 'out'] as const) totals[key] = add(totals[key], row[key]);
       }
+      // These illustrative sessions belong to the fixture's two most recent calendar days.
+      totals.top_session_tokens = dates.length > 1 ? [700, 500, 500] : [700, 500];
       totals.usage_incomplete = rows.some(row => row.usage_incomplete === true) ? true : null;
-      return json({ now: Date.now() / 1000, days, rows, totals });
+      return json({ now: Date.now() / 1000, days, calendar_days: dates,
+        period_start: new Date(`${dates[0]}T00:00:00`).getTime() / 1000, rows, totals });
     }
     if (url.pathname === '/api/session') {
       const session = details.get(url.searchParams.get('id') ?? '');

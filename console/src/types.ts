@@ -34,6 +34,9 @@ interface Attempt {
 }
 interface ReportedTokens extends Tokens { usage_incomplete?: boolean | null }
 export interface SpendRow extends ReportedTokens {
-  day: string; role: string; model: string; harness: string; owner_label: string; sessions: number;
+  day: string; role: string; model: string; harness: string; owner_label: string; sessions: number; unknown_sessions: number;
 }
-export interface SpendData { now: number; days: number; rows: SpendRow[]; totals: ReportedTokens & { sessions: number } }
+export interface SpendData {
+  calendar_days: string[]; period_start: number; now: number; days: number; rows: SpendRow[];
+  totals: ReportedTokens & { sessions: number; unknown_sessions: number; top_session_tokens: number[] };
+}

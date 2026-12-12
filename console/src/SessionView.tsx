@@ -36,6 +36,7 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
 }) {
   const [allProblems, setAllProblems] = useState(false);
   const [info, setInfo] = useState(false);
+  const [comparison, setComparison] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [stopNotice, setStopNotice] = useState('');
   const [jump, setJump] = useState(false);
@@ -175,8 +176,9 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
         </section>}
         <section className="brief"><h2 className="eyebrow">The brief</h2><p>{session.brief || 'No brief recorded.'}</p></section>
         <SessionStrip session={session} now={now} onCommand={onCommand}/>
-        <details className="shared-detail"><summary>Compare on the shared clock</summary>
-          <Swimlanes rows={overview.rows} now={now} session={session} onCommand={onCommand}/>
+        <details className="shared-detail" onToggle={event => setComparison(event.currentTarget.open)}>
+          <summary>Compare on the shared clock</summary>
+          {comparison && <Swimlanes rows={overview.rows} now={now} session={session} onCommand={onCommand}/>}
         </details>
         <section aria-label="Activity story"><h2 className="story-heading">Activity</h2>
           <details className="shortcut-hint"><summary aria-label="Keyboard shortcuts">?</summary>

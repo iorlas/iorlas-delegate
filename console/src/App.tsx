@@ -43,6 +43,24 @@ function useTheme() {
   }, [theme]);
   return { theme, setTheme };
 }
+function useDensity() {
+  const [density, setDensity] = useState(() => {
+    try { return localStorage.getItem('delegate.density') === 'compact' ? 'compact' : 'comfortable'; }
+    catch { return 'comfortable'; }
+  });
+  useEffect(() => {
+    document.documentElement.dataset.density = density;
+    try { localStorage.setItem('delegate.density', density); } catch { /* optional preference */ }
+  }, [density]);
+  return { density, setDensity };
+}
+function Density({ density, setDensity }: ReturnType<typeof useDensity>) {
+  return <label className="theme-label">Density
+    <select value={density} onChange={event => setDensity(event.target.value)}>
+      <option value="comfortable">Comfortable</option><option value="compact">Compact</option>
+    </select>
+  </label>;
+}
 function Theme({ theme, setTheme }: ReturnType<typeof useTheme>) {
   return <label className="theme-label">Theme
     <select value={theme} onChange={e => setTheme(e.target.value)}>
@@ -50,9 +68,10 @@ function Theme({ theme, setTheme }: ReturnType<typeof useTheme>) {
     </select>
   </label>;
 }
-function Sidebar({ current, running, rows, now, opened, loading, theme, version, omitted }: {
+function Sidebar({ current, running, rows, now, opened, loading, theme, density, version, omitted }: {
   current: ReturnType<typeof route>; running: SessionRow[]; rows: SessionRow[]; now: number;
-  opened: string[]; loading: boolean; theme: ReturnType<typeof useTheme>; version?: string; omitted: number;
+  opened: string[]; loading: boolean; theme: ReturnType<typeof useTheme>;
+  density: ReturnType<typeof useDensity>; version?: string; omitted: number;
 }) {
   return <aside>
     <div className="brand"><span aria-hidden="true">✻</span> Delegate</div>
@@ -69,7 +88,7 @@ function Sidebar({ current, running, rows, now, opened, loading, theme, version,
       <History omitted={omitted} rows={rows} now={now} opened={opened} selected={current.id} compact/>
     </div>
     <div className="sidebar-footer">
-      <Theme {...theme}/><small>Delegate console · {version ?? 'version unknown'}</small>
+      <Theme {...theme}/><Density {...density}/><small>Delegate console · {version ?? 'version unknown'}</small>
     </div>
   </aside>;
 }
@@ -117,6 +136,7 @@ function Page({ current, state, now, running, opened }: {
 export default function App() {
   const [current, setRoute] = useState(route);
   const theme = useTheme();
+  const density = useDensity();
   const state = useConsoleData(current.id);
   const now = useClock(state.overview?.now, state.disconnected);
   const wallNow = useClock();
@@ -145,7 +165,7 @@ export default function App() {
     if (icon) icon.href = running.length ? liveIcon : idleIcon;
   }, [running.length]);
   const navigation = <Sidebar current={current} running={running} rows={state.overview?.rows ?? []} now={now}
-    opened={opened} loading={state.loading && !state.overview} theme={theme}
+    opened={opened} loading={state.loading && !state.overview} theme={theme} density={density}
     version={version} omitted={state.overview?.history_omitted ?? 0}/>;
   return <>
     <a className="skip" href="#main" onClick={e => { e.preventDefault(); document.getElementById('main')?.focus(); }}>
@@ -155,13 +175,13 @@ export default function App() {
     <div className="workspace">
       <div className="desktop-sidebar">{navigation}</div>
       <details className="mobile-sidebar" open={mobileOpen} onToggle={e => setMobileOpen(e.currentTarget.open)}>
-        <summary>Sessions · {running.length} running</summary>{navigation}
+        <summary>Sessions · {running.length} running</summary>{mobileOpen && navigation}
       </details>
       <main id="main" tabIndex={-1}>
         <div className="connection" role="status" aria-live="polite">{state.disconnected && <p>
           Disconnected · stale: no response for {Math.max(0, Math.floor(wallNow - state.lastResponseAt / 1000))}s.
           Showing last known data;
-          retrying every {document.hidden ? '10' : '2'} seconds.
+          retrying every 2 seconds while visible.
         </p>}</div>
         <Page current={current} state={state} now={now} running={running} opened={opened}/>
       </main>

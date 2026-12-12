@@ -139,7 +139,7 @@ export function Metrics({ data, now }: { data: Overview; now: number }) {
     </section>
   </section>;
 }
-interface TreeProps { rows: SessionRow[]; now: number; opened: string[]; selected?: string; compact?: boolean }
+interface TreeProps { rows: SessionRow[]; now: number; opened: string[]; selected?: string; compact?: boolean; active?: boolean }
 function SessionLink({ row, now, opened, selected, compact }: Omit<TreeProps, 'rows'> & { row: SessionRow }) {
   return <a className={`session-row ${compact ? 'compact' : ''}`} href={`#/session/${row.session_id}`}
     aria-current={selected === row.session_id ? 'page' : undefined}>
@@ -162,8 +162,9 @@ function SessionLink({ row, now, opened, selected, compact }: Omit<TreeProps, 'r
     </span>}
   </a>;
 }
-export function SessionTree({ rows, ...props }: TreeProps) {
+export function SessionTree({ rows, active = true, ...props }: TreeProps) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  if (!active) return null;
   const sorted = [...rows].sort((a, b) => Number(live(b)) - Number(live(a))
     || b.created_at - a.created_at || a.session_id.localeCompare(b.session_id));
   const roots = sorted.filter(row => !row.parent_id || !rows.some(r => r.session_id === row.parent_id));
@@ -191,21 +192,24 @@ export function SessionTree({ rows, ...props }: TreeProps) {
         {!props.compact && <span className="owner-counts"> · {workers.filter(live).length} running
           {' · '}{workers.filter(troubled).length} with problems</span>}
       </summary>
-      <ul>{children.map(row => render(row, new Set()))}</ul>
+      {(expanded[owner] ?? true) && <ul>{children.map(row => render(row, new Set()))}</ul>}
     </details>;
   })}</div>;
 }
 export function History({ rows, omitted = 0, ...props }: TreeProps & { omitted?: number }) {
   const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
   const history = rows.filter(row => !live(row));
-  const matches = history.filter(row => `${row.title} ${row.owner_label} ${row.session_id}`.toLowerCase().includes(query.toLowerCase()));
-  return <details className="history">
+  const matches = !open ? [] : history.filter(row =>
+    `${row.title} ${row.owner_label} ${row.session_id}`.toLowerCase().includes(query.toLowerCase()));
+  return <details className="history" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>History · 30 days <span className="muted">({history.length})</span></summary>
     {omitted > 0 && <p className="muted empty-small">{omitted} older sessions not shown</p>}
     <label className="search-label">Search history
       <input type="search" placeholder="Title, owner, or session ID" value={query} onChange={event => setQuery(event.target.value)}/>
     </label>
-    {matches.length ? <SessionTree rows={matches} {...props}/> : <p className="muted empty-small">No matching sessions.</p>}
+    <SessionTree rows={open ? matches : []} active={open} {...props}/>
+    {open && !matches.length && <p className="muted empty-small">No matching sessions.</p>}
   </details>;
 }
 export const CommandCard = memo(function CommandCard({ item, offset, sessionId, selected = false }: {

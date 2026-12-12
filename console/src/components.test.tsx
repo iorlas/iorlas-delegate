@@ -67,7 +67,7 @@ describe('overview navigation', () => {
   it('keeps History collapsed by default and searches title, owner and ID without losing state on polls', () => {
     const { container, rerender } = render(<History rows={data.rows} now={data.now} opened={[]}/>);
     const history = container.querySelector('details')!; expect(history.open).toBe(false);
-    history.open = true;
+    history.open = true; fireEvent(history, new Event('toggle'));
     const search = screen.getByRole('searchbox');
     fireEvent.change(search, { target: { value: 'CSP' } });
     expect(screen.getByRole('link', { name: /Check CSP/ })).toBeInTheDocument();
@@ -307,6 +307,7 @@ it('counts nested workers, preserves owner collapse and keeps group order across
   rerender(<SessionTree rows={[...rows].reverse()} now={data.now + 2} opened={[]}/>);
   expect(container.querySelector('.owner')).toBe(groups[0]);
   expect(groups[0].open).toBe(false);
+  expect(groups[0].querySelectorAll('.session-row')).toHaveLength(0);
 });
 it('shows detailed worker evidence only in the main tree', () => {
   const { container, rerender } = render(<SessionTree rows={[session]} now={data.now} opened={[]} compact/>);

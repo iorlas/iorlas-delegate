@@ -10,7 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 from statistics import median
 
-from any_agent import RolloutTurn, rollout_turns, sum_usage
+from any_agent import RolloutTurn, rollout_turns
 
 from . import evidence, quota
 from .jsonl import complete_records
@@ -88,6 +88,18 @@ def speed(rows: list[Record], now: float) -> list[Record]:
             for (model, harness), values in sorted(samples.items())]
 
 
+def spend_counts(values: list[Record]) -> Record:
+    """Sum observations for aggregation views without changing session/attempt null propagation."""
+    result = {}
+    for field in ("in", "cached", "out"):
+        known = [value[field] for value in values if value[field] is not None]
+        result[field] = sum(known) if known or not values else None
+    missing = any(value[field] is None for value in values for field in ("in", "cached", "out"))
+    markers = [value["usage_incomplete"] for value in values]
+    result["usage_incomplete"] = True if missing or True in markers else None if None in markers else False
+    return result
+
+
 class Data:
     def __init__(self, registry: Registry) -> None:
         self.registry = registry
@@ -112,32 +124,47 @@ class Data:
         groups: dict[tuple[str, ...], Record] = {}
         sessions = 0
         usages = []
+        unknown_sessions = set()
+        session_volumes = []
         for session in self.sessions():
             day = datetime.fromtimestamp(session["created_at"]).date()
             if not since <= day <= today or session["created_at"] > now:
                 continue
             sessions += 1
             seen = set()
+            session_values = []
             for attempt in session.get("attempts") or [session]:
                 key = (day.isoformat(), session.get("role") or "unknown",
                        attempt.get("actual_model") or attempt.get("model") or "default",
                        attempt["harness"], owner_label(session))
                 row = groups.setdefault(key, dict(zip(("day", "role", "model", "harness", "owner_label"), key, strict=True))
-                                        | {"sessions": 0, "usages": []})
+                                        | {"sessions": 0, "usages": [], "unknown_sessions": set()})
                 if key not in seen:
                     row["sessions"] += 1
                     seen.add(key)
                 used = usage(attempt)
-                row["usages"].append(used)
-                usages.append(used)
+                counts = token_counts(used) if used is not None else dict.fromkeys(("in", "cached", "out"))
+                counts["usage_incomplete"] = used.incomplete if used is not None else True
+                if any(counts[field] is None for field in ("in", "cached", "out")):
+                    row["unknown_sessions"].add(sessions)
+                    unknown_sessions.add(sessions)
+                row["usages"].append(counts)
+                usages.append(counts)
+                session_values.append(counts)
+            known = spend_counts(session_values)
+            if known["in"] is not None or known["out"] is not None:
+                session_volumes.append((known["in"] or 0) + (known["out"] or 0))
         rows = []
         for key in sorted(groups):
             row = groups[key].copy()
-            used = sum_usage(row.pop("usages"))
-            rows.append(row | token_counts(used) | {"usage_incomplete": used.incomplete})
-        total = sum_usage(usages)
-        return {"now": now, "days": days, "rows": rows,
-                "totals": token_counts(total) | {"sessions": sessions, "usage_incomplete": total.incomplete}}
+            row["unknown_sessions"] = len(row["unknown_sessions"])
+            counts = spend_counts(row.pop("usages"))
+            rows.append(row | counts)
+        total = spend_counts(usages)
+        return {"now": now, "days": days, "calendar_days": [(since + timedelta(days=i)).isoformat() for i in range(days)],
+                "period_start": datetime.combine(since, datetime.min.time()).timestamp(), "rows": rows,
+                "totals": total | {"sessions": sessions, "unknown_sessions": len(unknown_sessions),
+                                   "top_session_tokens": sorted(session_volumes, reverse=True)[:3]}}
 
     def file(self, row: Record, name: str) -> Path:
         return self.registry.safe(Path(row["session_dir"]) / name)

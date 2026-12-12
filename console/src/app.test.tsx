@@ -17,7 +17,7 @@ it('opens old deep links, remembers only the viewed session, and updates title a
   expect(await screen.findByRole('heading', { level: 1, name: session.title })).toBeInTheDocument();
   await waitFor(() => expect(JSON.parse(localStorage.getItem('delegate.opened')!)).toEqual([session.session_id]));
   expect(document.title).toBe('(4 running) Delegate');
-  expect(await screen.findAllByText('Delegate console · 9.8.7-test')).toHaveLength(2);
+  expect(await screen.findAllByText('Delegate console · 9.8.7-test')).toHaveLength(1);
   act(() => { location.hash = '#/'; fireEvent(window, new HashChangeEvent('hashchange')); });
   expect(await screen.findByRole('heading', { name: 'Now' })).toBeInTheDocument();
   expect(screen.getAllByRole('link', { name: 'Overview' })[0]).toHaveAttribute('aria-current', 'page');
@@ -55,7 +55,7 @@ it('redirects the ledger alias to Spend and serves spend fixtures locally', asyn
     expect(await screen.findByRole('heading', { name: 'Spend' })).toBeInTheDocument();
     await waitFor(() => expect(location.hash).toBe('#/spend'));
     const spend = await api.spend(7);
-    expect(spend.days).toBe(7); expect(spend.totals.in).toBeNull();
+    expect(spend.days).toBe(7); expect(spend.totals.in).toBe(1400);
   } finally { window.fetch = original; }
 });
 
@@ -104,4 +104,17 @@ it('parses durable command routes independently of the session ID', async () => 
   const { container } = render(<App/>);
   await waitFor(() => expect(container.querySelector('.selected-command')).toBeInTheDocument());
   expect(detail).toHaveBeenCalledWith(session.session_id, 0, expect.any(AbortSignal));
+});
+
+it('persists compact density and restores it on remount', async () => {
+  vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: 'test' });
+  vi.spyOn(api, 'overview').mockResolvedValue(overview);
+  const first = render(<App/>);
+  fireEvent.change(screen.getByLabelText('Density'), { target: { value: 'compact' } });
+  expect(document.documentElement).toHaveAttribute('data-density', 'compact');
+  expect(localStorage.getItem('delegate.density')).toBe('compact');
+  first.unmount();
+  render(<App/>);
+  expect(screen.getByLabelText('Density')).toHaveValue('compact');
+  await screen.findByRole('heading', { name: 'Now' });
 });

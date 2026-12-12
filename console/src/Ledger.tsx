@@ -3,12 +3,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Overview, Session, SessionRow } from './types';
 import { api } from './api';
 import { appendSession, end, live, modelLabel, start, steps } from './model';
+import { useVisibility } from './polling';
 import { coverage } from './geometry';
 interface Entry {
   key: string; title: string; total: number; observed: number; unobserved: number;
   commands: number; sessions: number; href?: string;
 }
 export function Ledger({ data }: { data: Overview }) {
+  const visible = useVisibility();
   const [percent, setPercent] = useState(false);
   const [details, setDetails] = useState<Record<string, Session>>({});
   const [error, setError] = useState(false);
@@ -17,7 +19,7 @@ export function Ledger({ data }: { data: Overview }) {
   const since = data.now - 7 * 86400;
   const rows = useMemo(() => data.rows.filter(row => end(row, data.now) >= since && start(row) <= data.now), [data]);
   useEffect(() => {
-    if (document.hidden) return;
+    if (!visible) return;
     const controller = new AbortController();
     const queue = rows.filter(row => cache.current.get(row.session_id)?.signature !== signature(row));
     setLoaded(rows.filter(row => cache.current.has(row.session_id)).length);
@@ -38,7 +40,7 @@ export function Ledger({ data }: { data: Overview }) {
     }
     void Promise.all([worker(), worker(), worker()]).then(() => { if (!controller.signal.aborted && !failed) setError(false); });
     return () => controller.abort();
-  }, [rows]);
+  }, [rows, visible]);
   const sessions: Entry[] = rows.map(row => {
     const detail = details[row.session_id];
     const values = coverage(row, detail?.activity ?? [], data.now, since);

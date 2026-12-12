@@ -1520,3 +1520,70 @@ button:focus-visible,summary:focus-visible,.range button:focus-visible{
 .diff-added{color:var(--ok)}
 .diff-removed{color:var(--bad)}
 .output-full pre{max-height:560px}
+
+:root{
+  --category-0:#496c9c;
+  --category-1:#8266a3;
+  --category-2:#348282;
+  --category-3:#9a698a;
+  --category-4:#76703e;
+  --category-5:#596c83
+}
+/* Preserve readable type and control targets when reducing spacing. */
+:root[data-density=compact] .page{padding-top:20px}
+:root[data-density=compact] .session-row{padding-top:6px;padding-bottom:6px}
+:root[data-density=compact] .conversation{padding-top:16px}
+:root[data-density=compact] .message,:root[data-density=compact] .command{margin-bottom:12px}
+:root[data-density=compact] .brief,:root[data-density=compact] .result{padding:16px}
+.usage-uncertain th{border-left:3px dashed var(--dim)}
+.spend-table button{font-size:inherit;white-space:normal}
+.spend-table:focus-visible{outline-offset:-3px}
+.session-row:focus-visible{outline-offset:-3px}
+@media(max-width:720px){
+  .workspace,.workspace>main,.page,.header-text,.reading,.spend-top>div{min-width:0;max-width:100%}
+  .spend-table{max-width:100%;overflow:auto;padding:4px}
+  .spend-top{flex-wrap:wrap}
+  .section-top{flex-wrap:wrap}
+  .header-text h1,.spend-legend li,.owner>summary{overflow-wrap:anywhere}
+  .lane-axis,.lane{grid-template-columns:110px minmax(0,1fr);gap:8px}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{transition:none!important}
+}
+.incomplete-segment{
+  outline:1px dashed var(--fg);
+  outline-offset:-2px
+}
+@media(prefers-color-scheme:dark){
+  :root:not([data-theme=light]){
+    --category-0:#92b4de;
+    --category-1:#b6a0d8;
+    --category-2:#83c5c5;
+    --category-3:#c99fb8;
+    --category-4:#bcb77f;
+    --category-5:#9aadc7
+  }
+}
+:root[data-theme=dark]{
+  --category-0:#92b4de;
+  --category-1:#b6a0d8;
+  --category-2:#83c5c5;
+  --category-3:#c99fb8;
+  --category-4:#bcb77f;
+  --category-5:#9aadc7
+}
+
+.spend-table th button{
+  border:0;
+  border-radius:0;
+  background:transparent;
+  padding:4px 0;
+  font-weight:inherit;
+  min-height:36px
+}
+.spend-table th button:hover:enabled{background:transparent;text-decoration:underline}
+.partial-day{
+  background:repeating-linear-gradient(135deg,var(--side),var(--side) 3px,var(--line) 3px,var(--line) 4px)
+}
+
+.sort-arrow{font-size:.75em;margin-left:4px;color:var(--dim)}
