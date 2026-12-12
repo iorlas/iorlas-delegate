@@ -15,6 +15,10 @@ ignore = [
 [lint.mccabe]
 max-complexity = 12
 
+[lint.pylint]
+max-branches = 12
+max-returns = 6
+
 [lint.per-file-ignores]
 # Ruff baseline: the findings that exist today, one entry per file and rule (ruff 0.17.2). tests/test_rules.py holds this table to
 # tests/rules_ratchet.json ("ruff_baseline"): an entry may be deleted when its last hit is fixed, never added.

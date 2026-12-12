@@ -39,9 +39,10 @@ export function coverage(row: SessionRow, items: Activity[], now: number, since:
   return { total: (to - from) / 60, observed: observed / 60, unobserved: (to - from - observed) / 60 };
 }
 export function turnSpeeds(turns: Turn[]) {
-  return turns.slice(1).flatMap((turn, i) => {
-    const elapsed = turn.at - turns[i].at;
-    if (!Number.isFinite(elapsed) || elapsed <= 0 || turn.out == null || !Number.isFinite(turn.out) || turn.out < 0) return [];
+  return turns.flatMap(turn => {
+    const elapsed = turn.duration;
+    const bad = elapsed == null || !Number.isFinite(turn.at) || !Number.isFinite(elapsed) || elapsed <= 0;
+    if (bad || turn.out == null || !Number.isFinite(turn.out) || turn.out < 0) return [];
     const speed = turn.out / elapsed;
     return Number.isFinite(speed) ? [{ at: turn.at, speed }] : [];
   });

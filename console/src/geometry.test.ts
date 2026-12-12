@@ -36,7 +36,9 @@ describe('shared timeline geometry', () => {
   });
   it('uses successive real token events, ignoring zero-time intervals and the first event', () => {
     expect(turnSpeeds([
-      { at: 0, in: 1, cached: 0, out: 999 }, { at: 10, in: 1, cached: 0, out: 100 }, { at: 10, in: 1, cached: 0, out: 100 },
+      { model: "", usage_incomplete: false, duration: null, at: 0, in: 1, cached: 0, out: 999 },
+      { model: "", usage_incomplete: false, duration: 10, at: 10, in: 1, cached: 0, out: 100 },
+      { model: "", usage_incomplete: false, duration: null, at: 10, in: 1, cached: 0, out: 100 },
     ])).toEqual([{ at: 10, speed: 10 }]);
   });
 });
@@ -57,15 +59,16 @@ describe('incremental activity', () => {
 
 it.each([null, NaN, Infinity, -1])('excludes invalid or unknown output %s from speed samples', out => {
   expect(turnSpeeds([
-    { at: 0, in: 0, cached: 0, out: 0 },
-    { at: 10, in: 0, cached: 0, out },
+    { model: "", usage_incomplete: false, duration: null, at: 0, in: 0, cached: 0, out: 0 },
+    { model: "", usage_incomplete: false, duration: 10, at: 10, in: 0, cached: 0, out },
   ])).toEqual([]);
 });
 it('keeps measured zero speed and excludes nonfinite intervals and ratios', () => {
-  const turn = { in: 0, cached: 0, out: 0 };
-  expect(turnSpeeds([{ ...turn, at: 0 }, { ...turn, at: 10 }])).toEqual([{ at: 10, speed: 0 }]);
-  expect(turnSpeeds([{ ...turn, at: 0 }, { ...turn, at: Infinity }])).toEqual([]);
-  expect(turnSpeeds([{ ...turn, at: 0 }, { ...turn, at: Number.MIN_VALUE, out: Number.MAX_VALUE }])).toEqual([]);
+  const turn = { model: "", usage_incomplete: false, duration: 10, in: 0, cached: 0, out: 0 };
+  expect(turnSpeeds([{ ...turn, at: 0, duration: null }, { ...turn, at: 10 }])).toEqual([{ at: 10, speed: 0 }]);
+  expect(turnSpeeds([{ ...turn, at: 0, duration: null }, { ...turn, at: Infinity }])).toEqual([]);
+  const tiny = { ...turn, at: Number.MIN_VALUE, duration: Number.MIN_VALUE, out: Number.MAX_VALUE };
+  expect(turnSpeeds([{ ...turn, at: 0, duration: null }, tiny])).toEqual([]);
 });
 
 it('keeps the first activity line as the durable command number through completion', () => {

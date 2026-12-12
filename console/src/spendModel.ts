@@ -1,19 +1,23 @@
 import type { SpendRow } from './types';
 export type Grouping = 'model' | 'role' | 'owner_label';
-interface SpendGroup extends Pick<SpendRow, 'in' | 'cached' | 'out'> { label: string; sessions: number }
-export function percent(part: number, total: number) {
-  return total > 0 ? Math.min(100, Math.max(0, part / total * 100)) : 0;
+interface SpendGroup extends Pick<SpendRow, 'in' | 'cached' | 'out' | 'usage_incomplete'> { label: string; sessions: number }
+export function percent(part: number | null, total: number | null) {
+  return part === null || total === null ? null : total > 0 ? Math.min(100, Math.max(0, part / total * 100)) : 0;
 }
-export function volume(tokens: Pick<SpendRow, 'in' | 'cached' | 'out'>) { return tokens.in + tokens.out; }
+export function add(a: number | null, b: number | null) { return a === null || b === null ? null : a + b; }
+export function volume(tokens: Pick<SpendRow, 'in' | 'cached' | 'out'>) { return add(tokens.in, tokens.out); }
 export function groupSpend(rows: SpendRow[], by: Grouping): SpendGroup[] {
   const groups = new Map<string, SpendGroup>();
   for (const row of rows) {
     const label = by === 'model' ? `${row.harness} / ${row.model}` : row[by] || 'unknown';
-    const group = groups.get(label) ?? { label, sessions: 0, in: 0, cached: 0, out: 0 };
-    for (const field of ['sessions', 'in', 'cached', 'out'] as const) group[field] += row[field];
+    const group = groups.get(label) ?? { label, sessions: 0, in: 0, cached: 0, out: 0, usage_incomplete: false };
+    group.sessions += row.sessions;
+    group.usage_incomplete = group.usage_incomplete === true || row.usage_incomplete === true ? true
+      : group.usage_incomplete == null || row.usage_incomplete == null ? null : false;
+    for (const field of ['in', 'cached', 'out'] as const) group[field] = add(group[field], row[field]);
     groups.set(label, group);
   }
-  return [...groups.values()].sort((a, b) => volume(b) - volume(a) || a.label.localeCompare(b.label));
+  return [...groups.values()].sort((a, b) => (volume(b) ?? -1) - (volume(a) ?? -1) || a.label.localeCompare(b.label));
 }
 export function calendarDays(now: number, days: number) {
   const date = new Date(now * 1000);

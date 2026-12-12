@@ -31,15 +31,17 @@
       "harness": "claude",
       "owner_label": "Research",
       "sessions": 1,
-      "in": 0,
-      "cached": 0,
-      "out": 0
+      "in": null,
+      "cached": null,
+      "out": null,
+      "usage_incomplete": true
     }
   ],
   "totals": {
-    "in": 1400,
-    "cached": 700,
-    "out": 300,
-    "sessions": 4
+    "in": null,
+    "cached": null,
+    "out": null,
+    "sessions": 4,
+    "usage_incomplete": true
   }
 }

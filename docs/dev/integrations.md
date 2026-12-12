@@ -25,9 +25,9 @@ Each attempt saves its outcome, vendor ref, usage and transcript information. A 
 result and is instructed to inspect any partial work before continuing. Resume pins the last selected harness/model/ref;
 it does not reroute. Generic OpenCode has an empty model suggestion (native default); named providers retain fixed IDs.
 
-Pi uses any-agent 0.26.0's `PiHarness` and `PiAccess(trust_project=False)`. All shelf sources share the immutable
-`any-agent-v0.26.0` tag: it contains the latest tagged app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
-process-lock 0.6.0 and stream-proc 0.20.0, keeping workspace dependency sources coherent.
+Pi uses any-agent 0.27.0's `PiHarness` and `PiAccess(trust_project=False)`. All shelf sources share the immutable
+`any-agent-v0.27.0` tag: it contains the latest tagged app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
+process-lock 0.6.0, stream-proc 0.20.0 and any-shell-policy 0.2.1, keeping workspace dependency sources coherent.
 `model="pi"` selects the native provider/model; `model="pi:provider/model-id"` passes that id through unchanged.
 Pi is absent from default tiers. An explicit request outside configured tiers starts with Pi and falls back within the role's tier.
 Readiness finds the executable through the injected PATH and calls `require_pin(HarnessPin(kind="pi", version="1.8.0"), ...)`,
@@ -106,8 +106,14 @@ Rows include every live session or session created within 30 days, newest first,
 `GET /api/session?id=<32 hex>&after=<line index>` adds full answer, brief (max 32,000 characters), activity, `next`, `capped`,
 transcript, session directory and per-turn tokens. Offsets count complete physical lines, including corrupt lines; torn tails retry.
 `capped` reports the worker's activity capture cap. Codex turns come only from result transcript paths, cached by path/mtime/size;
-speed uses the seven-day median of output tokens divided by time since the previous valid token-count event, with sample count.
-The first valid event supplies the time baseline; shared resumed transcripts contribute once.
+any-agent 0.27.0 owns `rollout_turns` parsing, repeated-total deduplication, per-report model attribution and measured durations.
+Speed uses the seven-day median of output tokens divided by each report’s positive duration, with sample count;
+this includes tool/idle time. Missing durations or output supply no sample; shared resumed transcripts contribute once.
+Quota discovery and labels stay in delegate; `quota_windows` validates each window independently and delegate selects the newest
+event timestamp across discovered tails. Invalid/nonfinite windows disappear; unreadable rollouts are skipped.
+Workers project `Summary.usage()` into per-attempt tokens and `usage_incomplete`. Registry and spend use `sum_usage`: any missing
+count makes that aggregate field null. Explicit incomplete usage keeps measured lower bounds and its marker; unknown
+completeness remains null. The console displays unknown counts/shares and labels incomplete lower bounds.
 Issues use the [console API contract](console-api.md) thresholds; global quota issues carry an empty `session` id.
 `POST /api/stop` remains `{"session":"<id>"}` with an explicit same-origin header; there is no browser resume endpoint.
 The HTML snapshot endpoint and Python HTML renderer are removed.

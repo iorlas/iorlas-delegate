@@ -7,13 +7,14 @@ import time
 from collections import defaultdict
 from datetime import datetime, timedelta
 from functools import lru_cache
-from itertools import pairwise
 from pathlib import Path
 from statistics import median
 
+from any_agent import RolloutTurn, rollout_turns, sum_usage
+
 from . import evidence, quota
 from .jsonl import complete_records
-from .registry import Record, Registry, owner_label
+from .registry import Record, Registry, owner_label, token_counts, usage
 
 ACTIVE = {"running", "launching"}
 DAY = 86400
@@ -56,48 +57,19 @@ def number(value: object) -> float:
     return float(value) if isinstance(value, (int, float)) and math.isfinite(value) else 0.0
 
 
-def timestamp(value: object) -> float:
-    if isinstance(value, str):
-        try:
-            return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
-        except ValueError:
-            return 0.0
-    return number(value)
-
-
 @lru_cache(maxsize=512)
-def rollout(path: Path, signature: tuple[int, int]) -> list[Record]:
-    """Codex's per-turn last_token_usage, tolerating unrelated, corrupt and incomplete rollout events."""
-    turns = []
-    try:
-        with path.open("rb") as stream:
-            for line in stream:
-                if not line.endswith(b"\n"):
-                    continue
-                try:
-                    event = json.loads(line)
-                    payload = event["payload"]
-                    usage = payload["info"]["last_token_usage"]
-                    at = timestamp(event.get("timestamp"))
-                    if payload.get("type") != "token_count" or not isinstance(usage, dict) or not at:
-                        continue
-                    turns.append({"at": at, "in": usage.get("input_tokens"), "cached": usage.get("cached_input_tokens"),
-                                  "out": usage.get("output_tokens")})
-                except (ValueError, KeyError, TypeError, AttributeError):
-                    continue
-    except FileNotFoundError:
-        pass
-    return turns
+def rollout(path: Path, signature: tuple[int, int]) -> tuple[RolloutTurn, ...]:
+    return rollout_turns(path)
 
 
-def turns(row: Record) -> list[Record]:
+def turns(row: Record) -> tuple[RolloutTurn, ...]:
     path = row.get("transcript", {}).get("path")
     if row.get("harness") != "codex" or not path:
-        return []
+        return ()
     try:
         return rollout(Path(path), stamp(Path(path)))
     except OSError:
-        return []
+        return ()
 
 
 def speed(rows: list[Record], now: float) -> list[Record]:
@@ -108,12 +80,10 @@ def speed(rows: list[Record], now: float) -> list[Record]:
         if not path or path in seen:
             continue
         seen.add(path)  # resumed workers can refer to the same growing rollout
-        series = turns(row)
-        for previous, turn in pairwise(series):
-            elapsed = turn["at"] - previous["at"]
-            valid_output = isinstance(turn["out"], (int, float)) and math.isfinite(turn["out"]) and turn["out"] >= 0
-            if now - 7 * DAY <= turn["at"] <= now and elapsed > 0 and valid_output:
-                samples[(row.get("actual_model") or row.get("model") or "default", row["harness"])].append(turn["out"] / elapsed)
+        for turn in turns(row):
+            if now - 7 * DAY <= turn.at <= now and turn.duration and turn.usage.output is not None:
+                model = turn.model or row.get("actual_model") or row.get("model") or "default"
+                samples[(model, row["harness"])].append(turn.usage.output / turn.duration)
     return [{"model": model, "harness": harness, "tokens_per_s": median(values), "turns": len(values), "window_days": 7}
             for (model, harness), values in sorted(samples.items())]
 
@@ -140,27 +110,34 @@ class Data:
         today = datetime.fromtimestamp(now).date()
         since = today - timedelta(days=days - 1)
         groups: dict[tuple[str, ...], Record] = {}
-        totals: Record = dict.fromkeys(("in", "cached", "out", "sessions"), 0)
+        sessions = 0
+        usages = []
         for session in self.sessions():
             day = datetime.fromtimestamp(session["created_at"]).date()
             if not since <= day <= today or session["created_at"] > now:
                 continue
-            totals["sessions"] += 1
+            sessions += 1
             seen = set()
             for attempt in session.get("attempts") or [session]:
                 key = (day.isoformat(), session.get("role") or "unknown",
                        attempt.get("actual_model") or attempt.get("model") or "default",
                        attempt["harness"], owner_label(session))
                 row = groups.setdefault(key, dict(zip(("day", "role", "model", "harness", "owner_label"), key, strict=True))
-                                        | dict.fromkeys(("sessions", "in", "cached", "out"), 0))
+                                        | {"sessions": 0, "usages": []})
                 if key not in seen:
                     row["sessions"] += 1
                     seen.add(key)
-                for field in ("in", "cached", "out"):
-                    value = max(0, number((attempt.get("tokens") or {}).get(field)))
-                    row[field] += value
-                    totals[field] += value
-        return {"now": now, "days": days, "rows": [groups[key] for key in sorted(groups)], "totals": totals}
+                used = usage(attempt)
+                row["usages"].append(used)
+                usages.append(used)
+        rows = []
+        for key in sorted(groups):
+            row = groups[key].copy()
+            used = sum_usage(row.pop("usages"))
+            rows.append(row | token_counts(used) | {"usage_incomplete": used.incomplete})
+        total = sum_usage(usages)
+        return {"now": now, "days": days, "rows": rows,
+                "totals": token_counts(total) | {"sessions": sessions, "usage_incomplete": total.incomplete}}
 
     def file(self, row: Record, name: str) -> Path:
         return self.registry.safe(Path(row["session_dir"]) / name)
@@ -183,6 +160,7 @@ class Data:
             "owner_label": owner_label(raw), "title": raw.get("title") or self.brief(raw, 60),
             "stop_requested": bool(raw.get("stop_requested")),
             "last_activity_at": summary["last_activity_at"] or raw.get("started_at") or raw["created_at"],
+            "usage_incomplete": raw.get("usage_incomplete"),
             "tokens": {key: tokens.get(key) for key in ("in", "cached", "out")} if any(v is not None for v in tokens.values()) else None,
             "commands": summary["commands"],
             "problems": (([evidence.failure_text(raw["outcome"])] if raw.get("outcome") else [])
@@ -212,7 +190,8 @@ class Data:
             "brief": self.brief(raw), "answer": result.get("summary", {}).get("text") or "",
             "activity": [activity_item(item) for item in items], "next": next_line,
             "capped": bool(result.get("activity_capped")), "transcript": raw["transcript"],
-            "session_dir": raw["session_dir"], "turns": turns(raw), "attempts": raw["attempts"],
+            "session_dir": raw["session_dir"], "turns": [{"at": t.at, **token_counts(t.usage), "model": t.model,
+                       "duration": t.duration, "usage_incomplete": t.incomplete} for t in turns(raw)], "attempts": raw["attempts"],
         }
 
 

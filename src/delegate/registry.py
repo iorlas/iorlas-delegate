@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from any_agent import Summary, Usage, sum_usage
 from app_dirs import data_dir
 from atomic_io import atomic_write_json, atomic_write_text
 from process_lock import ProcessLock
@@ -48,23 +49,23 @@ def unreported(row: Record, since: float) -> bool:
     return bool(row["state"] in TERMINAL and ended and ended > since and ended >= time.time() - 7 * 86400 and not row["reported"])
 
 
-def usage(result: Record) -> Record:
-    return result.get("summary", {}).get("res", {}).get("tokens") or {}
+def usage(result: Record) -> Usage | None:
+    return Summary(res={"tokens": result["tokens"], "usage_incomplete": result.get("usage_incomplete")}
+                   if "tokens" in result else result.get("summary", {}).get("res", {})).usage()
 
 
-def token_totals(result: Record) -> Record:
-    attempts = result.get("attempts") or [result]
-    totals = {}
-    for key in ("in", "cached", "out"):
-        values = [usage(attempt)[key] for attempt in attempts if usage(attempt).get(key) is not None]
-        totals[key] = sum(values) if values else None
-    return totals
+def token_counts(used: Usage) -> Record:
+    return {"in": used.input, "cached": used.cached, "out": used.output}
+
+
+def total_usage(result: Record) -> Usage:
+    return sum_usage(usage(attempt) for attempt in result.get("attempts") or [result])
 
 
 def attempt_rows(result: Record) -> Records:
     return [{"harness": a.get("harness"), "model": a.get("actual_model") or a.get("model") or "default",
              "state": a.get("state"), "reason": (a.get("outcome") or {}).get("reason"),
-             "tokens": {key: usage(a).get(key) for key in ("in", "cached", "out")}}
+             "tokens": token_counts(usage(a) or Usage()), "usage_incomplete": (usage(a) or Usage()).incomplete}
             for a in result.get("attempts", [])]
 
 
@@ -203,7 +204,8 @@ class Registry:
                     "answer_preview": (result.get("summary", {}).get("text") or "")[:300],
                     "outcome": result.get("outcome"),
                     "full_answer": str(result_path) if len(result.get("summary", {}).get("text") or "") > ANSWER else None,
-                    "tokens": result.get("tokens") or token_totals(result),
+                    "tokens": result.get("tokens") or token_counts(total_usage(result)),
+                    "usage_incomplete": result.get("usage_incomplete"),
                     "attempts": attempt_rows(result),
                     "turns": result.get("summary", {}).get("res", {}).get("turns"),
                 }
@@ -297,7 +299,8 @@ class Registry:
         return [item for _, item in records]
 
     def finish(self, directory: Path, result: Record) -> None:
-        result = result | {"tokens": token_totals(result)}
+        used = total_usage(result)
+        result = result | {"tokens": token_counts(used), "usage_incomplete": used.incomplete}
         with _MUTEX, self.lock(directory):
             state = self.read(directory, "state.json")
             state.update(

@@ -5,7 +5,7 @@ export interface SessionRow {
   state: State; host: string; harness: string; model: string; actual_model: string | null;
   requested: string | null; effort: string; role: string; created_at: number;
   started_at: number | null; ended_at: number | null; stop_requested: boolean;
-  last_activity_at: number | null; tokens: Tokens | null;
+  last_activity_at: number | null; usage_incomplete?: boolean | null; tokens: Tokens | null;
   commands: { total: number; failed: number }; problems: string[];
 }
 interface QuotaWindow { label: string; used: number; resets_at: number | null }
@@ -21,7 +21,7 @@ export interface Activity {
   n: number; k: 'message'|'command'; s: 'running'|'finished'; t: string;
   at: number; d?: number; x?: number | null; id?: string; o?: string; cut?: boolean; reason?: Reason; w?: number;
 }
-export interface Turn extends Tokens { at: number }
+export interface Turn extends Tokens { at: number; model: string; duration: number | null; usage_incomplete: boolean }
 export interface Session extends SessionRow {
   attempts?: Attempt[]; brief: string; answer: string; activity: Activity[]; next: number; capped: boolean;
   transcript: { path: string | null; unavailable: string | null }; session_dir: string; turns: Turn[];
@@ -30,9 +30,9 @@ export interface StopReport { survivors: number[]; uncertain: boolean }
 
 interface Attempt {
   harness: string; model: string; state: State; reason: string | null;
-  tokens: Tokens;
+  tokens: Tokens; usage_incomplete?: boolean | null;
 }
-interface ReportedTokens { in: number; cached: number; out: number }
+interface ReportedTokens extends Tokens { usage_incomplete?: boolean | null }
 export interface SpendRow extends ReportedTokens {
   day: string; role: string; model: string; harness: string; owner_label: string; sessions: number;
 }

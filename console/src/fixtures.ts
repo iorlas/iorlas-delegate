@@ -1,8 +1,8 @@
 import overviewFixture from '../fixtures/overview.json';
 import sessionFixture from '../fixtures/session.json';
 import spendFixture from '../fixtures/spend.json';
-import { calendarDays } from './spendModel';
-import type { Overview, Session } from './types';
+import { add, calendarDays } from './spendModel';
+import type { Overview, Session, SpendData } from './types';
 import { live, start } from './model';
 // Opt-in development only. All timestamps move together so the sample remains useful.
 export function installFixtures() {
@@ -45,8 +45,12 @@ export function installFixtures() {
       const rows = spendFixture.rows.map(row => ({ ...row,
         day: calendarDays(Date.now() / 1000, 2)[row.day === '2026-12-12' ? 1 : 0],
       })).filter(row => dates.includes(row.day));
-      const totals = { in: 0, cached: 0, out: 0, sessions: 0 };
-      for (const row of rows) for (const key of ['in', 'cached', 'out', 'sessions'] as const) totals[key] += row[key];
+      const totals: SpendData["totals"] = { in: 0, cached: 0, out: 0, sessions: 0 };
+      for (const row of rows) {
+        totals.sessions += row.sessions;
+        for (const key of ['in', 'cached', 'out'] as const) totals[key] = add(totals[key], row[key]);
+      }
+      totals.usage_incomplete = rows.some(row => row.usage_incomplete === true) ? true : null;
       return json({ now: Date.now() / 1000, days, rows, totals });
     }
     if (url.pathname === '/api/session') {

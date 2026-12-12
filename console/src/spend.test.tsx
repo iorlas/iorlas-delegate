@@ -26,7 +26,8 @@ it('renders a labeled daily chart, cached percentages, quota and grouping contro
   render(<Spend overview={overview as Overview}/>);
   expect(await screen.findByRole('rowheader', { name: 'codex / sol' })).toBeInTheDocument();
   expect(screen.getByText('1,000 (60.0% cached)')).toBeInTheDocument();
-  expect(screen.getByText('70.6%')).toBeInTheDocument();
+  expect(screen.getAllByText('unknown').length).toBeGreaterThan(0);
+  expect(screen.getByText(/4 sessions · unknown tokens/)).toBeInTheDocument();
   expect(screen.getByText('observed limit use, not cost')).toBeInTheDocument();
   expect(screen.getAllByRole('progressbar')[0]).toHaveAttribute('value', '38');
   expect(screen.getByText('62% remaining')).toBeInTheDocument();
@@ -46,4 +47,22 @@ it('renders empty usage and unavailable quota honestly', async () => {
   render(<Spend overview={{ ...overview, quota: null } as Overview}/>);
   expect(await screen.findByText('No sessions in this period.')).toBeInTheDocument();
   expect(screen.getByText('Limit data unavailable')).toBeInTheDocument();
+});
+
+it('propagates missing fields through regrouping and preserves measured zero', () => {
+  const rows = [fixture.rows[0], { ...fixture.rows[0], in: null, cached: 0, out: 0 }];
+  expect(groupSpend(rows, 'model')[0]).toMatchObject({ in: null, cached: 600, out: 200 });
+  expect(volume(groupSpend(rows, 'model')[0])).toBeNull();
+  expect(percent(null, 100)).toBeNull();
+  expect(percent(0, 100)).toBe(0);
+});
+
+it('labels reported counts from incomplete attempts as lower bounds', async () => {
+  vi.spyOn(api, 'spend').mockResolvedValue({ ...fixture,
+    rows: [{ ...fixture.rows[0], usage_incomplete: true }],
+    totals: { ...fixture.rows[0], usage_incomplete: true },
+  });
+  render(<Spend overview={overview as Overview}/>);
+  expect(await screen.findByText('200 · incomplete (lower bound)')).toBeInTheDocument();
+  expect(screen.getByText(/1,200 reported tokens · incomplete/)).toBeInTheDocument();
 });

@@ -199,7 +199,7 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
           </tr></thead><tbody>{session.attempts.map((attempt, i) => <tr key={i}>
             <td>{attempt.harness}</td><td>{attempt.model}</td><td>{attempt.state}</td><td>{attempt.reason ?? '—'}</td>
             <td>{attempt.tokens.in ?? 'unknown'} in ({attempt.tokens.cached ?? 'unknown'} cached)
-              {' / '}{attempt.tokens.out ?? 'unknown'} out</td>
+              {' / '}{attempt.tokens.out ?? 'unknown'} out{attempt.usage_incomplete === true ? ' · incomplete (lower bound)' : ''}</td>
           </tr>)}</tbody></table></section>}
         <TurnChart session={session}/>
         <footer className="plain-footer">

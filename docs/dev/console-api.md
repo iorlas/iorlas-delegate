@@ -7,7 +7,7 @@ The React console (console/, built to console/dist, committed) is the only clien
 - `GET /api/ping` -> `{"root": "<data dir>", "version": "<plugin version>"}` (liveness probe used by `reachable()`; cheap).
 - `GET /api/overview` -> `{"now", "root", "quota", "rows", "speed", "issues", "history_truncated", "history_omitted"}`:
   - `quota`: as `quota.snapshot` gives today (Codex windows, used_percent, resets_at, label) or `null`.
-  - `rows`: every live session (running or launching), plus the newest 500 non-live sessions created in the last 30 days, combined newest first. Row fields: `session_id, parent_id, owner_label, title, state, host, harness, model, actual_model, requested, effort, role, created_at, started_at, ended_at, stop_requested, last_activity_at, tokens {in, cached, out} | null, commands {total, failed}, problems [str]`. `title` falls back to the first 60 characters of the brief.
+  - `rows`: every live session (running or launching), plus the newest 500 non-live sessions created in the last 30 days, combined newest first. Row fields: `session_id, parent_id, owner_label, title, state, host, harness, model, actual_model, requested, effort, role, created_at, started_at, ended_at, stop_requested, last_activity_at, tokens {in, cached, out} | null, usage_incomplete (bool|null), commands {total, failed}, problems [str]`. `title` falls back to the first 60 characters of the brief.
   - `history_truncated`: true when eligible history exceeds 500; `history_omitted`: the number of eligible history rows omitted
     (zero when complete). Active sessions never consume the history limit. History shows a quiet omission note.
   - `speed`: `[{"model","harness","tokens_per_s","turns","window_days": 7}]`, rolling per-model median of output-tokens-per-second over real turns in the last 7 days; omitted model = no data. Never from benchmarks.
@@ -18,17 +18,20 @@ The React console (console/, built to console/dist, committed) is the only clien
   malformed or repeated values return 400. Includes today and the preceding `days - 1` local calendar days, by session creation
   date (future sessions excluded). Uses the same one-second registry snapshot as overview; no separate disk scan per spend poll.
   Unlike overview's display cap, spend covers all sessions in the requested period.
-  - `rows`: `[{"day": "YYYY-MM-DD", "role", "model", "harness", "owner_label", "sessions", "in", "cached", "out"}]`.
+  - `rows`: `[{"day": "YYYY-MM-DD", "role", "model", "harness", "owner_label", "sessions", "in", "cached", "out", "usage_incomplete"}]`.
     Usage is attributed to each attempt's actual model (requested model when unavailable), including failed attempts.
     Missing role is `unknown`, missing model is `default`; owner uses the overview label. A session counts once per distinct
     day/role/model/harness/owner group, including when it reports no usage. Repeated attempts in the same group count once.
-  - `totals`: `{"in", "cached", "out", "sessions"}`. Sessions are distinct across the whole response, so summing group sessions
+  - `totals`: `{"in", "cached", "out", "sessions", "usage_incomplete"}`. Sessions are distinct across the whole response, so summing group sessions
     can exceed the total when fallback spans models. Client regrouping sums group memberships and labels that limitation.
-    Missing usage adds zero tokens. Input includes cached input; chart solid segments are uncached input + output,
-    with cached input drawn lighter. Share uses all input + output tokens, with a zero denominator producing 0%.
+    Token fields are numbers or null: a missing count in any included attempt makes that field null.
+    `usage_incomplete` is true when any attempt is incomplete or missing, null when completeness is unknown, otherwise false.
+    Explicit incomplete counts remain lower bounds and the client labels them. Empty usage is unknown. Input includes cached input; chart solid segments are uncached input + output,
+    with cached input drawn lighter. Unknown volumes have no numeric bar; daily labels, totals, cache shares and total shares
+    display `unknown` when an operand is null. Measured zero remains zero (a zero denominator produces 0%).
   - Tokens only; no currency conversion. The adjacent Codex meter comes from overview and is labeled
     `observed limit use, not cost`, including its observation age. No reserve policy or quota enforcement is inferred.
-- `GET /api/session?id=<32 hex>&after=<n>` -> the row plus `{"brief" (full, max 32000), "answer" (full closing text or ""), "activity": [item...], "next": <int>, "capped": bool, "transcript": {"path"|null, "unavailable"|null}, "session_dir", "attempts": [{"harness", "model", "state", "reason", "tokens": {"in", "cached", "out"}}], "turns": [{"at","in","cached","out"}]}`. `activity` items are the parsed activity.jsonl lines after offset `after` (a line index; default 0), each with its line index `n`; `next` is the offset to pass next time (incremental polling; the client appends). Unknown id 404 `{"error": "unknown session"}`; malformed id 400.
+- `GET /api/session?id=<32 hex>&after=<n>` -> the row plus `{"brief" (full, max 32000), "answer" (full closing text or ""), "activity": [item...], "next": <int>, "capped": bool, "transcript": {"path"|null, "unavailable"|null}, "session_dir", "attempts": [{"harness", "model", "state", "reason", "tokens": {"in", "cached", "out"}, "usage_incomplete"}], "turns": [{"at","in","cached","out","model","duration","usage_incomplete"}]}`. `activity` items are the parsed activity.jsonl lines after offset `after` (a line index; default 0), each with its line index `n`; `next` is the offset to pass next time (incremental polling; the client appends). Unknown id 404 `{"error": "unknown session"}`; malformed id 400.
 - `POST /api/stop` `{"session"}` unchanged.
 - No resume route (design decision).
 - Client GET requests have a 10-second deadline, including response body decoding. Failed polls show a Disconnected notice
@@ -39,12 +42,15 @@ The React console (console/, built to console/dist, committed) is the only clien
 `k` (message|command), `s` (running|finished), `t`, `at` (start), `d` (ms, finished command), `x` (exit code|null), `id`, `o` (output tail, <=1500 chars, optional), `cut` (bool), `reason` (ok|failed|denied|crashed|missing_tool|missing_file|network|no_match|differs|false), `w` (any-agent's gap field, optional), `n` (line index, added by the server).
 
 ## Turns
-`turns` come from the Codex rollout's per-turn `token_count` events (`last_token_usage`), empty list when the transcript is missing or the harness gives none. Speed of a turn = output tokens / seconds since the previous event.
+`turns` come from the Codex rollout's per-turn `token_count` events (`last_token_usage`), empty list when the transcript is missing or the harness gives none. any-agent’s `rollout_turns` deduplicates repeated running totals and reports each request’s preceding `turn_context` model.
+`duration` is seconds since the previous valid report (null for the first/nonpositive interval), including tool/idle time.
+Speed uses output / duration; the report’s model wins over session metadata. Invalid counts stay null; incomplete core
+counts set `usage_incomplete`.
 
 ## Attempt totals and navigation
 Session tokens in `result.json.tokens`, registry rows and API responses sum all recorded attempts, successful and failed.
 The final `summary` remains the final attempt's answer and usage; full attempt records retain their original summaries.
-Unknown token fields stay null in session detail; aggregate spend counts only reported values.
+Unknown token fields stay null in session detail; aggregate spend propagates missing counts as null. Session and attempt `usage_incomplete` markers are preserved alongside counts.
 The console route is `#/spend`; `#/ledger` redirects there. Command minutes coverage remains a collapsed section because
 it measures elapsed command coverage and unobserved time rather than tokens, fetching details only when opened.
 

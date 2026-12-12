@@ -10,7 +10,7 @@ import hermetic  # noqa: F401
 from delegate import quota
 
 
-def event(used: float, minutes: int = 10080, at: str = "2026-12-11T12:00:00Z") -> str:
+def event(used: object, minutes: int = 10080, at: str = "2026-12-11T12:00:00Z") -> str:
     limits = {"primary": {"used_percent": used, "window_minutes": minutes, "resets_at": 1797557833}, "secondary": None}
     return json.dumps({"timestamp": at, "type": "event_msg", "payload": {"type": "token_count", "rate_limits": limits}})
 
@@ -54,3 +54,15 @@ class Quota(unittest.TestCase):
         self.rollout("2026/12/11", "rollout-a.jsonl", event(70, at="2026-12-12T12:00:00Z"),
                      event(10), event(90, at="invalid"), event(99, at=""))
         self.assertEqual((quota.codex() or {})["windows"][0]["used"], 70)
+
+    def test_invalid_windows_disappear_without_losing_valid_secondary(self):
+        for bad in (True, -1, float("nan"), float("inf"), "40"):
+            with self.subTest(bad=bad):
+                raw = json.loads(event(bad))
+                raw["payload"]["rate_limits"]["secondary"] = {"used_percent": 0, "window_minutes": 60}
+                self.rollout("2026/12/11", "rollout-invalid.jsonl", json.dumps(raw))
+                self.assertEqual(quota.snapshot()["codex"]["windows"],
+                                 [{"label": "1 h", "used": 0, "resets_at": None}])
+
+    def test_unreadable_rollout_is_ignored(self):
+        self.assertEqual(quota.rollout_readings(Path(os.environ["CODEX_HOME"]) / "missing"), [])

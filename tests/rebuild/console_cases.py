@@ -117,7 +117,7 @@ class Console(unittest.TestCase):
             self.data.overview()
             result = self.data.spend(2)
             self.assertEqual(scan.call_count, 1)
-            self.assertEqual(result["totals"], {"in": 300, "cached": 90, "out": 30, "sessions": 2})
+            self.assertEqual(result["totals"], {"in": None, "cached": None, "out": None, "sessions": 2, "usage_incomplete": True})
             self.assertEqual([row["day"] for row in result["rows"]], ["2026-12-11", "2026-12-12", "2026-12-12"])
             self.assertEqual(result["rows"][0]["role"], "unknown")
             self.assertEqual(result["rows"][0]["sessions"], 1)
@@ -136,7 +136,7 @@ class Console(unittest.TestCase):
                 base | {"created_at": now + 1}]
         with patch("delegate.console.time.time", return_value=now), patch.object(self.data, "sessions", return_value=rows):
             result = self.data.spend(7)
-        self.assertEqual(result["totals"], {"in": 20, "cached": 6, "out": 4, "sessions": 1})
+        self.assertEqual(result["totals"], {"in": 20, "cached": 6, "out": 4, "sessions": 1, "usage_incomplete": None})
         self.assertEqual(result["rows"][0]["sessions"], 1)
 
     def test_spend_http_query_validation(self):
@@ -156,7 +156,8 @@ class Console(unittest.TestCase):
                                         command("two", "failed", "rg no_match", 1), command("three", "denied", "rg private", 1),
                                         {"k": "message", "t": "message", "at": NOW - 10}])
         row = self.overview()["rows"][0]
-        expected = set(console.FIELDS) | {"owner_label", "stop_requested", "last_activity_at", "tokens", "commands", "problems"}
+        expected = set(console.FIELDS) | {
+            "owner_label", "stop_requested", "last_activity_at", "tokens", "usage_incomplete", "commands", "problems"}
         self.assertEqual(set(row), expected)
         raw = self.registry.status(directory.name)
         for field in console.FIELDS:
@@ -278,7 +279,8 @@ class Console(unittest.TestCase):
         self.registry.finish(directory, {"state": "done", "actual_model": "actual", "transcript": {"path": str(path)}})
         row = self.registry.status(directory.name)
         detail = self.data.session(directory.name)
-        self.assertEqual(detail["turns"], [{"at": NOW - seconds, "in": 100, "cached": 50, "out": out}
+        self.assertEqual(detail["turns"], [{"at": NOW - seconds, "in": 100, "cached": 50, "out": out, "model": "",
+                                            "duration": None if seconds == 40 else 10, "usage_incomplete": False}
                                            for seconds, out in ((40, 1), (30, 100), (20, 300), (10, 200))])
         expected = [{"model": "actual", "harness": "codex", "tokens_per_s": 20, "turns": 3, "window_days": 7}]
         self.assertEqual(self.overview()["speed"], expected)
@@ -293,6 +295,18 @@ class Console(unittest.TestCase):
         self.assertEqual(self.data.session(directory.name)["turns"], [])
         self.assertEqual(self.overview()["speed"], [])
 
+    def test_speed_uses_report_models_and_deduplicates_running_totals(self):
+        directory = self.create()
+        path = directory / "rollout.jsonl"
+        first, second = token_event(NOW - 20, 10), token_event(NOW - 10, 100)
+        second["payload"]["info"]["total_token_usage"] = {"output_tokens": 110}
+        context = {"type": "turn_context", "payload": {"model": "reported"}}
+        path.write_text("".join(json.dumps(e) + "\n" for e in (first, context, second, second)))
+        row = self.registry.status(directory.name) | {"transcript": {"path": str(path)}, "actual_model": "fallback"}
+        self.assertEqual(len(console.turns(row)), 2)
+        self.assertEqual(console.speed([row, row], NOW), [
+            {"model": "reported", "harness": "codex", "tokens_per_s": 10, "turns": 1, "window_days": 7}])
+
     def test_speed_ignores_non_codex_invalid_durations_and_missing_usage(self):
         directory = self.create()
         path = directory / "rollout.jsonl"
@@ -302,7 +316,7 @@ class Console(unittest.TestCase):
         row = self.registry.status(directory.name) | {"transcript": {"path": str(path)}}
         self.assertEqual(console.speed([row], NOW), [{"model": "model", "harness": "codex", "tokens_per_s": 0,
                                                      "turns": 1, "window_days": 7}])
-        self.assertEqual(console.turns(row | {"harness": "claude"}), [])
+        self.assertEqual(console.turns(row | {"harness": "claude"}), ())
 
     def test_issues_all_kinds_and_exact_thresholds(self):
         directory = self.create(state="running")

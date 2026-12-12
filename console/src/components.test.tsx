@@ -162,7 +162,9 @@ it('hatches only proven overview tails and labels the state inside solid spans',
   expect(container.querySelector('rect[fill="url(#hatch)"]')).toHaveAttribute('width', '600');
 });
 it('counts measured turns, starts at zero, and draws proportional speed bars', () => {
-  const turns = [0, 10, 20, 30].map((at, i) => ({ at, in: 0, cached: 0, out: [0, 100, 200, 400][i] }));
+  const turns = [0, 10, 20, 30].map((at, i) => (
+    { at, model: "", duration: i ? 10 : null, usage_incomplete: false, in: 0, cached: 0, out: [0, 100, 200, 400][i] }
+  ));
   const { container } = render(<TurnChart session={{ ...session, turns }}/>);
   expect(screen.getByText(/3 measured turns from 4 token events/)).toHaveTextContent('few turns');
   expect(screen.getByText('40.0 tokens/s')).toBeInTheDocument();

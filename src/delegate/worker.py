@@ -22,7 +22,7 @@ from stream_proc import OwnedProcess, observe_owned, stop_pid
 
 from . import evidence, git, harnesses, policy, routing
 from .environment import LAUNCHER_ENV, without_launcher_env
-from .registry import _MUTEX, Record, Registry, Request, identity, owner_label
+from .registry import _MUTEX, Record, Registry, Request, identity, owner_label, token_counts
 
 
 def spawn(request: Request) -> str:
@@ -117,10 +117,13 @@ def attempt_result(raw: agent.RunOutcome, guard: policy.Filter) -> Record:
     if why and why.reason == "secrets" and guard.hit:
         why = why._replace(reason=guard.hit.reason)
     ref_value = summary.res.get("ref")
+    used = summary.usage() or agent.Usage()
     return {
         "state": "failed" if why else "done",
         "outcome": why._asdict() if why else None,
         "summary": asdict(summary),
+        "tokens": token_counts(used),
+        "usage_incomplete": used.incomplete,
         "actual_model": summary.model,
         "actual_effort": summary.effort,
         "harness_version": summary.harness_version,
