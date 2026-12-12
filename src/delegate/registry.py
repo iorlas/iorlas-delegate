@@ -166,6 +166,10 @@ class Registry:
                 | {
                     "session_dir": str(directory),
                     "transcript": result.get("transcript", {"path": None, "unavailable": "no result recorded"}),
+                    "problems": result.get("problems", []),
+                    "tokens": {key: (result.get("summary", {}).get("res", {}).get("tokens") or {}).get(key)
+                               for key in ("in", "cached", "out")},
+                    "turns": result.get("summary", {}).get("res", {}).get("turns"),
                 }
             )
 

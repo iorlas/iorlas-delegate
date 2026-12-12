@@ -6,7 +6,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import quota
+from . import evidence, quota
+from .evidence import tokens_text
 from .registry import Record, Registry, owner_label
 
 TEMPLATE = Path(__file__).with_name("panel.html").read_text()
@@ -37,7 +38,7 @@ def tail(row: Record) -> list[Record]:
             stream.seek(max(0, length - WINDOW))
             data = stream.read(WINDOW)
     except FileNotFoundError:
-        return []
+        length, data = 0, b""
     lines = data.splitlines(keepends=True)
     if length > WINDOW:
         lines = lines[1:]
@@ -46,9 +47,23 @@ def tail(row: Record) -> list[Record]:
         raw = line.decode("utf-8", "replace").rstrip()
         try:
             item = json.loads(raw)
-            found.append({k: v for k, v in item.items() if k in ("k", "s", "t", "at", "d", "x", "id")} | {"t": str(item["t"])[:1500]})
+            kept = {k: v for k, v in item.items() if k in ("k", "s", "t", "at", "d", "x", "id", "out", "out_cut", "reason")}
+            kept["t"] = str(item["t"])[:1500]
+            if item.get("k") == "command":
+                kept["result"] = evidence.command_result(item)
+            found.append(kept)
         except (ValueError, KeyError, TypeError, AttributeError):
             found.append({"k": "raw", "s": "", "t": raw[:1500]})
+    # Timeline caps messages, and a long JSON line may exceed WINDOW. The result holds the full final answer.
+    result = scoped.file(scoped.path(row["session_id"]), "result.json")
+    if result.exists():
+        text = json.loads(result.read_text()).get("summary", {}).get("text")
+        if text:
+            last = next((item for item in reversed(found) if item.get("k") == "message"), None)
+            if last is None:
+                found.append({"k": "message", "s": "finished", "t": text})
+            else:
+                last["t"] = text
     return found
 
 
@@ -82,6 +97,9 @@ FIELDS = (
     "supervisor",
     "worker",
     "transcript",
+    "problems",
+    "tokens",
+    "turns",
 )
 
 
@@ -91,6 +109,8 @@ def button(row: Record) -> str:
         + esc(row["session_id"])
         + '" data-state="'
         + esc(row["state"])
+        + '" title="'
+        + esc("; ".join(row.get("problems", [])))
         + '">'
         + EMOJI.get(row["state"], "•")
         + " "
@@ -100,7 +120,7 @@ def button(row: Record) -> str:
         + '" data-h="'
         + esc(f"{row['harness']}/{row.get('actual_model') or row['model'] or 'default'}")
         + '">'
-        + esc(row["state"])
+        + esc(row["state"] + tokens_text(row.get("tokens", {})))
         + "</small></button>"
     )
 
@@ -125,6 +145,7 @@ def snapshot(registry: Registry) -> str:
         entry["activity_path"] = str(Path(row["session_dir"]) / "activity.jsonl")
         entry["activity"] = tail(row)
         entry["brief_text"] = brief_text(row)
+        entry["tokens_text"] = tokens_text(row.get("tokens", {}))
         data.append(entry)
     payload = script_value({"rows": data, "at": time.time(), "quota": quota.snapshot()})
     fragment = (

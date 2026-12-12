@@ -35,3 +35,14 @@ class IsolatedCore(unittest.TestCase):
             check=False,
         )
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    def test_evidence_in_fresh_interpreter(self):
+        run = subprocess.run(
+            [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(Path(__file__).parent), "-p", "evidence_cases.py", "-v"],
+            env=dict(os.environ, PYTHONPATH=str(ROOT / "src")),
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)

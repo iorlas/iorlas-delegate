@@ -19,6 +19,7 @@ section#session{flex:1;min-width:0;display:flex;flex-direction:column;position:r
 .pill{border:1px solid var(--line);border-radius:999px;padding:1px 10px;font-size:12px;color:var(--dim);white-space:nowrap}.pill.run{color:var(--accent);border-color:var(--accent);animation:glow 2s ease-in-out infinite}.pill.ok{color:var(--ok);border-color:var(--ok)}.pill.bad{color:var(--bad);border-color:var(--bad)}.pill.warn{color:var(--warn);border-color:var(--warn)}
 @keyframes glow{50%{box-shadow:0 0 12px -2px var(--accent)}}
 .bar .sp{flex:1}.bar button{background:none;border:1px solid var(--line);border-radius:8px;color:var(--fg);font:inherit;font-size:13px;padding:3px 12px;cursor:pointer}.bar button:hover{background:var(--hover)}
+.bar .problems{color:var(--warn);font-size:12px;overflow-wrap:anywhere}
 .chat{flex:1;overflow:auto;padding:24px 0}.col{max-width:780px;margin:0 auto;padding:0 24px}
 .user{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 16px;margin:0 0 22px 60px;white-space:pre-wrap;overflow-wrap:anywhere}
 .msg{display:flex;gap:12px;margin:0 0 18px}.msg .ic{color:var(--accent);font-size:18px;line-height:1.5;flex:none;width:20px;text-align:center}.msg .body{min-width:0;overflow-wrap:anywhere}
@@ -32,6 +33,7 @@ details.tool.run{border-color:var(--accent)}details.tool .dot{width:8px;height:8
 .spin{display:flex;gap:10px;align-items:center;margin:6px 0 0 32px;color:var(--accent)}.spin b{font-weight:500;background:linear-gradient(90deg,var(--accent) 30%,#f4c7b5 50%,var(--accent) 70%);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shim 2s linear infinite}
 @keyframes shim{to{background-position:-200% 0}}.spin i{font-style:normal;display:inline-block;animation:turn 2.4s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}.spin span{color:var(--dim);font-size:12px}
 .end{margin:18px 0 0 32px;color:var(--dim);font-size:13px}.end.ok{color:var(--ok)}.end.bad{color:var(--bad)}
+.end.warn{color:var(--warn)}
 .note{margin:0 0 14px 32px;color:var(--warn);font-size:13px}
 .composer{padding:0 24px 18px}.composer .box{max-width:780px;margin:0 auto;display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 12px 10px 16px;color:var(--dim)}
 .composer .box span{flex:1}.composer button{border:0;border-radius:10px;background:var(--accent);color:#fff;font:inherit;font-size:13px;padding:6px 14px;cursor:pointer}.composer button[disabled]{background:var(--line);color:var(--dim);cursor:default}
@@ -45,7 +47,7 @@ details.tool .st i{font-style:normal;opacity:.7;margin-right:8px}
 <main id="root"><!--SNAPSHOT--></main></div>
 <script>
 let selected=decodeURIComponent(location.hash.slice(1))||null,info=false,rows=[],polling=false,stick=true,liveSince=0,verb=0,wasLive=new Set(),flash='';
-const seen={},opened=new Set(),root=document.getElementById('root'),top_=document.getElementById('top');
+const seen={},opened=new Map(),root=document.getElementById('root'),top_=document.getElementById('top');
 const EMOJI={launching:'🚀',running:'🟢',done:'✅',failed:'❌',stopped:'⏹️',interrupted:'⚠️',unknown:'❓'},LIVE=['launching','running'];
 const VERBS=['Pondering','Cogitating','Tinkering','Noodling','Spelunking','Percolating','Conjuring','Marinating','Untangling','Synthesizing'];
 function el(parent,tag,text,cls){const e=document.createElement(tag);if(text!==undefined&&text!=='')e.textContent=text;if(cls)e.className=cls;parent.append(e);return e;}
@@ -79,7 +81,13 @@ function show(){
     }
     el(q,'div','as of '+ago(info.at),'');
   }
-  root.querySelectorAll('aside small[data-at]').forEach(sm=>{sm.textContent=sm.parentElement.dataset.state+' · '+sm.dataset.h+' · '+ago(+sm.dataset.at);});
+  root.querySelectorAll('aside small[data-at]').forEach(sm=>{
+    const r=rows.find(r=>r.session_id===sm.parentElement.dataset.select);
+    const problems=r?.state==='done'&&r.problems?.length;
+    sm.textContent=(problems?'done with problems':sm.parentElement.dataset.state)+' · '+sm.dataset.h
+      +(r?.tokens_text||'')+' · '+ago(+sm.dataset.at);
+    if(problems)sm.style.color='var(--warn)';
+  });
   top_.className=live?'live':'';
   const side=document.getElementById('notice');if(side)side.textContent=live+' running · '+rows.length+' total · '+new Date(data.at*1000).toLocaleTimeString();
   root.querySelectorAll('[data-select]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.select===selected)));
@@ -88,7 +96,11 @@ function show(){
   view.replaceChildren();
   if(!row){el(view,'div','🫥 No sessions yet.\nAsk an agent to delegate something.','empty');return;}
   const bar=el(view,'div','','bar');el(bar,'h3',row.title||row.session_id);
-  el(bar,'span',(EMOJI[row.state]||'•')+' '+row.state,'pill '+(LIVE.includes(row.state)?'run':row.state==='done'?'ok':row.state==='failed'?'bad':'warn'));
+  const problems=row.problems||[],troubled=row.state==='done'&&problems.length;
+  el(bar,'span',troubled?'done with problems':(EMOJI[row.state]||'•')+' '+row.state,
+    'pill '+(troubled?'warn':LIVE.includes(row.state)?'run':row.state==='done'?'ok':row.state==='failed'?'bad':'warn'));
+  if(problems.length)el(bar,'span',problems.join('; '),'problems');
+  if(row.tokens_text)el(bar,'span',row.tokens_text.slice(3),'pill');
   el(bar,'span','🤖 '+row.harness+'/'+(row.actual_model||row.model||'default'),'pill');el(bar,'span','🧠 '+row.effort,'pill');
   el(bar,'span','👤 '+(row.owner||row.host||'unknown'),'pill');el(bar,'span','','sp');
   el(bar,'button',info?'📜 Chat':'ℹ️ Info').dataset.action='info';
@@ -100,12 +112,18 @@ function show(){
     const fresh=!first&&i>=was?' new':'';
     if(it.k==='command'){
       const run=it.s==='running',d=el(col,'details','','tool'+(run?' run':'')+fresh),key=row.session_id+':'+(it.id||i);
-      d.open=opened.has(key);d.addEventListener('toggle',()=>d.open?opened.add(key):opened.delete(key));
-      const sum=el(d,'summary');if(run)el(sum,'span','','dot');else el(sum,'span',it.x?'❌':'✔️');
+      const benign=['no match','differs','false'].includes(it.result),failed=!!it.result&&it.result!=='ok'&&!benign;
+      d.open=opened.has(key)?opened.get(key):failed;
+      d.addEventListener('toggle',()=>opened.set(key,d.open));
+      const sum=el(d,'summary');if(run)el(sum,'span','','dot');else el(sum,'span',failed?'❌':it.result==='ok'?'✔️':'•');
+      if(!run)el(sum,'span',it.result||'unknown','st');
       el(sum,'span',it.t.split('\n')[0],'cmd');const st=el(sum,'span','','st');if(it.at&&row.started_at)el(st,'i','+'+Math.max(0,Math.round(it.at-row.started_at))+'s');st.append(run?'running…':(it.d===undefined?'':it.d<1000?it.d+' ms':(it.d/1000).toFixed(1)+' s'));
       el(d,'pre',it.t);
+      el(d,'pre',it.out==null?'no output recorded':it.out||'(empty output)');
+      if(it.out_cut)el(d,'div','cut: showing the last 1500 characters','note');
     }else{
-      const last=i===lastMessage&&row.state==='done',m=el(col,'div','','msg'+fresh+(last?' result':''));el(m,'span',it.k==='message'?'✻':'•','ic');markdown(el(m,'div','','body'),it.t);
+      const last=i===lastMessage&&!LIVE.includes(row.state),m=el(col,'div','','msg'+fresh+(last?' result':''));
+      el(m,'span',it.k==='message'?'✻':'•','ic');markdown(el(m,'div','','body'),it.t);
       if(last){const c=el(m,'button','📋 Copy','copy');c.dataset.copy=it.t;}
     }
   });
@@ -114,7 +132,10 @@ function show(){
   if(row.state==='unknown')el(col,'p','❓ Completion is unknown. Ask the agent to inspect before resuming.','note');
   if(LIVE.includes(row.state)){
     liveSince=row.started_at||row.created_at;const s=el(col,'div','','spin');el(s,'i','✻');el(s,'b',VERBS[verb%VERBS.length]+'…','');el(s,'span','','t');tick();
-  }else if(row.state!=='interrupted'&&row.state!=='unknown')el(col,'div',(EMOJI[row.state]||'')+' '+row.state[0].toUpperCase()+row.state.slice(1)+' in '+elapsed(row,data.at)+'s','end '+(row.state==='done'?'ok':row.state==='failed'?'bad':''));
+  }else if(row.state!=='interrupted'&&row.state!=='unknown'){
+    const label=troubled?'Done with problems':(EMOJI[row.state]||'')+' '+row.state[0].toUpperCase()+row.state.slice(1);
+    el(col,'div',label+' in '+elapsed(row,data.at)+'s','end '+(troubled?'warn':row.state==='done'?'ok':row.state==='failed'?'bad':''));
+  }
   if(!items.length&&!LIVE.includes(row.state))el(col,'div','🫥 No activity was recorded.','end');
   const comp=el(view,'div','','composer'),box=el(comp,'div','','box');
   el(box,'span',LIVE.includes(row.state)?'Running detached… your agent can reply when it finishes':'Delegated run. Ask your agent to resume this session to continue');

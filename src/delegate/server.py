@@ -10,6 +10,7 @@ import shlex
 import signal
 import sys
 import tempfile
+import time
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from delegate import harnesses, routing, upgrade, worker
+from delegate.evidence import tokens_text
 from delegate.registry import _MUTEX, TERMINAL, Record, Registry, Request, owner_label
 from delegate.web import Manage
 
@@ -83,7 +85,22 @@ def describe(row: Record) -> str:
     asked = f" (asked {row['requested']})" if row.get("requested") else ""
     text = f"{row['session_id']} {row['state']} {row['harness']}/{row['model']}{asked} · {owner_label(row)}"
     done = row["state"] in TERMINAL
+    text += tokens_text(row.get("tokens", {}))
+    if done and row.get("problems"):
+        text += " · problems: " + "; ".join(row["problems"])
     return text + (f" · transcript: {row['transcript'].get('path') or row['transcript'].get('unavailable')}" if done else "")
+
+
+def recent(rows: list[Record]) -> tuple[list[Record], int]:
+    cutoff = time.time() - 7 * 86400
+    shown = sorted((r for r in rows if r["created_at"] >= cutoff), key=lambda r: r["created_at"], reverse=True)[:40]
+    return shown, len(rows) - len(shown)
+
+
+def sessions_text(rows: list[Record]) -> str:
+    shown, older = recent(rows)
+    text = "Sessions: " + "; ".join(describe(row) for row in shown) if shown else "No sessions"
+    return text + (f" · {older} older not shown" if older else "")
 
 
 class Server:
@@ -138,7 +155,7 @@ class Server:
         if args.get("scope") == "models":
             return None, models_text()
         rows = self.registry.list_all() if args.get("scope") == "all" else self.registry.list()
-        return None, ("Sessions: " + "; ".join(describe(row) for row in rows))[:3000] if rows else "No sessions"
+        return None, sessions_text(rows)
 
     def call(self, name: Any, args: Any) -> Record:
         selected, error = None, False
@@ -153,6 +170,8 @@ class Server:
         except (OSError, ValueError, RuntimeError, TypeError) as exc:
             error, message = True, "Delegate failed: " + str(exc)
         rows = self.registry.list_all()
+        if name == "sessions" and scope != "models":
+            rows, _ = recent([r for r in rows if scope == "all" or r["parent_id"] == self.registry.parent])
         files = [
             {
                 "session": r["session_id"],
@@ -166,7 +185,8 @@ class Server:
         while len(json.dumps(files).encode()) > 12000:
             files.pop()
         link = self.web.url + ("#" + selected if selected else "")
-        text = " ".join(message.split())[:3500] + ". Live view: " + link
+        message = " ".join(message.split())
+        text = (message if name == "sessions" and scope != "models" else message[:3500]) + ". Live view: " + link
         if upgrade.pending:
             text += ". Update ready: reconnect the delegate server to apply it."
         if name in ("run", "resume") and selected and not error:

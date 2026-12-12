@@ -59,6 +59,13 @@ calling it). Anything beyond one local user belongs in a reverse proxy. The MCP 
 `PYTHONPATH=src uv run --locked python -m delegate sessions --all --json` and `stop SESSION` also work without a server.
 Workers leave git changes uncommitted. Resume retains the last selected harness, model, cwd and vendor reference.
 
+Evidence: command cards include up to 1,500 characters of recorded output tail and a typed reason; failures open expanded.
+Benign exit 1 from search, comparison and predicate commands is neutral. A completed worker stays `done`, with an amber
+`done with problems` label when command evidence shows failures. The page displays and copies the full final answer.
+Session rows show input/output tokens and the cached share when reported, never dollars.
+`sessions` lists the newest 40 runs within seven days and counts older runs omitted; the page keeps its own history.
+Codex output is the combined stdout/stderr supplied to the AI, not a separate raw stream capture.
+
 Runtime: `src/delegate/`; tests: `tests/rebuild/` plus structural and policy tests.
 Validate: `just check-all` (or `uv run --locked python -m unittest discover -s tests` for the suite).
 See [integration details](docs/dev/integrations.md) for readiness, attempt records, custody limitations and source provenance.

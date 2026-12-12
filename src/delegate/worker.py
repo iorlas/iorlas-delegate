@@ -20,7 +20,7 @@ from any_agent.procs import Worker
 from child_env import scrub
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
-from . import git, harnesses, policy, routing
+from . import evidence, git, harnesses, policy, routing
 from .registry import _MUTEX, Record, Registry, Request, identity, owner_label
 
 
@@ -57,7 +57,7 @@ def spawn(request: Request) -> str:
 class ActivitySink(agent.NullSink):
     def __init__(self, registry: Registry, directory: Path, attempt: str, cap: int) -> None:
         self.path = registry.file(directory, "activity.jsonl")
-        self.timeline = Timeline(scope=attempt + ":")
+        self.timeline = Timeline(scope=attempt + ":", output_cap=1500)
         self.cap = cap
         self.size = 0
         self.capped = False
@@ -244,7 +244,7 @@ def execute(directory: Path) -> None:
             )
             registry.put(directory, "request.json", asdict(request))
             registry.put(directory, "state.json", state)
-        sink.timeline = Timeline(scope=state["attempt_id"] + ":")
+        sink.timeline = Timeline(scope=state["attempt_id"] + ":", output_cap=1500)
         brief += (
             "\nPrevious unavailable or quota-limited attempt (may have changed files): inspect existing work before continuing.\n"
             + json.dumps(result)
@@ -259,6 +259,7 @@ def execute(directory: Path) -> None:
         git_after=after,
         git_violation=before["unavailable"] is None and after["unavailable"] is None and before != after,
         persistence_errors=result["persistence_errors"] + sink.errors,
+        problems=evidence.problems(registry.activity(directory.name)),
     )
     registry.finish(directory, result)
     notify(registry.status(directory.name))
