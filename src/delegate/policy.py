@@ -37,9 +37,8 @@ def problem(
             check = read_only_check(cmd)
             if check.kind == "unclassified" and unclassified is not None:
                 for word in check.words:
-                    entry = "ran unclassified command in read-only role: " + word
-                    if entry not in unclassified:
-                        unclassified.append(entry)
+                    if word not in unclassified:
+                        unclassified.append(word)
             elif check.kind != "ok":
                 return agent.Outcome("read_only", check.detail, "ours")
         elif why := git_write(cmd) or foreign_process(cmd):
@@ -62,12 +61,12 @@ class Filter:
 
     def __init__(self, read_only: bool, after_fact: bool = False) -> None:
         self.read_only = read_only
-        self.problems: list[str] = []
+        self.unclassified: list[str] = []
         self.after_fact = after_fact
         self.hit: agent.Outcome | None = None
 
     def __call__(self, event: Any) -> str | None:
-        hit = stream_policy(event, self.read_only, self.problems if self.after_fact else None)
+        hit = stream_policy(event, self.read_only, self.unclassified if self.after_fact else None)
         if hit and self.hit is None:
             self.hit = hit
         return hit.detail if hit else None

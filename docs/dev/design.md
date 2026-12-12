@@ -23,7 +23,8 @@ Decisions are Denis's unless marked `(proposed)`. Inputs: `docs/dev/reassess-ui.
   File-change tool events do not reach the command callback; HEAD/branch snapshots do not detect ordinary file edits.
   A non-write git violation adds a problems entry. A pre-execution authorizer remains future work.
 - Wasted read-only runs: one typed shell classification distinguishes fatal writes from unclassified commands and known reads.
-  Only Codex's after-the-fact stream continues unclassified commands such as python3/node, recording one problem per distinct word.
+  Only Codex's after-the-fact stream continues unclassified commands such as python3/node, recording one summary per run.
+  Shell grammar is excluded; unique command words keep first-seen order across attempts, showing five then ` +N more`.
   Redirection, known writes, git mutations, secret paths and foreign-process kills still stop read-only runs with reason `read_only`.
   Claude hooks and OpenCode retain whitelist denial before execution.
 - Sessions and background Notify share outcome/detail/problems and read-only recovery text: commands may have executed;

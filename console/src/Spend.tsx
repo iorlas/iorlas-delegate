@@ -1,3 +1,4 @@
+import { plural } from './polish';
 import { useEffect, useState } from 'react';
 import { api } from './api';
 import { age } from './model';
@@ -40,7 +41,7 @@ export function Spend({ overview }: { overview: Overview }) {
       <label>Group by <select value={by} onChange={event => setBy(event.target.value as Grouping)}>
         <option value="model">Model</option><option value="role">Role</option><option value="owner_label">Owner</option>
       </select></label>
-      <p>{data ? `${count(data.totals.sessions)} sessions · ${count(total)} reported tokens` : 'Loading spend…'}</p>
+      <p>{data ? `${plural(data.totals.sessions, 'session')} · ${plural(total, 'reported token')}` : 'Loading spend…'}</p>
     </div><section className="limit-block" aria-label="Codex quota"><h2>Codex quota</h2>
       <p className="meta">observed limit use, not cost</p>
       {quota?.windows.length ? <>{quota.windows.map(window => <label className="limit" key={window.label}>

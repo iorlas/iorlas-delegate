@@ -197,7 +197,7 @@ def run_attempt(registry: Registry, directory: Path, request: Request, state: Re
             errors.append(f"cleanup: {exc}")
     result.update(
         stops=[asdict(report) for report in hooks.stops], persistence_errors=errors, activity_capped=sink.capped,
-        ended_at=time.time(), problems=guard.problems,
+        ended_at=time.time(), unclassified=guard.unclassified, problems=evidence.unclassified_problems(guard.unclassified),
     )
     return result
 
@@ -255,8 +255,12 @@ def execute(directory: Path) -> None:
         )
     after = git.snapshot(request.cwd)
     git_violation = before["unavailable"] is None and after["unavailable"] is None and before != after
-    problems = list(dict.fromkeys(p for attempt in attempts for p in attempt.get("problems", [])))
-    problems += [p for p in evidence.problems(registry.activity(directory.name)) if p not in problems]
+    unclassified = [word for attempt in attempts for word in attempt.get("unclassified", [])]
+    problems = list(dict.fromkeys(
+        p for attempt in attempts for p in attempt.get("problems", [])
+        if p not in evidence.unclassified_problems(attempt.get("unclassified", []))
+    ))
+    problems += [p for p in evidence.problems(registry.activity(directory.name), unclassified) if p not in problems]
     if not request.write and git_violation:
         problems = ["wrote files despite read-only role", *problems]
     result = dict(
@@ -268,6 +272,7 @@ def execute(directory: Path) -> None:
         git_after=after,
         git_violation=git_violation,
         persistence_errors=result["persistence_errors"] + sink.errors,
+        unclassified=list(dict.fromkeys(unclassified)),
         problems=problems,
     )
     registry.finish(directory, result)

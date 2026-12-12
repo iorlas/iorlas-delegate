@@ -40,7 +40,8 @@ unless the typed reason is denial, crash, missing tool/file or network. Only the
 (including `cd` prefixes); pipeline/background status is left to the typed reason. This rule belongs in any-agent later.
 At finish, recorded command evidence produces up to five diagnostic `problems` strings in `result.json`,
 without changing `done` to `failed`.
-Codex stream policy adds one unclassified-command problem per distinct word, deduplicated across attempts independently of that cap.
+Codex stream policy adds one unclassified-command summary per run, independently of that cap. Command words are unique across attempts
+in first-seen order; at most five appear, followed by ` +N more` when others remain. Attempts retain all words in `unclassified`.
 Registry rows expose these plus all-attempt `result.json.tokens` (`in`, `cached`, `out`; unknown stays null) and `turns`.
 The backend returns worker strings verbatim as JSON data; the built React client renders Markdown without raw HTML.
 Session detail reads the full final answer from the result, independently of activity capture limits.
@@ -79,7 +80,8 @@ For open Codex scout/think, detection is after the fact: the Codex exec adapter 
 The worker always binds read-only shell filtering to `not request.write`, retaining secret and git-write stream detection in every mode.
 `shell.read_only_check` returns a typed fatal/unclassified/ok result. Claude and OpenCode deny unclassified commands before execution.
 Only Codex's stream path continues unclassified commands (for example python3 or node), recording
-`ran unclassified command in read-only role: <first word>` once per distinct word. Explicit writes remain fatal.
+`ran unclassified commands in read-only role: awk, python3` once per run. Assignments, shell keywords, case arms and bare globs
+are removed before classification; commands inside those constructs are still checked. Explicit writes remain fatal.
 Any-agent gates Codex's callback to `Cmd` events; file-change `Tool` events do not reach it. A fatal command asks the supervisor to stop
 the worker but may already have executed. The existing git snapshots compare HEAD and branch, not ordinary working-tree file changes;
 a non-write run with `git_violation` prepends `wrote files despite read-only role` to `problems`.

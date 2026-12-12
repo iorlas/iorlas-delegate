@@ -3,7 +3,13 @@ import unittest
 
 import hermetic  # noqa: F401  (a home of its own for every test)
 
+from delegate.matchers import pieces
 from delegate.shell import read_only_check
+
+CASE_LOOP = '''find src -type f | while IFS= read -r f; do
+    case "$f" in *.js|*.ts) echo ts;; *.sh) echo sh;; esac
+    awk '{print length($0)}' "$f"
+done'''
 
 PASS = (
     "sed -n '1466p;854p;12p' f",
@@ -34,6 +40,27 @@ BLOCK = (
 
 
 class ReadOnlyShellTest(unittest.TestCase):
+    def test_case_loop_reports_only_real_unclassified_commands(self):
+        self.assertEqual(pieces(CASE_LOOP), [
+            ["find", "src", "-type", "f"], ["read", "-r", "f"], ["echo", "ts"], ["echo", "sh"],
+            ["awk", "{print length($0)}", "$f"],
+        ])
+        self.assertEqual(read_only_check(CASE_LOOP).words, ("awk",))
+        self.assertEqual(read_only_check(CASE_LOOP.replace("echo sh", "rm file")).kind, "fatal")
+
+    def test_shell_grammar_never_becomes_an_unknown_command(self):
+        for command in (
+            "IFS=; NAME=value; NAME=value python3 -V", "if true; then python3 -V; elif false; then echo x; else echo y; fi",
+            "until true; do python3 -V; done", "for f in a b; do python3 -V; done",
+            "select f in a b; do python3 -V; done", "function inspect { python3 -V; }",
+            "inspect() { python3 -V; }", "! time { python3 -V; }", "*.js; *.ts); python3 -V",
+            "case x in plain|other) python3 -V;; esac",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(read_only_check(command).words, ("python3",))
+        self.assertEqual(pieces('echo ")"; python3 ")"'), [["echo", ")"], ["python3", ")"]])
+        self.assertEqual(read_only_check("NAME=value rm file").kind, "fatal")
+
     def test_reads_with_quoted_separators_and_loops_pass(self):
         for c in PASS:
             self.assertEqual(read_only_check(c).kind, "ok", c)
