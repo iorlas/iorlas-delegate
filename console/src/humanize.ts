@@ -82,7 +82,7 @@ const reasons: Record<string, string> = {
   spawns: 'This owner started many workers in a short time.', ok: 'Finished successfully.', failed: 'The command did not succeed.',
   missing_tool: 'A required program was not found.', missing_file: 'A required file was not found.',
   network: 'A network request did not succeed.', no_match: 'No matches were found.', differs: 'Differences were found.',
-  false: 'The condition was not met.', read_only: 'The worker encountered an action its role does not permit.',
+  false: 'The condition was not met.', read_only: 'An action outside the read-only role was observed; commands may already have executed.',
   unclassified: 'The command could not be categorized.', unknown: 'No outcome was recorded.',
 };
 export function reasonLabel(raw: string | null | undefined): string {

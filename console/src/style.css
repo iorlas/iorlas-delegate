@@ -1596,10 +1596,14 @@ button:focus-visible,summary:focus-visible,.range button:focus-visible{
 .watch-state{font-size:clamp(32px,6vw,56px);font-weight:600;display:flex;align-items:center;gap:16px}
 .watch-elapsed{font-size:24px;font-variant-numeric:tabular-nums}
 .watch-activity{list-style:none;padding:0;min-height:160px;margin:32px 0}
-.watch-activity li{margin:12px 0;max-height:5em;overflow:hidden;opacity:.55;transition:opacity 700ms ease-out}
+.watch-activity li{margin:12px 0;opacity:.55;transition:opacity 700ms ease-out}
 .watch-activity li:nth-last-child(2){opacity:.75}
 .watch-activity li:last-child{opacity:1}
-.watch-activity a{color:inherit;white-space:pre-wrap}
+.watch-activity a{color:inherit;display:flex;gap:8px}
+.watch-text{min-width:0}
+.watch-preview{white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;overflow:hidden;
+-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3}
+.watch-mark{flex:none}
 .watch-activity .meta{display:block}
 .watch-commands{display:flex;flex-wrap:wrap;gap:4px;margin:24px 0}
 .watch-commands a{padding:4px 8px;border:1px solid currentColor;border-radius:4px}

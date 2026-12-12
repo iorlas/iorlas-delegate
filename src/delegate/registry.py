@@ -260,9 +260,10 @@ class Registry:
                 atomic_write_text(marker, str(time.time()))
             return float(marker.read_text())
 
-    def unreported(self) -> Records:
-        since = self.since()
-        return sorted((row for row in self.list() if unreported(row, since)),
+    def unreported(self, rows: Records | None = None, *, since: float | None = None) -> Records:
+        since = self.since() if since is None else since
+        rows = self.list() if rows is None else rows
+        return sorted((row for row in rows if row["parent_id"] == self.parent and unreported(row, since)),
                       key=lambda row: row.get("ended_at") or row["interrupted_at"], reverse=True)
 
     def reported(self, session: str, *, clear: bool = False) -> bool:
@@ -311,5 +312,25 @@ class Registry:
                 actual_effort=result.get("actual_effort", ""),
                 vendor_ref=result.get("vendor_ref") or state["vendor_ref"],
             )
-            self.put(directory, "state.json", state)
-            self.put(directory, "result.json", result)  # commit marker, always last
+            try:
+                self.publish_file(directory, "state.json", state)
+                self.publish_file(directory, "result.json", result)  # commit marker, always last
+            except (OSError, ValueError) as exc:
+                state.update(state="unknown", persistence_errors=[f"publish: {exc}"])
+                self.put(directory, "state.json", state)
+                raise
+
+    def publish_file(self, directory: Path, name: str, value: Record) -> None:
+        """Read back uncertain publication before retrying once, including rename-then-error."""
+        for attempt in range(2):
+            try:
+                self.put(directory, name, value)
+                return
+            except (OSError, ValueError):
+                try:
+                    if self.read(directory, name) == value:
+                        return
+                except (OSError, ValueError):
+                    pass
+                if attempt:
+                    raise

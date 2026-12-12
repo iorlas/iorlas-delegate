@@ -5,7 +5,9 @@ import { Outcome } from './SessionView';
 import { Disclosure } from './ui/Disclosure';
 import { TimeAgo } from './ui/TimeAgo';
 import { useActivityArrival, useCompletionNotification } from './watchSignals';
-import type { Session } from './types';
+import type { Activity, Session } from './types';
+
+const outcomeMark = (item: Activity) => item.s === 'running' ? '…' : failed(item) ? '×' : item.reason === 'ok' ? '✓' : '−';
 
 export function WatchView({ session, now, disconnected }: { session: Session; now: number; disconnected: boolean }) {
   const arrival = useActivityArrival(session, disconnected);
@@ -18,6 +20,8 @@ export function WatchView({ session, now, disconnected }: { session: Session; no
     addEventListener('keydown', onKey); return () => removeEventListener('keydown', onKey);
   }, [href]);
   const story = steps(session.activity);
+  const latestKeys = [...new Set([...session.activity].reverse().map(activityKey))].slice(0, 3).reverse();
+  const latest = latestKeys.map(key => story.find(item => activityKey(item) === key)!);
   const commandLink = (item: Session['activity'][number]) => {
     const original = story.find(record => activityKey(record) === activityKey(item));
     return `${href}?cmd=${original?.n ?? item.n}`;
@@ -36,10 +40,16 @@ export function WatchView({ session, now, disconnected }: { session: Session; no
     <p className="muted">Last activity {session.last_activity_at == null ? 'not recorded' :
       <TimeAgo at={session.last_activity_at} now={now}/>}</p>
     <ol className="watch-activity" aria-label="Latest activity">
-      {session.activity.slice(-3).map(item => <li key={item.n}
-        className={arrival >= 0 && item.n >= arrival ? 'watch-arrived' : ''}>
-        <a href={item.k === 'command' ? commandLink(item) : href}>
-          <span className="meta">{item.k === 'command' ? 'Command / file' : 'Message'}</span> {item.t}
+      {latest.map(item => <li key={item.n}
+        className={arrival >= 0 && session.activity.some(record =>
+          record.n >= arrival && activityKey(record) === activityKey(item)) ? 'watch-arrived' : ''}>
+        <a href={item.k === 'command' ? commandLink(item) : href} title={item.t}>
+          {item.k === 'command' && <span className="watch-mark" aria-label={item.s === 'running' ? 'running' :
+            item.reason ?? 'unknown'}>{outcomeMark(item)}</span>}
+          <span className="watch-text">
+            <span className="meta">{item.k === 'command' ? 'Command / file' : 'Message'}</span>
+            <span className="watch-preview">{item.t}</span>
+          </span>
         </a>
       </li>)}
     </ol>
@@ -48,7 +58,7 @@ export function WatchView({ session, now, disconnected }: { session: Session; no
       {commands.map(item => <a key={item.n} href={commandLink(item)}
         className={failed(item) ? 'bad' : item.reason === 'ok' ? 'ok' : 'muted'}
         aria-label={`${item.t}: ${item.reason ?? 'unknown'}`} title={`${item.t}: ${item.reason ?? 'unknown'}`}>
-        {failed(item) ? '×' : item.reason === 'ok' ? '✓' : '−'}
+        {outcomeMark(item)}
       </a>)}
     </div>
     <Outcome session={session}/>

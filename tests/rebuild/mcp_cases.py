@@ -69,6 +69,29 @@ class MCP(unittest.TestCase):
             registry.update(directory, state=state)
         return registry, directory
 
+    def test_each_tool_call_scans_and_reconciles_once(self):
+        class CountingRegistry(Registry):
+            scans = 0
+            reconciliations = 0
+
+            def list_all(self):
+                self.scans += 1
+                return super().list_all()
+
+            def reconcile(self, directory, state):
+                self.reconciliations += 1
+                return super().reconcile(directory, state)
+
+        self.server.registry = registry = CountingRegistry()
+        self.create(state="running")
+        for name, args in (("sessions", {}), ("sessions", {"scope": "all"}),
+                           ("sessions", {"scope": "models"}), ("invalid", {})):
+            with self.subTest(name=name, args=args), patch("delegate.server.models_text", return_value="models"):
+                registry.scans = registry.reconciliations = 0
+                self.server.call(name, args)
+                self.assertEqual(registry.scans, 1)
+                self.assertEqual(registry.reconciliations, 1)
+
     def test_listing_and_result_shape(self):
         init = self.server.handle({"method": "initialize", "params": {"protocolVersion": "2025-11-25"}})
         self.assertEqual(init["capabilities"], {"tools": {"listChanged": True}})
@@ -447,7 +470,8 @@ class MCP(unittest.TestCase):
         saved = scoped.read(directory, "request.json")
         scoped.put(directory, "request.json", saved | {"fallback": [["codex", "other-model"]]})
         with (
-            patch.object(self.server, "launch", return_value="new-session") as launch,
+            patch.object(self.server, "launch", side_effect=lambda request, text:
+                         self.registry.create(request.__class__(**(request.__dict__ | {"brief": str(self.brief)}))).name) as launch,
             patch("delegate.routing.select", side_effect=AssertionError("resume must not reroute")),
         ):
             result = self.server.call("resume", {"session": directory.name, "brief": "continue here"})
@@ -476,6 +500,16 @@ class MCP(unittest.TestCase):
         self.assertEqual(launching.call_count, 1)
         new_id = first["_meta"]["delegate/files"][0]["session"]
         self.assertEqual(self.registry.read(self.registry.path(new_id), "state.json")["vendor_ref"], "vendor-1")
+
+    def test_resume_refuses_a_duplicate_created_after_the_snapshot(self):
+        scoped, original = self.create(state="interrupted")
+        rows = self.registry.list_all()
+        _, active = self.create(state="running")
+        scoped.update(original, resumed_by=active.name)
+        with patch.object(self.server, "launch") as launch:
+            with self.assertRaisesRegex(ValueError, "previous resume is still active or unknown"):
+                self.server.resume({"session": original.name}, rows)
+            launch.assert_not_called()
 
     def test_resume_is_forwarded_to_real_harness_launch_spec(self):
         request = Request("claude", "model", "high", str(self.home), str(self.brief), resume="saved-vendor")

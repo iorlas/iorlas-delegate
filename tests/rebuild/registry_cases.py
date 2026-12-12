@@ -61,6 +61,45 @@ class MachineRegistry(unittest.TestCase):
         registry.update(directory, state=state, supervisor=IDENTITY.copy(), worker=IDENTITY.copy(), started_at=10.0, vendor_ref="resume-me")
         return registry, directory
 
+    def test_final_publication_reconciles_and_retries_uncertain_writes(self):
+        for name in ("state.json", "result.json"):
+            for landed in (False, True):
+                with self.subTest(name=name, landed=landed):
+                    registry, directory = self.create()
+                    original = registry.put
+                    calls = []
+
+                    def put(folder, filename, value, name=name, calls=calls, landed=landed, original=original):
+                        if filename == name:
+                            calls.append(filename)
+                            if len(calls) == 1:
+                                if landed:
+                                    original(folder, filename, value)
+                                raise OSError("uncertain publication")
+                        original(folder, filename, value)
+
+                    with patch.object(registry, "put", side_effect=put):
+                        registry.finish(directory, {"state": "done", "summary": {"text": "answer"}})
+                    self.assertEqual(len(calls), 1 if landed else 2)
+                    self.assertEqual(registry.status(directory.name)["state"], "done")
+                    self.assertEqual(registry.read(directory, "result.json")["summary"]["text"], "answer")
+
+    def test_failed_final_publication_records_error_and_unknown_state(self):
+        registry, directory = self.create()
+        original = registry.put
+
+        def put(folder, name, value):
+            if name == "result.json":
+                raise OSError("disk full")
+            original(folder, name, value)
+
+        with patch.object(registry, "put", side_effect=put), self.assertRaisesRegex(OSError, "disk full"):
+            registry.finish(directory, {"state": "done"})
+        state = registry.read(directory, "state.json")
+        self.assertEqual(state["state"], "unknown")
+        self.assertEqual(state["persistence_errors"], ["publish: disk full"])
+        self.assertFalse((directory / "result.json").exists())
+
     def test_harness_validation_uses_shared_names(self):
         with patch("delegate.harnesses.NAMES", ("fixture",)):
             with self.assertRaisesRegex(ValueError, "unknown harness"):
