@@ -78,12 +78,22 @@ class Routing(unittest.TestCase):
             self.assertTrue(request.write)
             self.assertEqual(request.model, "gpt-6.1-sol")
             self.assertFalse(run_request({"role": "review"}, ".").write)
-        explicit = run_request({"harness": "opencode", "model": "", "effort": ""}, ".")
-        self.assertEqual(explicit.fallback, ())
-        self.assertEqual(explicit.model, "")
-        for args in ({}, {"harness": "codex"}, {"role": "review", "model": "x"}, {"harness": "unknown", "model": "", "effort": ""}):
-            with self.assertRaises(ValueError):
-                run_request(args, ".")
+        with patch("delegate.harnesses.ready", return_value=(True, "", "/bin/x")):
+            named = run_request({"role": "review", "model": " Sol "}, ".")
+            self.assertEqual(
+                (named.harness, named.model, named.effort, named.fallback, named.requested), ("codex", "gpt-6.1-sol", "high", (), "Sol")
+            )
+            self.assertEqual(run_request({"role": "scout", "model": "claude:fixture"}, ".").model, "fixture")
+            self.assertEqual(run_request({"role": "scout", "model": "claude-opus-5-5"}, ".").harness, "claude")
+        with (
+            patch("delegate.harnesses.ready", return_value=(False, "not logged in", "")),
+            self.assertRaisesRegex(ValueError, "Luna unavailable: not logged in"),
+        ):
+            run_request({"role": "scout", "model": "Luna"}, ".")
+        with self.assertRaisesRegex(ValueError, "unknown model 'gpt-9'; use sol, luna, astra"):
+            run_request({"role": "scout", "model": "gpt-9"}, ".")
+        self.assertEqual(routing.resolve("FABLE"), ("claude", "fable"))
+        self.assertEqual(routing.resolve("Opus"), ("claude", "claude-opus-5-5"))
 
     def test_real_stdio_fixture_passes_readiness_and_still_runs_its_scenario(self):
         home = Path.home()

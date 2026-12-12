@@ -65,6 +65,7 @@ FIELDS = (
     "host_session_id",
     "title",
     "owner",
+    "requested",
     "host",
     "state",
     "cwd",

@@ -10,6 +10,7 @@ from .registry import TERMINAL, Registry, owner_label
 from .worker import stop
 
 ANSWER = 4000
+GRACE = 5
 
 
 def wait(session: str, timeout: float) -> int:
@@ -19,6 +20,9 @@ def wait(session: str, timeout: float) -> int:
     while True:
         row = scoped.status(directory.name)
         if row["state"] in TERMINAL or row["state"] == "unknown":
+            if row["state"] == "interrupted" and time.monotonic() - began < GRACE:
+                time.sleep(1)  # a launcher that exited early reads as interrupted until the worker's own record lands
+                continue
             break
         if timeout and time.monotonic() - began >= timeout:
             print(f"{session} still {row['state']} after {timeout:g}s")
