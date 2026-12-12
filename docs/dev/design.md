@@ -1,0 +1,44 @@
+# Delegate: agreed design (grilling session, 2026-12-12)
+
+Decisions are Denis's unless marked `(proposed)`. Inputs: `docs/dev/reassess-ui.md`, `docs/dev/ui-design.md`, `docs/dev/ui-mockup.html`, Haiku analysis of 25 real sessions.
+
+## Purpose
+- Primary user: the calling AI (Claude Code, Codex, any harness). It starts workers, then continues from their results.
+- Denis second. He opens the page rarely and with a purpose: what is running, is anything wrong, how much limit is left. He almost never reads transcripts; he checks them to find blockers on a new stack.
+- Completion belongs to the calling (owner) session only. The page cannot start work; no `POST /api/resume`. `resume` stays an AI tool (saves tokens: the worker keeps its context).
+- One machine, `cwd` chosen by the AI. Orchestrator can be any harness; workers can be any harness.
+- Safety is not the concern; cost and transparency are. Later: a Claude-Code-style command authorizer for third-party harnesses (bead).
+
+## What the AI states (tool surface stays tiny)
+- `role` required, `model` optional (alias, id or `harness:id`), `cwd`, `title`, `owner`, `brief`. No sandbox, no harness, no effort, no needs.
+- Roles `(proposed by Astra, verdict pending)`: `scout` (low tier), `build` (mid, write), `think` (high; analyze, plan, review). Old `implement|review|design` removed, no compatibility.
+- Role = tier + default needs (`write`, `shell`, `web`, `mcp:<name>`), looked up by the script; never reclassified from prose.
+- Named model = preferred start inside ITS tier. Unavailable or out of credits: next model in the same tier, never a weaker tier. The result says what ran. Reverses the 0.63.0 no-fallback rule.
+- Needs the machine cannot meet fail before launch, with the reason and options ("mcp:k not available to codex workers; do it yourself or use X"). No MCP proxy.
+- Sandbox decided per harness by the script: Codex, Claude open (secret and git-write hooks stay on); third-party harnesses sandboxed. Machine-local, overridable.
+
+## Machine-local config
+- `<config>/delegate/models.json` replaces `preferences.json` (no compatibility reader): `{"tiers": {"high": [...], "mid": [...], "low": [...]}, "sandbox": {"codex": "open", "opencode": "sandboxed"}}`. Defaults in code; the file overrides. A model a person has no subscription for is dropped from its tier. Burn order derives from the tier lists.
+
+## Evidence (backend, 0.64.0)
+- Worker records, per non-zero exit, the first 200 characters of output (cap 20 per session) and a typed reason (denial, crash signal, missing tool, missing file).
+- Finished session gets a script-computed `problems` list; state stays `done`. The page and `sessions` show "done with problems". Reason: 2 of 25 real sessions were "done" with Chrome crashing, 0 of 60 screenshots captured.
+- Tokens per session (in, cached, out) and quota percent; no dollars (`cost` is 0.0 in every session). Expensive = more than 3x the median input tokens for the same model.
+- Retention: vendor transcripts stay forever; the page shows 30 days; tool results show at most 7 days.
+
+## Console (0.65.0)
+- Home: limit meters, issues strip, tree orchestrator session to its live workers. Each row: purpose (title, else first 60 characters of the brief), age, last activity, tokens, failed commands. No "Needs review" group: finished sessions go to a 30-day History.
+- Issues v1: quiet 2 min; failure rate at or above 25% over at least 4 commands; any denial or crash; more than 3x median tokens; limit at or above 80%; 10 or more spawns from one owner in 10 minutes. Thresholds tuned after a month.
+- Drill-down into a session: brief, speed, failing commands, live activity.
+- Stack: React, Tailwind, TypeScript, Vite. Precompiled: `dist/` is committed and served as static files by the stdlib server; install needs no Node. A test rebuilds from source and fails when the committed files differ. Shelf has no front-end packages, so extract from this project later. The mockup becomes the console target.
+
+## Build order
+1. 0.63.1: `wait` no longer trusts a momentary `interrupted` (grace counted from first sight). Done in branch `fix/wait-race`, not released.
+2. 0.64.0 backend: roles, tiers, `models.json`, needs preflight, same-tier fallback, failure evidence, `problems`, token roll-up, bug `delegate-l9h`.
+3. 0.65.0 console on Vite.
+4. Later beads: unsandboxed Codex, authorizer, prune command, MCP strategy.
+
+## Open
+- Roles: accept `scout|build|think`? Cost: +59 characters in the tool description against a 1,470 limit; needs a budget raise or a trim elsewhere.
+- Explicit model versus role tier: Astra says reject a model below the role's tier. Proposed instead: an explicit model sets the tier (the role then gives only the needs).
+- Registry race: a supervisor that just exited is persisted as `interrupted` for ~0.1 s before its result lands (seen in session 3ceb0879). The `wait` guard hides it; the registry should not persist it (bead).
