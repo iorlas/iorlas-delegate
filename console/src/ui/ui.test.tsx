@@ -3,10 +3,8 @@ import { expect, it, vi } from 'vitest';
 import { CopyButton } from './CopyButton';
 import { Disclosure } from './Disclosure';
 import { Empty } from './Empty';
-import { IconButton } from './IconButton';
 import { Meter } from './Meter';
 import { Num } from './Num';
-import { Stat } from './Stat';
 import { StatusPill } from './StatusPill';
 import { TimeAgo } from './TimeAgo';
 import fixture from '../../fixtures/session.json';
@@ -26,11 +24,6 @@ it('gives meters a name, value and readable share', () => {
   expect(screen.getByRole('progressbar', { name: 'Weekly usage' })).toHaveAttribute('value', '0.2');
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuetext', '<1% used');
 });
-it('renders a statistic with context and precision', () => {
-  render(<Stat label="Speed" value="34 tokens/s" hint="5 turns" title="34.123 tokens/s"/>);
-  expect(screen.getByText('34 tokens/s').parentElement).toHaveAttribute('title', '34.123 tokens/s');
-  expect(screen.getByText('Speed')).toBeVisible(); expect(screen.getByText('5 turns')).toBeVisible();
-});
 it('renders an empty sentence and optional recovery action', () => {
   render(<Empty action={<a href="#/">Overview</a>}>Nothing is running right now.</Empty>);
   expect(screen.getByText('Nothing is running right now.')).toBeVisible();
@@ -42,13 +35,6 @@ it('retains native disclosure semantics and focus across updates', () => {
   details.open = true; fireEvent(details, new Event('toggle')); summary.focus();
   rerender(<Disclosure title="Details">More evidence</Disclosure>);
   expect(details.open).toBe(true); expect(summary).toHaveFocus();
-});
-it('names an icon button and forwards disabled and pressed state', () => {
-  const click = vi.fn();
-  const { rerender } = render(<IconButton label="Info" icon="read" onClick={click} aria-pressed/>);
-  fireEvent.click(screen.getByRole('button', { name: 'Info' })); expect(click).toHaveBeenCalledOnce();
-  expect(screen.getByRole('button')).toHaveAttribute('aria-pressed', 'true');
-  rerender(<IconButton label="Info" icon="read" disabled/>); expect(screen.getByRole('button')).toBeDisabled();
 });
 it('copies exact text and announces failures', async () => {
   const writeText = vi.fn().mockRejectedValue(new Error('unavailable'));
@@ -77,7 +63,6 @@ it('updates a semantic time quietly, freezes on disconnect and pauses while hidd
     expect(container.querySelector('[aria-live]')).toBeNull();
   } finally { unmount(); vi.useRealTimers(); }
 });
-
 it('uses a supplied snapshot clock without advancing beyond it', () => {
   vi.useFakeTimers();
   const { unmount } = render(<TimeAgo at={100} now={220}/>);

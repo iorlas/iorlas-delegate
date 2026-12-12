@@ -11,6 +11,8 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
     () => setStatus('Copied'), () => setStatus('Copy failed'),
   ) ?? setStatus('Copy unavailable');
   return <span className="copy-control">
-    <button onClick={copy}><Icon name="copy"/>{label}</button><span role="status">{status}</span>
+    <button className="min-h-7! px-2! py-0.5! text-[11px]! [&_.icon]:mr-0!" onClick={copy} aria-label={label} title={label}>
+      <Icon name="copy"/>
+    </button><span role="status">{status}</span>
   </span>;
 }

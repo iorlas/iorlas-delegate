@@ -39,10 +39,14 @@ function useTheme() {
     catch { return 'system'; }
   });
   useEffect(() => {
-    if (theme === 'system') delete document.documentElement.dataset.theme;
-    else document.documentElement.dataset.theme = theme;
+    const media = window.matchMedia?.('(prefers-color-scheme: dark)');
+    const apply = () => { document.documentElement.dataset.theme =
+      theme === 'system' ? (media?.matches ? 'dark' : 'light') : theme; };
+    apply();
+    media?.addEventListener('change', apply);
     try { localStorage.setItem('delegate.theme', theme); }
     catch { /* optional preference */ }
+    return () => media?.removeEventListener('change', apply);
   }, [theme]);
   return { theme, setTheme };
 }

@@ -118,3 +118,23 @@ it('persists compact density and restores it on remount', async () => {
   expect(screen.getByLabelText('Density')).toHaveValue('compact');
   await screen.findByRole('heading', { name: 'Now' });
 });
+
+it('resolves system theme changes and preserves an explicit saved preference', async () => {
+  const media = new EventTarget();
+  const query = Object.assign(media, { matches: false });
+  vi.stubGlobal('matchMedia', () => query);
+  vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: 'test' });
+  vi.spyOn(api, 'overview').mockResolvedValue(overview);
+  localStorage.setItem('delegate.theme', 'system');
+  const { unmount } = render(<App/>);
+  try {
+    expect(document.documentElement).toHaveAttribute('data-theme', 'light');
+    act(() => { query.matches = true; query.dispatchEvent(new Event('change')); });
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+    fireEvent.change(screen.getByLabelText('Theme'), { target: { value: 'light' } });
+    expect(localStorage.getItem('delegate.theme')).toBe('light');
+    act(() => query.dispatchEvent(new Event('change')));
+    expect(document.documentElement).toHaveAttribute('data-theme', 'light');
+    await screen.findByRole('heading', { name: 'Now' });
+  } finally { unmount(); vi.unstubAllGlobals(); localStorage.removeItem('delegate.theme'); }
+});

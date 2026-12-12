@@ -237,7 +237,7 @@ it.each([NaN, Infinity, -1])('omits invalid overview speed %s', tokens_per_s => 
   const { container } = render(<Metrics data={{ ...data, speed: [{
     model: 'invalid-speed', harness: 'codex', tokens_per_s, turns: 4, window_days: 7,
   }] }} now={data.now}/>);
-  expect(container.querySelectorAll('.speed-tile')).toHaveLength(0);
+  expect(screen.queryByText(/tokens\/s median/)).not.toBeInTheDocument();
   expect(container.querySelector('.speed-missing')).toHaveTextContent('invalid-speed · Codex · no data');
 });
 
@@ -286,9 +286,9 @@ it('shows measured median speed with its sample count and actual observation win
     { harness: 'codex', model: 'sampled', tokens_per_s: 12.5, turns: 1, window_days: 3 },
     { harness: 'codex', model: 'empty', tokens_per_s: 0, turns: 0, window_days: 7 },
   ] }} now={data.now}/>);
-  expect(screen.getByText('13 tokens/s median')).toBeInTheDocument();
+  expect(screen.getByText('13 tokens/s median').parentElement).toHaveAttribute('title', 'sampled · codex: 12.5 tokens/s');
   expect(screen.getByText('1 turn · last 3 days')).toBeInTheDocument();
-  expect(container.querySelectorAll('.speed-tile')).toHaveLength(1);
+  expect(screen.getAllByText(/tokens\/s median/)).toHaveLength(1);
   expect(screen.queryByText('0.0 tokens/s median')).toBeNull();
   rerender(<Metrics data={{ ...data, speed: [] }} now={data.now}/>);
   expect(screen.getByText('No measured speed yet.')).toBeInTheDocument();
