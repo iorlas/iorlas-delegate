@@ -142,7 +142,7 @@ class Routing(unittest.TestCase):
         self.assertEqual((named.effort, named.write), ("low", False))
 
     def test_named_unavailable_falls_back_in_tier_order_never_lower(self):
-        with patch("delegate.harnesses.ready", side_effect=lambda h, m, e: (m != "gpt-6-astra", "no login", "/fake")):
+        with patch("delegate.harnesses.ready", side_effect=lambda h, m, e: (m != "gpt-6.3-astra", "no login", "/fake")):
             request = run_request({"role": "scout", "model": "astra"}, ".")
             self.assertEqual((request.harness, request.model), routing.CATALOG["sol"])
             self.assertEqual(request.fallback, (routing.CATALOG["opus"], routing.CATALOG["fable"]))

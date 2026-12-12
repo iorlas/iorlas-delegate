@@ -15,7 +15,7 @@ LIMITS = {"rate_limited", "credit_exhausted"}
 CATALOG = {
     "sol": ("codex", "gpt-6.1-sol"),
     "luna": ("codex", "gpt-6-luna"),
-    "astra": ("codex", "gpt-6-astra"),
+    "astra": ("codex", "gpt-6.3-astra"),
     "sonnet": ("claude", "claude-sonnet-5-5"),
     "haiku": ("claude", "claude-haiku-5-5"),
     "opus": ("claude", "claude-opus-5-5"),

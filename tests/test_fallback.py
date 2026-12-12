@@ -62,7 +62,7 @@ class Fallback(unittest.TestCase):
         self.assertEqual(result["state"], "done")
         self.assertEqual(result["parent_id"], "parent")
         self.assertEqual([a["harness"] for a in result["attempts"]], ["codex", "codex", "claude"])
-        self.assertEqual([a["model"] for a in result["attempts"]], ["gpt-6.1-sol", "gpt-6-astra", "claude-opus-5-5"])
+        self.assertEqual([a["model"] for a in result["attempts"]], ["gpt-6.1-sol", "gpt-6.3-astra", "claude-opus-5-5"])
         self.assertEqual(len({a["attempt_id"] for a in result["attempts"]}), 3)
         self.assertEqual(len(list(directory.glob("attempt-*.json"))), 3)
         self.assertIn("inspect existing work", seen[1][0].stdin)
