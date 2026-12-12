@@ -192,10 +192,14 @@ class Data:
     def overview(self) -> Record:
         now = time.time()
         raw = self.sessions()
-        selected = [r for r in raw if r["state"] in ACTIVE or r["created_at"] >= now - 30 * DAY][:500]
+        history = [r for r in raw if r["state"] not in ACTIVE and r["created_at"] >= now - 30 * DAY]
+        visible = {r["session_id"] for r in history[:500]}
+        selected = [r for r in raw if r["state"] in ACTIVE or r["session_id"] in visible]
+        omitted = max(0, len(history) - 500)
         rows = [self.row(r) for r in selected]
         limits = quota.snapshot() or None
         return {"now": now, "root": str(self.registry.root), "quota": limits, "rows": rows,
+                "history_truncated": omitted > 0, "history_omitted": omitted,
                 "speed": speed(raw, now), "issues": issues(rows, [self.summary(r) for r in selected], limits, now)}
 
     def session(self, session: str, after: int = 0) -> Record:

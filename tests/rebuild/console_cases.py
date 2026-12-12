@@ -194,11 +194,21 @@ class Console(unittest.TestCase):
         live = old | {"session_id": "live", "state": "running"}
         with patch.object(self.registry, "list_all", return_value=[old, boundary, live]):
             self.assertEqual([r["session_id"] for r in self.overview()["rows"]], ["boundary", "live"])
-        with patch.object(self.registry, "list_all", return_value=list(reversed(rows))):
-            found = self.overview()["rows"]
-            self.assertEqual(len(found), 500)
+        launching = live | {"session_id": "launching", "state": "launching", "created_at": NOW - 60 * console.DAY}
+        with patch.object(self.registry, "list_all", return_value=[*reversed(rows), live, launching]):
+            result = self.overview()
+            found = result["rows"]
+            self.assertTrue(result["history_truncated"])
+            self.assertEqual(result["history_omitted"], 5)
+            self.assertEqual(len(found), 502)
             self.assertEqual(found[0]["session_id"], f"{0:032x}")
-            self.assertEqual(found[-1]["session_id"], f"{499:032x}")
+            self.assertEqual(found[499]["session_id"], f"{499:032x}")
+            self.assertEqual([r["session_id"] for r in found[500:]], ["live", "launching"])
+        with patch.object(self.registry, "list_all", return_value=[*rows[:500], live]):
+            result = self.overview()
+            self.assertFalse(result["history_truncated"])
+            self.assertEqual(result["history_omitted"], 0)
+            self.assertEqual(len(result["rows"]), 501)
 
     def test_incremental_activity_physical_offsets_and_torn_line(self):
         directory = self.create()

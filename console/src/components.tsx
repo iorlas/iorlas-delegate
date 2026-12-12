@@ -149,12 +149,13 @@ export function SessionTree({ rows, ...props }: TreeProps) {
     <ul>{children.map(row => render(row, new Set()))}</ul>
   </details>)}</div>;
 }
-export function History({ rows, ...props }: TreeProps) {
+export function History({ rows, omitted = 0, ...props }: TreeProps & { omitted?: number }) {
   const [query, setQuery] = useState('');
   const history = rows.filter(row => !live(row));
   const matches = history.filter(row => `${row.title} ${row.owner_label} ${row.session_id}`.toLowerCase().includes(query.toLowerCase()));
   return <details className="history">
     <summary>History · 30 days <span className="muted">({history.length})</span></summary>
+    {omitted > 0 && <p className="muted empty-small">{omitted} older sessions not shown</p>}
     <label className="search-label">Search history
       <input type="search" placeholder="Title, owner, or session ID" value={query} onChange={event => setQuery(event.target.value)}/>
     </label>

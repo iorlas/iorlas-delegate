@@ -46,9 +46,9 @@ function Theme({ theme, setTheme }: ReturnType<typeof useTheme>) {
     </select>
   </label>;
 }
-function Sidebar({ current, running, rows, now, opened, loading, theme, version }: {
+function Sidebar({ current, running, rows, now, opened, loading, theme, version, omitted }: {
   current: ReturnType<typeof route>; running: SessionRow[]; rows: SessionRow[]; now: number;
-  opened: string[]; loading: boolean; theme: ReturnType<typeof useTheme>; version?: string;
+  opened: string[]; loading: boolean; theme: ReturnType<typeof useTheme>; version?: string; omitted: number;
 }) {
   return <aside>
     <div className="brand"><span aria-hidden="true">✻</span> Delegate</div>
@@ -62,7 +62,7 @@ function Sidebar({ current, running, rows, now, opened, loading, theme, version 
       {running.length
         ? <SessionTree rows={running} now={now} opened={opened} selected={current.id} compact/>
         : <p className="empty-small muted">{loading ? 'Loading…' : 'Nothing running.'}</p>}
-      <History rows={rows} now={now} opened={opened} selected={current.id} compact/>
+      <History omitted={omitted} rows={rows} now={now} opened={opened} selected={current.id} compact/>
     </div>
     <div className="sidebar-footer">
       <Theme {...theme}/><small>Delegate console · {version ?? 'version unknown'}</small>
@@ -85,7 +85,7 @@ function OverviewPage({ data, running, now, opened }: {
         {data.rows.length ? 'Nothing running. Open History to revisit a session.' : 'No sessions yet. Ask an agent to delegate something.'}
       </p>}
     </section>
-    <History rows={data.rows} now={now} opened={opened}/>
+    <History omitted={data.history_omitted} rows={data.rows} now={now} opened={opened}/>
   </div>;
 }
 function Page({ current, state, now, running, opened }: {
@@ -113,6 +113,7 @@ export default function App() {
   const theme = useTheme();
   const state = useConsoleData(current.id);
   const now = useClock(state.overview?.now, state.disconnected);
+  const wallNow = useClock();
   const { opened, mark } = useOpened();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [version, setVersion] = useState<string>();
@@ -138,7 +139,8 @@ export default function App() {
     if (icon) icon.href = running.length ? liveIcon : idleIcon;
   }, [running.length]);
   const navigation = <Sidebar current={current} running={running} rows={state.overview?.rows ?? []} now={now}
-    opened={opened} loading={state.loading && !state.overview} theme={theme} version={version}/>;
+    opened={opened} loading={state.loading && !state.overview} theme={theme}
+    version={version} omitted={state.overview?.history_omitted ?? 0}/>;
   return <>
     <a className="skip" href="#main" onClick={e => { e.preventDefault(); document.getElementById('main')?.focus(); }}>
       Skip to content
@@ -151,7 +153,8 @@ export default function App() {
       </details>
       <main id="main" tabIndex={-1}>
         <div className="connection" role="status" aria-live="polite">{state.disconnected && <p>
-          Disconnected: the delegate server could not be reached. Showing last known data;
+          Disconnected · stale: no response for {Math.max(0, Math.floor(wallNow - state.lastResponseAt / 1000))}s.
+          Showing last known data;
           retrying every {document.hidden ? '10' : '2'} seconds.
         </p>}</div>
         <Page current={current} state={state} now={now} running={running} opened={opened}/>

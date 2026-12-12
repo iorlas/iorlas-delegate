@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError } from './api';
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 describe('typed API client', () => {
   it('requests only same-origin overview JSON with no cache', async () => {
     const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ now: 12 })));
@@ -13,7 +13,7 @@ describe('typed API client', () => {
     vi.stubGlobal('fetch', fetch);
     const controller = new AbortController();
     await api.session('a&b', 42, controller.signal);
-    expect(fetch).toHaveBeenCalledWith('/api/session?id=a%26b&after=42', expect.objectContaining({ signal: controller.signal }));
+    expect(fetch).toHaveBeenCalledWith('/api/session?id=a%26b&after=42', expect.objectContaining({ signal: expect.any(AbortSignal) }));
   });
   it('posts the existing stop body and surfaces API errors', async () => {
     const fetch = vi.fn()
@@ -35,4 +35,37 @@ it('requests spend for the chosen period without cache', async () => {
   vi.stubGlobal('fetch', fetch);
   await api.spend(7);
   expect(fetch).toHaveBeenCalledWith('/api/spend?days=7', expect.objectContaining({ cache: 'no-store' }));
+});
+
+it.each([
+  () => api.ping(), () => api.overview(), () => api.spend(), () => api.session('abc'),
+])('bounds each GET to ten seconds', async get => {
+  vi.useFakeTimers();
+  const fetch = vi.fn(() => new Promise<Response>(() => {}));
+  vi.stubGlobal('fetch', fetch);
+  const pending = expect(get()).rejects.toMatchObject({ name: 'AbortError' });
+  await vi.advanceTimersByTimeAsync(10000);
+  await pending;
+  expect((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].signal?.aborted).toBe(true);
+  expect(vi.getTimerCount()).toBe(0);
+});
+it('bounds stalled response bodies and forwards caller cancellation', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => new Promise(() => {}) }));
+  const pending = expect(api.overview()).rejects.toMatchObject({ name: 'AbortError' });
+  await vi.advanceTimersByTimeAsync(10000);
+  await pending;
+  const controller = new AbortController();
+  const cancelled = expect(api.overview(controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+  controller.abort();
+  await cancelled;
+  expect(vi.getTimerCount()).toBe(0);
+});
+it('sends stop only once when its response stalls', async () => {
+  vi.useFakeTimers();
+  const fetch = vi.fn(() => new Promise<Response>(() => {}));
+  vi.stubGlobal('fetch', fetch);
+  void api.stop('abc');
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(fetch).toHaveBeenCalledTimes(1);
 });

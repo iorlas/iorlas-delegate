@@ -2,13 +2,32 @@ import type { Overview, Session, SpendData, StopReport } from './types';
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
-async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
+async function responseJson<T>(url: string, init: RequestInit): Promise<T> {
   const response = await fetch(url, { cache: 'no-store', ...init });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     throw new ApiError(response.status, typeof body.error === 'string' ? body.error : `HTTP ${response.status}`);
   }
   return response.json() as Promise<T>;
+}
+async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
+  if (init.method === 'POST') return responseJson<T>(url, init);
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  init.signal?.addEventListener('abort', abort, { once: true });
+  const timer = setTimeout(abort, 10000);
+  try {
+    const cancelled = new Promise<never>((_, reject) => {
+      controller.signal.addEventListener('abort', () => {
+        reject(new DOMException('GET deadline or cancellation', 'AbortError'));
+      }, { once: true });
+    });
+    if (init.signal?.aborted) abort();
+    return await Promise.race([responseJson<T>(url, { ...init, signal: controller.signal }), cancelled]);
+  } finally {
+    clearTimeout(timer);
+    init.signal?.removeEventListener('abort', abort);
+  }
 }
 export const api = {
   ping: (signal?: AbortSignal) => request<{ root: string; version: string }>('/api/ping', { signal }),

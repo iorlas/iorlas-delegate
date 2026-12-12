@@ -3,7 +3,10 @@ import { api, ApiError } from './api';
 import { appendSession } from './model';
 import type { Overview, Session } from './types';
 
-interface PollState { overview?: Overview; session?: Session; disconnected: boolean; unknown: boolean; invalid: boolean; loading: boolean }
+interface PollState {
+  overview?: Overview; session?: Session; disconnected: boolean; unknown: boolean; invalid: boolean; loading: boolean;
+  lastResponseAt: number;
+}
 // One in-flight poll. Visibility changes abort it and schedule the correct cadence.
 export function startPolling(task: (signal: AbortSignal) => Promise<void>) {
   let timer: ReturnType<typeof setTimeout>;
@@ -30,7 +33,9 @@ export function startPolling(task: (signal: AbortSignal) => Promise<void>) {
   };
 }
 export function useConsoleData(id?: string) {
-  const [state, setState] = useState<PollState>({ disconnected: false, unknown: false, invalid: false, loading: true });
+  const [state, setState] = useState<PollState>(() => ({
+    disconnected: false, unknown: false, invalid: false, loading: true, lastResponseAt: Date.now(),
+  }));
   const overview = useRef<Overview>(undefined);
   const sessions = useRef(new Map<string, { now: number; data: Session }>());
   useEffect(() => {
@@ -62,7 +67,7 @@ export function useConsoleData(id?: string) {
           }
         }
         if (!signal.aborted) setState({
-          overview: overview.current, session, unknown, invalid, disconnected: false,
+          overview: overview.current, session, unknown, invalid, disconnected: false, lastResponseAt: Date.now(),
           loading: !!id && !invalid && !unknown && !session,
         });
       } catch {
