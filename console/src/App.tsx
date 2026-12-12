@@ -11,8 +11,8 @@ import { useOpened } from './storage';
 import { SessionView } from './SessionView';
 import { Spend } from './Spend';
 import type { Overview, SessionRow } from './types';
-import idleIcon from './idle.svg?url';
-import liveIcon from './live.svg?url';
+import { useTabState } from './watchSignals';
+import { WatchView } from './WatchView';
 
 function route() {
   const hash = location.hash;
@@ -21,12 +21,13 @@ function route() {
     return { view: 'spend' };
   }
   if (hash === '#/spend') return { view: 'spend' };
-  if (hash.startsWith('#/session/')) {
+  if (hash.startsWith('#/session/') || hash.startsWith('#/watch/')) {
+    const view = hash.startsWith('#/watch/') ? 'watch' : 'session';
     try {
-      const [id, query] = hash.slice(10).split('?');
-      return { view: 'session', id: decodeURIComponent(id), cmd: new URLSearchParams(query).get('cmd') ?? undefined };
+      const [id, query] = hash.slice(view === 'watch' ? 8 : 10).split('?');
+      return { view, id: decodeURIComponent(id), cmd: new URLSearchParams(query).get('cmd') ?? undefined };
     }
-    catch { return { view: 'session', id: 'invalid' }; }
+    catch { return { view, id: 'invalid' }; }
   }
   // Preserve existing links shared by the delegate tools.
   if (/^#[a-f0-9]{32}$/i.test(hash)) return { view: 'session', id: hash.slice(1) };
@@ -119,12 +120,13 @@ function Page({ current, state, now, running, opened }: {
   running: SessionRow[]; opened: string[];
 }) {
   if (state.loading && !state.session) return <div className="center-state"><h1>Loading your sessions…</h1></div>;
-  if (current.view === 'session') {
+  if (current.view === 'session' || current.view === 'watch') {
     if (state.invalid || state.unknown) return <div className="center-state">
       <h1>{state.invalid ? 'Invalid session link' : 'Unknown session'}</h1>
       <p>It may have been removed. <a href="#/">Back to overview</a></p>
     </div>;
-    if (state.session?.session_id === current.id && state.session && state.overview) return <SessionView
+    if (state.session?.session_id === current.id && state.session && state.overview) return current.view === 'watch'
+      ? <WatchView key={current.id} session={state.session} now={now} disconnected={state.disconnected}/> : <SessionView
       key={current.id} session={state.session} overview={state.overview} now={now}
       disconnected={state.disconnected} commandTarget={current.cmd}/>;
     return <div className="center-state"><h1>Session unavailable</h1><p>Waiting for the server to reconnect.</p></div>;
@@ -161,11 +163,7 @@ export default function App() {
     if (current.id && state.session?.session_id === current.id && !document.hidden && !opened.includes(current.id)) mark(current.id);
   }, [state.session, current.id, opened, mark]);
   const running = state.overview?.rows.filter(live) ?? [];
-  useEffect(() => {
-    document.title = `${running.length ? `(${running.length} running) ` : ''}Delegate`;
-    const icon = document.getElementById('favicon') as HTMLLinkElement | null;
-    if (icon) icon.href = running.length ? liveIcon : idleIcon;
-  }, [running.length]);
+  useTabState(running.length, current.view === 'watch' ? state.session : undefined, state.disconnected);
   const navigation = <Sidebar current={current} running={running} rows={state.overview?.rows ?? []} now={now}
     opened={opened} loading={state.loading && !state.overview} theme={theme} density={density}
     version={version} omitted={state.overview?.history_omitted ?? 0}/>;
@@ -174,11 +172,12 @@ export default function App() {
       Skip to content
     </a>
     <TimelineDefinitions/>
-    <div className="workspace">
-      <div className="desktop-sidebar">{navigation}</div>
-      <details className="mobile-sidebar" open={mobileOpen} onToggle={e => setMobileOpen(e.currentTarget.open)}>
+    <div className={`workspace ${current.view === 'watch' ? 'watch-workspace' : ''}`}>
+      {current.view !== 'watch' && <div className="desktop-sidebar">{navigation}</div>}
+      {current.view !== 'watch' && <details className="mobile-sidebar" open={mobileOpen}
+        onToggle={e => setMobileOpen(e.currentTarget.open)}>
         <summary>Sessions · {running.length} running</summary>{mobileOpen && navigation}
-      </details>
+      </details>}
       <main id="main" tabIndex={-1}>
         <div className="connection" role="status" aria-live="polite">{state.disconnected && <p>
           Connection lost. Last response {duration(Math.max(.001, wallNow - state.lastResponseAt / 1000))} ago.

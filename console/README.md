@@ -47,3 +47,9 @@ Density (comfortable/compact) and theme are persisted locally. Density reduces s
 Spend colours follow category identity across polls and sorting. The top-three-session token share uses server-computed known session sums over the whole period,
 including partial observations. Unknown counts are reported separately and do not erase measured usage.
 Table speed uses overview’s model median over seven days; owner/role speeds have no measurement and remain unknown.
+
+Watch one worker with its session’s Watch action (`#/watch/<id>`); Exit watch or Esc returns to the session.
+The ? hint documents the shortcut. Motion marks newly received activity only and respects reduced motion.
+Browser completion notifications default off; the toggle requests permission and remembers the preference locally.
+Notifications require an observed live-to-terminal transition and are deduplicated per session across tabs
+(using Web Locks when available). The existing macOS notifier is independent.
