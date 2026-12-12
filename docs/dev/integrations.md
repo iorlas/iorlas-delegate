@@ -41,7 +41,7 @@ unless the typed reason is denial, crash, missing tool/file or network. Only the
 At finish, recorded command evidence produces up to five diagnostic `problems` strings in `result.json`,
 without changing `done` to `failed`.
 Codex stream policy adds one unclassified-command problem per distinct word, deduplicated across attempts independently of that cap.
-Registry rows expose these plus `summary.res.tokens` (`in`, `cached`, `out`; unknown stays null) and `turns`.
+Registry rows expose these plus all-attempt `result.json.tokens` (`in`, `cached`, `out`; unknown stays null) and `turns`.
 The backend returns worker strings verbatim as JSON data; the built React client renders Markdown without raw HTML.
 Session detail reads the full final answer from the result, independently of activity capture limits.
 For done answers longer than the Notify display cap (4000 characters), registry rows expose `full_answer`, the persisted `result.json` path.
@@ -53,6 +53,8 @@ The page is the committed build in `console/dist`, served at `/` and `/assets/*`
 Missing build: 503 `console not built`. Static paths are confined to the build directory, and index responses use `no-store`.
 `GET /api/ping` returns `root` and plugin `version`, without scanning sessions, and is the page-server identity probe.
 `GET /api/overview` returns `now`, `root`, `quota` (null when absent), `rows`, `speed` and `issues`.
+`GET /api/spend?days=30` groups all-attempt tokens by local creation day, role, model, harness and owner.
+Spend and overview share a one-second registry snapshot; detail retains per-attempt diagnostics.
 Rows include every live session or session created within 30 days, newest first, at most 500; activity summaries are cached by mtime/size.
 `GET /api/session?id=<32 hex>&after=<line index>` adds full answer, brief (max 32,000 characters), activity, `next`, `capped`,
 transcript, session directory and per-turn tokens. Offsets count complete physical lines, including corrupt lines; torn tails retry.

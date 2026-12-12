@@ -71,3 +71,13 @@ it('opens running sessions at the latest activity', () => {
   const { container } = render(<SessionView session={{ ...session, state: 'running', ended_at: null }} overview={overview} now={overview.now} disconnected={false}/>);
   expect(container.querySelector('.conversation')!.scrollTop).toBe(2000);
 });
+
+it('shows failed and successful attempt tokens with explicit unknown usage', () => {
+  render(<SessionView session={{ ...session, attempts: [
+    { harness: 'codex', model: 'first', state: 'failed', reason: 'rate_limited', tokens: { in: 100, cached: 60, out: 20 } },
+    { harness: 'claude', model: 'second', state: 'done', reason: null, tokens: { in: null, cached: null, out: null } },
+  ] }} overview={overview} now={overview.now} disconnected={false}/>);
+  expect(screen.getByText('100 in (60 cached) / 20 out')).toBeInTheDocument();
+  expect(screen.getByText('? in (? cached) / ? out')).toBeInTheDocument();
+  expect(screen.getByText('rate_limited')).toBeInTheDocument();
+});

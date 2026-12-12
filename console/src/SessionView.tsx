@@ -61,6 +61,13 @@ export function SessionView({ session, overview, now, disconnected }: { session:
         <section aria-label="Activity story"><h2 className="story-heading">Activity</h2>{session.capped && <p className="notice warn">Recording capped. Some activity is unavailable; gaps are unobserved.</p>}{!items.length && <p className="muted">No activity recorded yet.</p>}{items.map(item => item.k === 'command' ? <CommandCard key={activityKey(item)} item={item} offset={start(session)}/> : <Message key={activityKey(item)} item={item}/>)}</section>
         {session.answer && <article className="result"><div className="result-top"><h2>Result</h2><Copy text={session.answer} label="Copy answer"/></div><SafeMarkdown text={session.answer}/></article>}
         {!live(session) && !session.answer && <p className="muted">No closing answer recorded.</p>}
+        {session.attempts && session.attempts.length > 0 && <section className="spend-table" aria-label="Attempts">
+          <table><caption>Every attempt</caption><thead><tr>
+            {['Harness', 'Model', 'State', 'Reason', 'Tokens'].map(label => <th key={label} scope="col">{label}</th>)}
+          </tr></thead><tbody>{session.attempts.map((attempt, i) => <tr key={i}>
+            <td>{attempt.harness}</td><td>{attempt.model}</td><td>{attempt.state}</td><td>{attempt.reason ?? '—'}</td>
+            <td>{attempt.tokens.in ?? '?'} in ({attempt.tokens.cached ?? '?'} cached) / {attempt.tokens.out ?? '?'} out</td>
+          </tr>)}</tbody></table></section>}
         <TurnChart session={session}/>
         <footer className="plain-footer">{session.state === 'done' ? `Done in ${Math.max(0, Math.round(end(session, now) - start(session)))}s` : live(session) ? `Elapsed ${elapsed}` : `${session.state[0].toUpperCase() + session.state.slice(1)} after ${elapsed}`}{quiet >= 120 && live(session) && <span>No new activity recorded; the worker may still be running.</span>}</footer>
       </div>

@@ -24,3 +24,10 @@ describe('typed API client', () => {
     await expect(api.overview()).rejects.toThrow('HTTP 503');
   });
 });
+
+it('requests spend for the chosen period without cache', async () => {
+  const fetch = vi.fn().mockResolvedValue(new Response('{}'));
+  vi.stubGlobal('fetch', fetch);
+  await api.spend(7);
+  expect(fetch).toHaveBeenCalledWith('/api/spend?days=7', expect.objectContaining({ cache: 'no-store' }));
+});

@@ -82,11 +82,15 @@ Workers must not run git mutations. Resume retains the last selected harness, mo
 Evidence: command cards include up to 1,500 characters of recorded output tail and a typed reason; failures open expanded.
 Benign exit 1 from search, comparison and predicate commands is neutral. A completed worker stays `done`, with an amber
 `done with problems` label when command evidence shows failures. The page displays and copies the full final answer.
-Session rows show input/output tokens and the cached share when reported, never dollars.
+Session rows sum input/output tokens and cached input across every fallback attempt, including failures, never dollars.
+Session detail lists each attempt's harness, model, state, reason and tokens. The Spend page (`#/spend`) shows 7/30 local
+calendar days by model, role or owner, with daily token bars, cached share and a table alongside observed Codex quota.
+The quota meter says “observed limit use, not cost”. Command minutes coverage is available in a collapsed section.
 `sessions` lists the newest 40 runs within seven days and counts older runs omitted; the page keeps its own history.
 Codex output is the combined stdout/stderr supplied to the AI, not a separate raw stream capture.
 
-Console API: `GET /api/ping` identifies the data root and plugin version; `GET /api/overview` returns limits, live sessions plus
+Console API: `GET /api/spend?days=30` aggregates attempt tokens by day, role, model, harness and owner.
+`GET /api/ping` identifies the data root and plugin version; `GET /api/overview` returns limits, live sessions plus
 30 days of history (newest first, cap 500), speed medians and issues. `GET /api/session?id=<32 hex>&after=<line offset>` returns
 one row, the full answer, brief (up to 32,000 characters), incremental activity and Codex per-turn tokens.
 `POST /api/stop` accepts `{"session":"<id>"}` with the same-origin header; continuation stays with the calling AI.

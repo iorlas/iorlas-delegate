@@ -1,5 +1,7 @@
 import overviewFixture from '../fixtures/overview.json';
 import sessionFixture from '../fixtures/session.json';
+import spendFixture from '../fixtures/spend.json';
+import { calendarDays } from './spendModel';
 import type { Overview, Session } from './types';
 import { live, start } from './model';
 // Opt-in development only. All timestamps move together so the sample remains useful.
@@ -27,6 +29,16 @@ export function installFixtures() {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.origin);
     if (init?.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     if (url.pathname === '/api/overview') return json({ ...data, now: Date.now() / 1000 });
+    if (url.pathname === '/api/spend') {
+      const days = Math.max(1, Math.min(30, Number(url.searchParams.get('days') ?? 30)));
+      const dates = calendarDays(Date.now() / 1000, days);
+      const rows = spendFixture.rows.map(row => ({ ...row,
+        day: calendarDays(Date.now() / 1000, 2)[row.day === '2026-12-12' ? 1 : 0],
+      })).filter(row => dates.includes(row.day));
+      const totals = { in: 0, cached: 0, out: 0, sessions: 0 };
+      for (const row of rows) for (const key of ['in', 'cached', 'out', 'sessions'] as const) totals[key] += row[key];
+      return json({ now: Date.now() / 1000, days, rows, totals });
+    }
     if (url.pathname === '/api/session') {
       const session = details.get(url.searchParams.get('id') ?? '');
       return session ? json({ ...session, activity: session.activity.filter(item => item.n >= Number(url.searchParams.get('after') ?? 0)) }) : json({ error: 'unknown session' }, 404);

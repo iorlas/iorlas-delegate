@@ -39,6 +39,26 @@ def owner_label(row: Record) -> str:
     return row.get("owner") or f"{row.get('host') or 'Unknown'} · {Path(row.get('cwd') or '.').name} · {str(row['parent_id'])[:6]}"
 
 
+def usage(result: Record) -> Record:
+    return result.get("summary", {}).get("res", {}).get("tokens") or {}
+
+
+def token_totals(result: Record) -> Record:
+    attempts = result.get("attempts") or [result]
+    totals = {}
+    for key in ("in", "cached", "out"):
+        values = [usage(attempt)[key] for attempt in attempts if usage(attempt).get(key) is not None]
+        totals[key] = sum(values) if values else None
+    return totals
+
+
+def attempt_rows(result: Record) -> Records:
+    return [{"harness": a.get("harness"), "model": a.get("actual_model") or a.get("model") or "default",
+             "state": a.get("state"), "reason": (a.get("outcome") or {}).get("reason"),
+             "tokens": {key: usage(a).get(key) for key in ("in", "cached", "out")}}
+            for a in result.get("attempts", [])]
+
+
 def component(value: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,160}", value):
         raise ValueError("invalid registry id")
@@ -170,8 +190,8 @@ class Registry:
                     "problems": result.get("problems", []),
                     "outcome": result.get("outcome"),
                     "full_answer": str(result_path) if len(result.get("summary", {}).get("text") or "") > ANSWER else None,
-                    "tokens": {key: (result.get("summary", {}).get("res", {}).get("tokens") or {}).get(key)
-                               for key in ("in", "cached", "out")},
+                    "tokens": result.get("tokens") or token_totals(result),
+                    "attempts": attempt_rows(result),
                     "turns": result.get("summary", {}).get("res", {}).get("turns"),
                 }
             )
@@ -246,6 +266,7 @@ class Registry:
         return found
 
     def finish(self, directory: Path, result: Record) -> None:
+        result = result | {"tokens": token_totals(result)}
         with _MUTEX, self.lock(directory):
             state = self.read(directory, "state.json")
             state.update(

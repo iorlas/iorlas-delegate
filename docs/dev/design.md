@@ -41,7 +41,7 @@ Decisions are Denis's unless marked `(proposed)`. Inputs: `docs/dev/reassess-ui.
 - Worker records, per non-zero exit, the first 200 characters of output (cap 20 per session) and a typed reason (denial, crash signal, missing tool, missing file).
 - Exit semantics are command-aware: `rg`/`grep` exit 1 (no match) and `diff` exit 1 (differences) are not failures, and a chain's last status is not the whole story. Seen in 4 of 25 sessions, and again in the uv build (a verifying `rg` shown as a red failure with no output). Counts of failed commands and the issues strip use the typed reason, not the raw exit code.
 - Finished session gets a script-computed `problems` list; state stays `done`. The page and `sessions` show "done with problems". Reason: 2 of 25 real sessions were "done" with Chrome crashing, 0 of 60 screenshots captured.
-- Tokens per session (in, cached, out) and quota percent; no dollars (`cost` is 0.0 in every session). Expensive = more than 3x the median input tokens for the same model.
+- Tokens per session (in, cached, out), summed across all attempts, and quota percent; no dollars (`cost` is 0.0 in every session). Expensive = more than 3x the median input tokens for the same model.
 - Retention: vendor transcripts stay forever; the page shows 30 days; tool results show at most 7 days.
 
 ## Console (0.65.0)
@@ -55,6 +55,11 @@ Decisions are Denis's unless marked `(proposed)`. Inputs: `docs/dev/reassess-ui.
 - Tokens, never dollars (a dollar figure can lie: caches, subscriptions, free tiers). Per session, per owner, per model, per day: in, cached, out.
 - Speed: output tokens per second per model, shown globally beside the limit meters (one small tile per model) and per session. Source for Codex: the rollout's per-turn `token_count` events carry a timestamp and `last_token_usage.output_tokens` (13 turns in one sampled session); speed of a turn = output tokens / time since the previous event. Verified for Codex only; Claude and OpenCode transcripts must be checked. Needs a recorded per-turn series (timestamp, in, cached, out) next to activity, not only session totals.
 - Lag views (Astra brainstorm, session 3d68d4fe, judged): silence is labelled "unobserved", never "thinking" (today's records cannot separate model time, generation, network wait and idle). Build in the console: (1) session strip: elapsed time on x, command/tool blocks, message ticks, hatched unobserved gaps, red failure pins; (2) shared-clock swimlanes: one worker per row on one wall clock with a moving now-line, click opens the strip; (3) minutes ledger: stacked bars per session and per model, absolute minutes, sample counts shown. Later: silence staircase, accordion of silence. Reject: paired race ghosts as a benchmark, and the 'solar system' (angle hides duration). Needs the full activity read incrementally (not the 40-line tail), start/end times per command, the `w` gap field, per-turn token series. No benchmark runs: speed is computed per session from real work only (rolling per-model median over real turns, sample size shown). A Codex-versus-Claude comparison appears by itself once Claude workers run real tasks.
+
+Spend visibility is implemented at `#/spend` (the ledger route redirects): 7/30 local calendar days, daily token stacks
+and a matching model/role/owner table beside observed Codex quota. Failed attempts contribute usage under their own model.
+Input includes cached input; cached tokens are drawn lighter. No dollars or reserve policy. Overview and spend share a
+short-lived session cache. Command minutes coverage remains collapsed because it measures elapsed time rather than usage.
 
 ## Build order
 1. 0.63.1: `wait` no longer trusts a momentary `interrupted` (grace counted from first sight). Done in branch `fix/wait-race`, not released.

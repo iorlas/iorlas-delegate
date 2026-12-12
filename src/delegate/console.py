@@ -2,9 +2,10 @@
 
 import json
 import math
+import threading
 import time
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import lru_cache
 from itertools import pairwise
 from pathlib import Path
@@ -137,6 +138,46 @@ def speed(rows: list[Record], now: float) -> list[Record]:
 class Data:
     def __init__(self, registry: Registry) -> None:
         self.registry = registry
+        self.cached: list[Record] = []
+        self.refreshed = float("-inf")
+        self.mutex = threading.Lock()
+
+    def sessions(self) -> list[Record]:
+        """Overview and spend share one short-lived registry snapshot, including attempt usage."""
+        with self.mutex:
+            now = time.monotonic()
+            if now - self.refreshed >= 1:
+                self.cached = sorted(self.registry.list_all(), key=lambda row: row["created_at"], reverse=True)
+                self.refreshed = now
+            return self.cached
+
+    def spend(self, days: int = 30) -> Record:
+        now = time.time()
+        days = max(1, min(30, days))
+        today = datetime.fromtimestamp(now).date()
+        since = today - timedelta(days=days - 1)
+        groups: dict[tuple[str, ...], Record] = {}
+        totals: Record = dict.fromkeys(("in", "cached", "out", "sessions"), 0)
+        for session in self.sessions():
+            day = datetime.fromtimestamp(session["created_at"]).date()
+            if not since <= day <= today or session["created_at"] > now:
+                continue
+            totals["sessions"] += 1
+            seen = set()
+            for attempt in session.get("attempts") or [session]:
+                key = (day.isoformat(), session.get("role") or "unknown",
+                       attempt.get("actual_model") or attempt.get("model") or "default",
+                       attempt["harness"], owner_label(session))
+                row = groups.setdefault(key, dict(zip(("day", "role", "model", "harness", "owner_label"), key, strict=True))
+                                        | dict.fromkeys(("sessions", "in", "cached", "out"), 0))
+                if key not in seen:
+                    row["sessions"] += 1
+                    seen.add(key)
+                for field in ("in", "cached", "out"):
+                    value = max(0, number((attempt.get("tokens") or {}).get(field)))
+                    row[field] += value
+                    totals[field] += value
+        return {"now": now, "days": days, "rows": [groups[key] for key in sorted(groups)], "totals": totals}
 
     def file(self, row: Record, name: str) -> Path:
         return self.registry.safe(Path(row["session_dir"]) / name)
@@ -167,7 +208,7 @@ class Data:
 
     def overview(self) -> Record:
         now = time.time()
-        raw = sorted(self.registry.list_all(), key=lambda row: row["created_at"], reverse=True)
+        raw = self.sessions()
         selected = [r for r in raw if r["state"] in ACTIVE or r["created_at"] >= now - 30 * DAY][:500]
         rows = [self.row(r) for r in selected]
         limits = quota.snapshot() or None
@@ -184,7 +225,7 @@ class Data:
             "brief": self.brief(raw), "answer": result.get("summary", {}).get("text") or "",
             "activity": [activity_item(item) for item in items], "next": next_line,
             "capped": bool(result.get("activity_capped")), "transcript": raw["transcript"],
-            "session_dir": raw["session_dir"], "turns": turns(raw),
+            "session_dir": raw["session_dir"], "turns": turns(raw), "attempts": raw["attempts"],
         }
 
 

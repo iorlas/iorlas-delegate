@@ -87,6 +87,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.reply(200, {"root": str(owner.registry.root), "version": ".".join(map(str, upgrade.version()))})
             elif url.path == "/api/overview":
                 self.reply(200, owner.data.overview())
+            elif url.path == "/api/spend":
+                query = parse_qs(url.query, keep_blank_values=True).get("days", ["30"])
+                try:
+                    if len(query) != 1:
+                        raise ValueError("duplicate days")
+                    days = int(query[0])
+                except ValueError:
+                    self.reply(400, {"error": "invalid days"})
+                else:
+                    self.reply(200, owner.data.spend(days))
             elif url.path == "/api/session":
                 self.session(parse_qs(url.query, keep_blank_values=True))
             elif url.path == "/" or url.path.startswith("/assets/"):

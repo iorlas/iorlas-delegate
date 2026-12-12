@@ -1,6 +1,6 @@
 # Delegate console · 0.66.0
 
-React, TypeScript, Tailwind v4 and Vite. The Python server serves `dist/` at `/`; generated assets are under `/assets/`. Navigation uses hashes (`#/`, `#/session/<id>`, `#/ledger`), including existing `#<id>` links.
+React, TypeScript, Tailwind v4 and Vite. The Python server serves `dist/` at `/`; generated assets are under `/assets/`. Navigation uses hashes (`#/`, `#/session/<id>`, `#/spend`; `#/ledger` redirects), including existing `#<id>` links.
 
 Dependencies are already installed in this worktree. No new packages are required.
 
@@ -9,7 +9,7 @@ cd console
 VITE_FIXTURES=1 pnpm dev
 ```
 
-The opt-in fetch shim serves `fixtures/overview.json` and `fixtures/session.json` through the exact API shape, rebasing sample times together. It supports incremental cursors, unknown IDs, and Stop locally. Without `VITE_FIXTURES=1`, all API calls use the same origin: serve the built console from the Python server for real data. Vite alone has no backend proxy.
+The opt-in fetch shim serves `fixtures/overview.json` and `fixtures/session.json` and `fixtures/spend.json` through the exact API shape, rebasing sample times together. It supports incremental cursors, unknown IDs, and Stop locally. Without `VITE_FIXTURES=1`, all API calls use the same origin: serve the built console from the Python server for real data. Vite alone has no backend proxy.
 
 ```sh
 pnpm exec tsc --noEmit
@@ -25,4 +25,8 @@ Quota uses the existing `quota.snapshot` shape (`codex.windows[].used`). Session
 
 Overview timelines show spans and hatched unobserved time. Failure counts have no event timestamps in overview: their pins are explicitly located at last activity, never presented as exact failure times. Opening a session adds its command intervals and message ticks. Unknown terminal end times stop at the last activity rather than claiming ongoing work.
 
-The ledger fetches details only while open, in batches of three, and reuses cursors. Overlapping command intervals count once per session. Capped/missing recordings leave time unobserved; coverage is a lower bound. Model totals sum session minutes, including concurrent work. Turn speed uses output tokens divided by the interval since the previous token event; the first event has no measured speed.
+The collapsed command minutes coverage view fetches details only while open, in batches of three, and reuses cursors. Overlapping command intervals count once per session. Capped/missing recordings leave time unobserved; coverage is a lower bound. Model totals sum session minutes, including concurrent work. Turn speed uses output tokens divided by the interval since the previous token event; the first event has no measured speed.
+
+Spend polls `/api/spend?days=7|30` and uses overview's observed Codex quota. Daily bars and the accessible table group by
+model/harness, role or owner. Solid tokens are output + uncached input; cached input is lighter. Table share includes all
+input + output. A session can belong to multiple fallback model groups; regrouped session counts sum those memberships.

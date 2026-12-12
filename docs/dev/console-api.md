@@ -10,7 +10,21 @@ The React console (console/, built to console/dist, committed) is the only clien
   - `rows`: every session that is live, or created in the last 30 days, newest first, at most 500. Row fields: `session_id, parent_id, owner_label, title, state, host, harness, model, actual_model, requested, effort, role, created_at, started_at, ended_at, stop_requested, last_activity_at, tokens {in, cached, out} | null, commands {total, failed}, problems [str]`. `title` falls back to the first 60 characters of the brief.
   - `speed`: `[{"model","harness","tokens_per_s","turns","window_days": 7}]`, rolling per-model median of output-tokens-per-second over real turns in the last 7 days; omitted model = no data. Never from benchmarks.
   - `issues`: `[{"session","kind","text"}]`, kinds: `quiet` (no activity for 2 min while running), `failing` (>=25% failed commands over >=4), `denied`, `crashed`, `expensive` (input tokens > 3x the median for the same model), `limit` (a quota window >= 80%), `spawns` (>= 10 sessions from one owner in 10 min; session = the owner's newest).
-- `GET /api/session?id=<32 hex>&after=<n>` -> the row plus `{"brief" (full, max 32000), "answer" (full closing text or ""), "activity": [item...], "next": <int>, "capped": bool, "transcript": {"path"|null, "unavailable"|null}, "session_dir", "turns": [{"at","in","cached","out"}]}`. `activity` items are the parsed activity.jsonl lines after offset `after` (a line index; default 0), each with its line index `n`; `next` is the offset to pass next time (incremental polling; the client appends). Unknown id 404 `{"error": "unknown session"}`; malformed id 400.
+- `GET /api/spend?days=30` -> `{"now", "days", "rows", "totals"}`. Integer `days` defaults to 30 and clamps to 1..30;
+  malformed or repeated values return 400. Includes today and the preceding `days - 1` local calendar days, by session creation
+  date (future sessions excluded). Uses the same one-second registry snapshot as overview; no separate disk scan per spend poll.
+  Unlike overview's display cap, spend covers all sessions in the requested period.
+  - `rows`: `[{"day": "YYYY-MM-DD", "role", "model", "harness", "owner_label", "sessions", "in", "cached", "out"}]`.
+    Usage is attributed to each attempt's actual model (requested model when unavailable), including failed attempts.
+    Missing role is `unknown`, missing model is `default`; owner uses the overview label. A session counts once per distinct
+    day/role/model/harness/owner group, including when it reports no usage. Repeated attempts in the same group count once.
+  - `totals`: `{"in", "cached", "out", "sessions"}`. Sessions are distinct across the whole response, so summing group sessions
+    can exceed the total when fallback spans models. Client regrouping sums group memberships and labels that limitation.
+    Missing usage adds zero tokens. Input includes cached input; chart solid segments are uncached input + output,
+    with cached input drawn lighter. Share uses all input + output tokens, with a zero denominator producing 0%.
+  - Tokens only; no currency conversion. The adjacent Codex meter comes from overview and is labeled
+    `observed limit use, not cost`, including its observation age. No reserve policy or quota enforcement is inferred.
+- `GET /api/session?id=<32 hex>&after=<n>` -> the row plus `{"brief" (full, max 32000), "answer" (full closing text or ""), "activity": [item...], "next": <int>, "capped": bool, "transcript": {"path"|null, "unavailable"|null}, "session_dir", "attempts": [{"harness", "model", "state", "reason", "tokens": {"in", "cached", "out"}}], "turns": [{"at","in","cached","out"}]}`. `activity` items are the parsed activity.jsonl lines after offset `after` (a line index; default 0), each with its line index `n`; `next` is the offset to pass next time (incremental polling; the client appends). Unknown id 404 `{"error": "unknown session"}`; malformed id 400.
 - `POST /api/stop` `{"session"}` unchanged.
 - No resume route (design decision).
 
@@ -19,3 +33,10 @@ The React console (console/, built to console/dist, committed) is the only clien
 
 ## Turns
 `turns` come from the Codex rollout's per-turn `token_count` events (`last_token_usage`), empty list when the transcript is missing or the harness gives none. Speed of a turn = output tokens / seconds since the previous event.
+
+## Attempt totals and navigation
+Session tokens in `result.json.tokens`, registry rows and API responses sum all recorded attempts, successful and failed.
+The final `summary` remains the final attempt's answer and usage; full attempt records retain their original summaries.
+Unknown token fields stay null in session detail; aggregate spend counts only reported values.
+The console route is `#/spend`; `#/ledger` redirects there. Command minutes coverage remains a collapsed section because
+it measures elapsed command coverage and unobserved time rather than tokens, fetching details only when opened.

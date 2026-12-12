@@ -10,3 +10,67 @@
 
 .issue-title{display:inline-block;max-width:30ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}.issues li{min-width:0}.issues details ul{display:block;margin-left:12px}.issues details li{margin:8px 0}.issues>button{margin-top:12px;font-size:12px}.state-problems{color:var(--warn)}.header-problems{font-size:12px;overflow-wrap:anywhere;padding-left:18px;margin:6px 0}.header-problems:empty{display:none}
 .span{fill:color-mix(in srgb,var(--dim) 20%,var(--bg));stroke:var(--dim)}.span.state-done{fill:color-mix(in srgb,var(--ok) 25%,var(--bg))}.span.state-running,.span.state-launching{fill:color-mix(in srgb,var(--accent) 25%,var(--bg));stroke-dasharray:none}.span.state-failed{fill:color-mix(in srgb,var(--bad) 25%,var(--bg))}.span.state-stopped,.span.state-interrupted,.span.state-problems{fill:color-mix(in srgb,var(--warn) 25%,var(--bg));stroke:var(--warn);stroke-dasharray:none}.span.state-unknown{stroke:var(--dim);stroke-dasharray:none}.span-label{fill:var(--fg);font-size:12px}.live-edge{stroke:var(--accent);stroke-width:3;vector-effect:non-scaling-stroke;animation:pulse 1600ms ease-in-out infinite}.chart-label{fill:var(--dim);font-size:11px}.turn-chart svg{height:100px}
+.spend-top{display:flex;
+flex-wrap:wrap;
+justify-content:space-between;
+gap:24px;
+margin-bottom:32px}
+
+.spend-top select{margin:12px}
+.spend-top .limit-block{min-width:240px}
+
+.spend-legend{display:flex;
+flex-wrap:wrap;
+gap:8px 20px;
+margin:16px 0;
+font-size:12px}
+
+.spend-legend li{display:flex;
+align-items:center;
+gap:6px}
+
+.spend-legend span{width:12px;
+height:12px;
+border:1px solid var(--fg)}
+
+.spend-chart{margin:20px 0 32px}
+.spend-day{display:grid;
+grid-template-columns:85px minmax(0,1fr) 80px;
+gap:12px;
+margin:8px 0}
+
+.spend-track{display:flex;
+height:22px;
+background:var(--side);
+border:1px solid var(--line)}
+
+.spend-segment{display:flex;
+justify-content:flex-end;
+height:100%;
+border-right:1px solid var(--bg)}
+
+.spend-cached{height:100%;
+background:color-mix(in srgb,var(--bg) 65%,transparent)}
+
+.spend-table{overflow:auto;
+margin:24px 0}
+.spend-table table{width:100%;
+border-collapse:collapse;
+font-size:13px}
+
+.spend-table caption{text-align:left;
+margin-bottom:12px;
+font-weight:600}
+
+.spend-table th,.spend-table td{text-align:right;
+padding:12px;
+border-bottom:1px solid var(--line);
+white-space:nowrap}
+
+.spend-table th:first-child{text-align:left;
+white-space:normal}
+.spend>details{margin-top:32px}
+
+@media(max-width:720px){.spend-day{grid-template-columns:75px minmax(0,1fr) 55px;
+gap:6px}
+}

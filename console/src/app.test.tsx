@@ -43,3 +43,16 @@ it('serves rebased fixture data, cursor slices, unknown IDs, and Stop without ne
     expect((await api.overview()).rows[0].state).toBe('stopped');
   } finally { window.fetch = original; }
 });
+
+it('redirects the ledger alias to Spend and serves spend fixtures locally', async () => {
+  const original = window.fetch;
+  try {
+    installFixtures();
+    location.hash = '#/ledger';
+    render(<App/>);
+    expect(await screen.findByRole('heading', { name: 'Spend' })).toBeInTheDocument();
+    await waitFor(() => expect(location.hash).toBe('#/spend'));
+    const spend = await api.spend(7);
+    expect(spend.days).toBe(7); expect(spend.totals.in).toBe(1400);
+  } finally { window.fetch = original; }
+});

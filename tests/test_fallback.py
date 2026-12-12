@@ -76,6 +76,18 @@ class Fallback(unittest.TestCase):
         self.assertEqual(self.registry.status(directory.name)["requested_model"], "claude-opus-5-5")
         self.assertEqual(self.registry.status(directory.name)["vendor_ref"], "final-ref")
 
+    def test_two_attempt_usage_includes_failed_and_successful_work(self):
+        first = agent.Summary(rc=1, vendor="rate limit exceeded", res={"tokens": {"in": 100, "cached": 60, "out": 20}})
+        final = agent.Summary(rc=0, res={"tokens": {"in": 200, "cached": 80, "out": 30}})
+        directory, result, _ = self.execute([first, final])
+        expected = {"in": 300, "cached": 140, "out": 50}
+        self.assertEqual(result["tokens"], expected)
+        row = self.registry.status(directory.name)
+        self.assertEqual(row["tokens"], expected)
+        self.assertEqual([a["tokens"]["in"] for a in row["attempts"]], [100, 200])
+        self.assertEqual([a["state"] for a in row["attempts"]], ["failed", "done"])
+        self.assertEqual(row["attempts"][0]["reason"], "rate_limited")
+
     def test_candidates_becoming_unavailable_are_recorded_and_skipped(self):
         def ready(harness, model, env):
             return model == "claude-opus-5-5", "login expired", "/fake/cli"

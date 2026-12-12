@@ -70,6 +70,7 @@ class Console(unittest.TestCase):
         (directory / "activity.jsonl").write_text("".join(json.dumps(item) + "\n" for item in items))
 
     def overview(self):
+        self.data.refreshed = float("-inf")
         with patch("delegate.console.time.time", return_value=NOW):
             return self.data.overview()
 
@@ -93,6 +94,58 @@ class Console(unittest.TestCase):
         head, content = handler.wfile.getvalue().split(b"\r\n\r\n", 1)
         lines = head.decode().split("\r\n")
         return int(lines[0].split()[1]), dict(line.split(": ", 1) for line in lines[1:]), content
+
+    def test_spend_attempts_missing_role_calendar_boundaries_and_cache(self):
+        now = datetime(2026, 12, 12, 12).timestamp()
+        midnight = datetime(2026, 12, 12).timestamp()
+        directory = self.create()
+        self.registry.update(directory, created_at=midnight)
+        self.registry.finish(directory, {"state": "done", "attempts": [
+            {"harness": "codex", "model": "first", "state": "failed", "outcome": {"reason": "rate_limited"},
+             "summary": {"res": {"tokens": {"in": 100, "cached": 40, "out": 10}}}},
+            {"harness": "claude", "model": "second", "state": "done",
+             "summary": {"res": {"tokens": {"in": 200, "cached": 50, "out": 20}}}},
+        ]})
+        missing = self.create()
+        request = self.registry.read(missing, "request.json")
+        request.pop("role")
+        self.registry.put(missing, "request.json", request)
+        self.registry.update(missing, created_at=midnight - 1)
+        with patch("delegate.console.time.time", return_value=now), patch.object(
+            self.registry, "list_all", wraps=self.registry.list_all
+        ) as scan:
+            self.data.overview()
+            result = self.data.spend(2)
+            self.assertEqual(scan.call_count, 1)
+            self.assertEqual(result["totals"], {"in": 300, "cached": 90, "out": 30, "sessions": 2})
+            self.assertEqual([row["day"] for row in result["rows"]], ["2026-12-11", "2026-12-12", "2026-12-12"])
+            self.assertEqual(result["rows"][0]["role"], "unknown")
+            self.assertEqual(result["rows"][0]["sessions"], 1)
+            self.assertEqual(self.data.spend(0)["totals"]["sessions"], 1)
+            self.assertEqual(self.data.spend(90)["days"], 30)
+            detail = self.data.session(directory.name)
+            self.assertEqual(detail["tokens"]["in"], 300)
+            self.assertEqual(len(detail["attempts"]), 2)
+
+    def test_spend_repeated_model_counts_session_once_and_excludes_outside_days(self):
+        now = datetime(2026, 12, 12, 12).timestamp()
+        attempt = {"harness": "codex", "model": "same", "tokens": {"in": 10, "cached": 3, "out": 2}}
+        base = {"parent_id": "parent", "harness": "codex", "model": "same", "role": "build",
+                "created_at": now, "attempts": [attempt, attempt]}
+        rows = [base, base | {"created_at": datetime(2026, 12, 5).timestamp()},
+                base | {"created_at": now + 1}]
+        with patch("delegate.console.time.time", return_value=now), patch.object(self.data, "sessions", return_value=rows):
+            result = self.data.spend(7)
+        self.assertEqual(result["totals"], {"in": 20, "cached": 6, "out": 4, "sessions": 1})
+        self.assertEqual(result["rows"][0]["sessions"], 1)
+
+    def test_spend_http_query_validation(self):
+        for query, days in (("", 30), ("?days=0", 1), ("?days=99", 30)):
+            code, _, body = self.request("/api/spend" + query)
+            self.assertEqual(code, 200)
+            self.assertEqual(json.loads(body)["days"], days)
+        for query in ("?days=bad", "?days=", "?days=7&days=30"):
+            self.assertEqual(self.request("/api/spend" + query)[0], 400)
 
     def test_row_fields_and_evidence_counts(self):
         directory = self.create(title="", owner="Owner " + HOSTILE)

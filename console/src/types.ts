@@ -20,7 +20,16 @@ export interface Activity {
 }
 export interface Turn extends Tokens { at: number }
 export interface Session extends SessionRow {
-  brief: string; answer: string; activity: Activity[]; next: number; capped: boolean;
+  attempts?: Attempt[]; brief: string; answer: string; activity: Activity[]; next: number; capped: boolean;
   transcript: { path: string | null; unavailable: string | null }; session_dir: string; turns: Turn[];
 }
 export interface StopReport { survivors: number[]; uncertain: boolean }
+
+export interface Attempt {
+  harness: string; model: string; state: State; reason: string | null;
+  tokens: { [Key in keyof Tokens]: number | null };
+}
+export interface SpendRow extends Tokens {
+  day: string; role: string; model: string; harness: string; owner_label: string; sessions: number;
+}
+export interface SpendData { now: number; days: number; rows: SpendRow[]; totals: Tokens & { sessions: number } }
