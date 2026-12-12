@@ -35,6 +35,7 @@ export function Spend({ overview }: { overview: Overview }) {
   const daily = dates.map(day => groupSpend(data?.rows.filter(row => row.day === day) ?? [], by));
   const max = Math.max(1, ...daily.map(entries => dailyVolume(entries) ?? 0));
   const total = data ? volume(data.totals) : 0;
+  const tokens = total === null ? 'unknown tokens' : plural(total, 'reported token');
   return <div className="page spend">
     <header className="page-header"><p className="eyebrow">Tokens from every attempt</p><h1><Icon name="spend"/>Spend</h1>
       <p className="muted">Reported usage, including failed attempts. Input includes its cached portion.</p></header>
