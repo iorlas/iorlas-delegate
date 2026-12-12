@@ -102,15 +102,15 @@ function Sidebar({ current, running, rows, now, opened, loading, theme, density,
 export function OverviewPage({ data, running, now, opened }: {
   data: Overview; running: SessionRow[]; now: number; opened: string[];
 }) {
-  return <div className="page overview">
-    <header className="page-header">
-      <h1>Now</h1>
+  return <div className="page">
+    <header className="mb-7 [&>p]:max-w-[750px]">
+      <h1 className="mt-[6px]! mb-[10px]!">Now</h1>
       <p className="muted">
         {running.length ? `${plural(running.length, 'worker')} working or starting` : 'Nothing is running right now.'}
         {' · '}updated <TimeAgo at={data.now} now={now}/>
       </p>
     </header>
-    <section className="workers" aria-label="Current workers">
+    <section className="mb-6 empty:hidden" aria-label="Current workers">
       {running.length ? <SessionTree rows={running} now={now} opened={opened}/> :
         !data.rows.length && <p className="muted">No sessions yet. Ask your agent to delegate something.</p>}
     </section>

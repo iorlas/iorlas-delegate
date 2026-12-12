@@ -80,7 +80,7 @@ it('shows elapsed stale time in the Disconnected notice and clears it after reco
 it('leads overview with current workers, then attention, limits and shared-clock history', () => {
   const running = overview.rows.filter(row => ['running', 'launching'].includes(row.state));
   const { container, rerender } = render(<OverviewPage data={overview} running={running} now={overview.now + 3} opened={[]}/>);
-  const sections = [...container.querySelector('.overview')!.children];
+  const sections = [...screen.getByRole('heading', { name: 'Now' }).parentElement!.parentElement!.children];
   const workers = screen.getByRole('region', { name: 'Current workers' });
   const attention = screen.getByRole('region', { name: 'Issues' });
   const limits = screen.getByRole('region', { name: 'Limits and real-work speed' });

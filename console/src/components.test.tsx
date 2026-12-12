@@ -128,12 +128,12 @@ it('groups attention by session with actionable reasons first and global limits 
     .map(kind => ({ session: id, kind, text: `${kind} evidence` })) as Overview['issues'];
   issues.push({ session: id, kind: 'limit', text: 'Window almost used' });
   const { container } = render(<Issues issues={issues} rows={data.rows}/>);
-  const list = container.querySelector('.issues > ul')!;
+  const list = screen.getByRole('list');
   expect(list.children).toHaveLength(2);
   const worker = list.children[0];
   expect(within(worker as HTMLElement).getAllByRole('link')).toHaveLength(1);
   expect(worker).toHaveTextContent(data.rows[0].title);
-  expect([...worker.querySelectorAll('.issue-kind')].map(node => node.getAttribute('title')))
+  expect(within(worker as HTMLElement).getAllByRole('img').map(node => node.getAttribute('aria-label')))
     .toEqual(['denied', 'crashed', 'failing', 'quiet', 'expensive']);
   expect(list.children[1]).toHaveTextContent('Codex limits');
   expect(list.children[1]).toHaveTextContent('An observed usage limit is nearly reached.');
@@ -143,11 +143,11 @@ it('prioritizes current workers and expands overflow by affected session without
     title: `Worker ${i}`, state: i === 6 ? 'running' as const : 'done' as const }));
   const issues = rows.map(row => ({ session: row.session_id, kind: 'expensive' as const, text: 'Recorded usage' }));
   const { container } = render(<Issues issues={issues} rows={rows}/>);
-  expect(container.querySelector('.issues > ul > li')).toHaveTextContent('Worker 6');
-  expect(container.querySelector('.issues > ul > li')).toHaveTextContent('Current worker');
+  expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Worker 6');
+  expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Current worker');
   expect(screen.queryByText('Worker 5')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '+2 more' }));
-  expect(container.querySelectorAll('.issues > ul > li')).toHaveLength(7);
+  expect(screen.getAllByRole('listitem')).toHaveLength(7);
   expect(screen.getByText('Worker 5')).toBeInTheDocument();
 });
 it('hatches only proven overview tails and labels the state inside solid spans', () => {
@@ -180,7 +180,7 @@ it('loads command evidence only when an attention chip is expanded', async () =>
   const fetch = vi.spyOn(api, 'session').mockResolvedValue(session);
   const { container } = render(<Issues issues={[{ session: session.session_id, kind: 'denied', text: 'Sandbox denial' }]}/>);
   expect(fetch).not.toHaveBeenCalled();
-  const detail = container.querySelector('.issue-detail') as HTMLDetailsElement;
+  const detail = screen.getByText(reasonLabel('denied')).closest('details') as HTMLDetailsElement;
   detail.open = true; fireEvent(detail, new Event('toggle'));
   expect(await screen.findByText(/Network access denied by sandbox/)).toHaveTextContent('curl https://example.invalid');
   expect(fetch).toHaveBeenCalledTimes(1);
@@ -238,12 +238,12 @@ it.each([NaN, Infinity, -1])('omits invalid overview speed %s', tokens_per_s => 
     model: 'invalid-speed', harness: 'codex', tokens_per_s, turns: 4, window_days: 7,
   }] }} now={data.now}/>);
   expect(screen.queryByText(/tokens\/s median/)).not.toBeInTheDocument();
-  expect(container.querySelector('.speed-missing')).toHaveTextContent('invalid-speed · Codex · no data');
+  expect(screen.getByText('invalid-speed · Codex').parentElement).toHaveTextContent('invalid-speed · Codex · no data');
 });
 
 it('shows a quiet history omission note only when older sessions were omitted', () => {
   const { rerender } = render(<History rows={data.rows} now={data.now} opened={[]} omitted={7}/>);
-  expect(screen.getByText('7 older sessions not shown')).toHaveClass('muted');
+  expect(screen.getByText('7 older sessions not shown')).toBeInTheDocument();
   rerender(<History rows={data.rows} now={data.now} opened={[]} omitted={0}/>);
   expect(screen.queryByText(/older sessions not shown/)).toBeNull();
 });
@@ -259,23 +259,23 @@ it('shows quota headroom, observation age and readable per-window resets', () =>
   expect(screen.getAllByText((_, el) => el?.tagName === 'SMALL' && el.textContent === 'observed 1 min ago')).toHaveLength(2);
   expect(screen.getByText('resets in 6d 20h')).toHaveAttribute('datetime');
   expect(screen.getByText('resets in 2h')).toHaveAttribute('title');
-  expect(container.querySelector('.limit-low')).toHaveTextContent('Weekly');
-  expect(container.querySelector('.limit-stale, .limit-unknown')).toBeNull();
+  expect(screen.queryByRole('group', { name: /quota low/ })).toHaveTextContent('Weekly');
+  expect(screen.queryByRole('group', { name: /quota (stale|unknown)/ })).toBeNull();
 });
 it('distinguishes stale and missing quota evidence from low headroom, including passed resets', () => {
   const { container, rerender } = render(<QuotaLimits quota={{ codex: {
     at: data.now - 300, reached: null, windows: [{ label: 'Weekly', used: 85, resets_at: data.now + 86400 }],
   } }} now={data.now}/>);
-  expect(container.querySelector('.limit-stale')).toHaveTextContent('Stale · observed 5 min ago');
-  expect(container.querySelector('.limit-low')).toBeNull();
+  expect(screen.getByRole('group', { name: /quota stale/ })).toHaveTextContent('Stale · observed 5 min ago');
+  expect(screen.queryByRole('group', { name: /quota low/ })).toBeNull();
   rerender(<QuotaLimits quota={{ codex: { at: data.now, reached: null, windows: [
     { label: 'Passed', used: 6, resets_at: data.now - 1 },
     { label: 'Missing', used: NaN, resets_at: null },
     { label: 'Zero', used: 0, resets_at: data.now + 60 },
   ] } }} now={data.now}/>);
-  expect(container.querySelector('.limit-stale')).toHaveTextContent('Reset time passed; awaiting observation');
-  expect(container.querySelector('.limit-unknown')).toHaveTextContent('remaining unknown');
-  expect(container.querySelector('.limit-unknown progress')).toBeNull();
+  expect(screen.getByRole('group', { name: /quota stale/ })).toHaveTextContent('Reset time passed; awaiting observation');
+  expect(screen.getByRole('group', { name: /quota unknown/ })).toHaveTextContent('remaining unknown');
+  expect(within(screen.getByRole('group', { name: /quota unknown/ })).queryByRole('progressbar')).toBeNull();
   expect(screen.getByText('100% remaining')).toBeInTheDocument();
   expect(screen.getByText('Reset time unknown')).toBeInTheDocument();
   rerender(<QuotaLimits quota={{}} now={data.now}/>);
@@ -301,23 +301,24 @@ it('counts nested workers, preserves owner collapse and keeps group order across
   const other = { ...root, session_id: 'other', owner_label: 'Zulu', created_at: root.created_at + 1 };
   const rows = [root, child, grandchild, other];
   const { container, rerender } = render(<SessionTree rows={rows} now={data.now} opened={[]}/>);
-  const groups = container.querySelectorAll<HTMLDetailsElement>('.owner');
+  const groups = screen.getAllByRole('group', { name: /^Started by/ }) as HTMLDetailsElement[];
   expect(groups[0].querySelector('summary')).toHaveTextContent('Alpha (3)');
   expect(groups[0].querySelector('summary')).toHaveTextContent('2 running');
-  expect(groups[0].querySelectorAll('.session-row')).toHaveLength(3);
+  expect(within(groups[0]).queryAllByRole('link')).toHaveLength(3);
   groups[0].open = false; fireEvent(groups[0], new Event('toggle'));
   rerender(<SessionTree rows={[...rows].reverse()} now={data.now + 2} opened={[]}/>);
-  expect(container.querySelector('.owner')).toBe(groups[0]);
+  expect(screen.getAllByRole('group', { name: /^Started by/ })[0]).toBe(groups[0]);
   expect(groups[0].open).toBe(false);
-  expect(groups[0].querySelectorAll('.session-row')).toHaveLength(0);
+  expect(within(groups[0]).queryAllByRole('link')).toHaveLength(0);
 });
 it('shows detailed worker evidence only in the main tree', () => {
   const { container, rerender } = render(<SessionTree rows={[session]} now={data.now} opened={[]} compact/>);
-  expect(container.querySelector('.row-model, .row-stats, .row-state')).toBeNull();
-  expect(container.querySelector('.compact-state')).toHaveTextContent('Finished with notes');
+  expect(screen.queryByText(/effort/)).toBeNull();
+  expect(screen.queryByText(/failed \/ /)).toBeNull();
+  expect(screen.getByRole('link')).toHaveTextContent('Finished with notes');
   rerender(<SessionTree rows={[session]} now={data.now} opened={[]}/>);
-  expect(container.querySelector('.row-model')).toHaveTextContent('Claude');
-  expect(container.querySelector('.row-stats')).toHaveTextContent('failed');
+  expect(screen.getByRole('link')).toHaveTextContent('Claude');
+  expect(screen.getByRole('link')).toHaveTextContent('failed');
 });
 
 it('separates metadata from command text and copies the exact command and durable link', async () => {
