@@ -44,7 +44,7 @@ it('keeps focused command cards, selection and scroll across polling updates; En
 it('loads ledger details through incremental API and toggles absolute / percent coverage', async () => {
   vi.spyOn(api, 'session').mockResolvedValue(session);
   render(<><TimelineDefinitions/><Ledger data={{ ...overview, rows: [session] }}/></>);
-  expect(await screen.findByText('1 / 1 session record loaded')).toBeInTheDocument();
+  expect(await screen.findByText(/1 \/ 1 session record loaded/)).toBeInTheDocument();
   expect(screen.getAllByText(/min total/)).toHaveLength(2);
   expect(screen.getAllByText(/command samples/)[0]).toHaveTextContent('6 command samples');
   fireEvent.click(screen.getByRole('button', { name: 'Show percent' }));

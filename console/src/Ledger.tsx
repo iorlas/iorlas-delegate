@@ -59,15 +59,9 @@ export function Ledger({ data }: { data: Overview }) {
     models.set(key, entry);
   });
   const modelEntries = [...models.values()].sort((a, b) => b.total - a.total);
-  return <div className="coverage ledger">
-    <header className="page-header">
-      <p className="eyebrow">Real work · last 7 days</p><h1>Command coverage</h1>
-      <p className="muted">
-        Absolute session minutes, split by recorded command coverage and unobserved time. Parallel sessions add together.
-      </p>
-    </header>
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-      <p className="meta">{loaded} / {plural(rows.length, 'session record')} loaded</p>
+  return <div className="grid gap-3 pt-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="meta">{loaded} / {plural(rows.length, 'session record')} loaded · parallel sessions add together</p>
       <button aria-pressed={percent} onClick={() => setPercent(p => !p)}>{percent ? 'Show minutes' : 'Show percent'}</button>
     </div>
     <p className="legend"><span className="solid-swatch"/> observed commands <span className="hatch-swatch"/> unobserved</p>
@@ -92,19 +86,22 @@ function signature(row: SessionRow) {
 }
 function LedgerBars({ title, entries, percent }: { title: string; entries: Entry[]; percent: boolean }) {
   const max = Math.max(1, ...entries.map(e => e.total));
-  return <section className="ledger-section"><h2>{title}</h2>{entries.map(entry => {
+  return <section className="grid gap-1"><h3>{title}</h3>{entries.map(entry => {
     const scale = percent ? Math.max(entry.total, .0001) : max;
     const observed = entry.observed / scale * 1000, unobserved = entry.unobserved / scale * 1000;
     const label = `${entry.title}: ${exact(entry.observed)} observed minutes, ${exact(entry.unobserved)} unobserved minutes`;
     const observedShare = share(entry.observed, entry.total);
     const unobservedShare = share(entry.unobserved, entry.total);
-    return <div className="ledger-row" key={entry.key}>
-      <div className="ledger-label">
+    return <div className={"grid grid-cols-[minmax(110px,1fr)_minmax(0,2fr)] items-center gap-3 "
+      + "border-b border-border py-2 compact:py-1"} key={entry.key}>
+      <div className="min-w-0 text-[12px]/4 [overflow-wrap:anywhere] [&_a]:font-medium [&_a]:no-underline">
         {entry.href ? <a href={entry.href}>{entry.title}</a> : <strong title={entry.key}>{entry.title}</strong>}
-        <small>{plural(entry.sessions, 'session')} · {plural(entry.commands, 'command sample')}</small>
+        <small className="block text-muted-foreground">
+          {plural(entry.sessions, 'session')} · {plural(entry.commands, 'command sample')}</small>
       </div>
       <div>
-        <svg viewBox="0 0 1000 24" preserveAspectRatio="none" role="img" aria-label={label}>
+        <svg className="block h-3 w-full" viewBox="0 0 1000 24" preserveAspectRatio="none" role="img"
+          aria-label={label}>
           <rect className="observed-bar" x="0" y="0" width={observed} height="24"/>
           <rect className="unobserved-bar" x={observed} y="0" width={unobserved} height="24"/>
           <rect fill="url(#hatch)" x={observed} y="0" width={unobserved} height="24"/>

@@ -1,3 +1,4 @@
+import { Table } from './ui/Table';
 import { duration, modelLabel, stateLabel, stateWord, name, sessionTitle, ownerLabel, reasonLabel, modelDisplay,
   plural } from './humanize';
 import { Disclosure } from './ui/Disclosure';
@@ -233,8 +234,7 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
             : <Message key={activityKey(item)} item={item}/>)}
         </section>
         {live(session) && session.answer && <Answer text={session.answer}/>}
-        {session.attempts && session.attempts.length > 0 && <section className="spend-table" aria-label="Attempts">
-          <table><caption>Every attempt</caption><thead><tr>
+        {session.attempts && session.attempts.length > 0 && <Table label="Attempts"><caption>Every attempt</caption><thead><tr>
             {['Harness', 'Model', 'State', 'Reason', 'Tokens'].map(label => <th key={label} scope="col">{label}</th>)}
           </tr></thead><tbody>{session.attempts.map((attempt, i) => <tr key={i}>
             <td>{name(attempt.harness)}</td><td title={attempt.model}>{modelDisplay(attempt.model, attempt.harness)}</td>
@@ -242,7 +242,7 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
               {reasonLabel(attempt.reason)}</td>
             <td><Num value={attempt.tokens.in}/> in (<Num value={attempt.tokens.cached}/> cached)
               {' / '}<Num value={attempt.tokens.out}/> out{attempt.usage_incomplete === true ? ' · incomplete (lower bound)' : ''}</td>
-          </tr>)}</tbody></table></section>}
+          </tr>)}</tbody></Table>}
         <TurnChart session={session}/>
         <footer className="plain-footer" title={`${end(session, now) - start(session)} seconds`}>
           {session.state === 'done' ? `Finished in ${elapsed}`

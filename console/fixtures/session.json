@@ -34,6 +34,32 @@
   ],
   "brief": "Build an evidence-first console. Keep worker text inert, preserve activity output, and report denied commands honestly.",
   "answer": "## Review complete\n\nThe console preserves worker text and command output.\n\n| Check | Result |\n| --- | --- |\n| TypeScript | Passed |\n| Static build | Passed after a local fix |\n| Network probe | Denied by sandbox |\n\nThe failed first build and denied probe remain in the activity record. No external requests are needed to use the console.\n\n```text\nLocal assets \u2192 same-origin API \u2192 inert React rendering\n```\n\nSee [the recorded evidence](https://example.com/evidence).",
+  "attempts": [
+    {
+      "harness": "codex",
+      "model": "gpt-6",
+      "state": "failed",
+      "reason": "rate_limit",
+      "tokens": {
+        "in": null,
+        "cached": null,
+        "out": null
+      },
+      "usage_incomplete": true
+    },
+    {
+      "harness": "claude",
+      "model": "claude-sonnet-4.6",
+      "state": "done",
+      "reason": null,
+      "tokens": {
+        "in": 180000,
+        "cached": 105000,
+        "out": 4000
+      },
+      "usage_incomplete": false
+    }
+  ],
   "activity": [
     {
       "n": 0,
