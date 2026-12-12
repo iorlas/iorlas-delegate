@@ -5,6 +5,7 @@ import json
 import re
 import tomllib
 import unittest
+from html.parser import HTMLParser
 from pathlib import Path
 
 import hermetic  # noqa: F401  (a home of its own for every test)
@@ -109,6 +110,27 @@ class Gate(unittest.TestCase):
         table = tomllib.loads((ROOT / "ruff.toml").read_text(encoding="utf-8"))["lint"]["per-file-ignores"]
         actual = {f"{g}::{c}": 1 for g, codes in table.items() for c in codes}
         self.assertEqual(shrink_problems(actual, self.known["ruff_baseline"], "ruff baseline"), [])
+
+
+class ConsoleBundle(unittest.TestCase):
+    def test_index_and_referenced_assets_exist(self):
+        dist = ROOT / "console" / "dist"
+        index = dist / "index.html"
+        self.assertTrue(index.is_file(), "console bundle missing: run just console-check")
+
+        class Assets(HTMLParser):
+            paths: list[str]
+
+            def handle_starttag(self, tag, attrs):
+                for key, value in attrs:
+                    if key in {"src", "href"} and value and not value.startswith("#"):
+                        self.paths.append(value)
+
+        parser = Assets()
+        parser.paths = []
+        parser.feed(index.read_text(encoding="utf-8"))
+        for asset in parser.paths:
+            self.assertTrue((dist / asset.lstrip("/")).is_file(), f"missing console asset: {asset}")
 
 
 if __name__ == "__main__":

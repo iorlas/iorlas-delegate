@@ -11,3 +11,4 @@ __pycache__/
 *.gate.lock*
 .mise/
 .worktrees/
+console/node_modules/

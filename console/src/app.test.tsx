@@ -1,0 +1,45 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import App from './App';
+import { api } from './api';
+import { installFixtures } from './fixtures';
+import overviewFixture from '../fixtures/overview.json';
+import sessionFixture from '../fixtures/session.json';
+import type { Overview, Session } from './types';
+const overview = overviewFixture as Overview, session = sessionFixture as Session;
+afterEach(() => { vi.restoreAllMocks(); location.hash = ''; });
+it('opens old deep links, remembers only the viewed session, and updates title and current links', async () => {
+  location.hash = `#${session.session_id}`;
+  vi.spyOn(api, 'overview').mockResolvedValue(overview);
+  vi.spyOn(api, 'session').mockResolvedValue(session);
+  render(<App/>);
+  expect(await screen.findByRole('heading', { level: 1, name: session.title })).toBeInTheDocument();
+  await waitFor(() => expect(JSON.parse(localStorage.getItem('delegate.opened')!)).toEqual([session.session_id]));
+  expect(document.title).toBe('(4 running) Delegate');
+  act(() => { location.hash = '#/'; fireEvent(window, new HashChangeEvent('hashchange')); });
+  expect(await screen.findByRole('heading', { name: 'Work, as it happens.' })).toBeInTheDocument();
+  expect(screen.getAllByRole('link', { name: 'Overview' })[0]).toHaveAttribute('aria-current', 'page');
+});
+it('uses hash routes for unknown sessions and rejects malformed IDs without detail fetches', async () => {
+  location.hash = '#/session/not-a-session';
+  vi.spyOn(api, 'overview').mockResolvedValue(overview);
+  const detail = vi.spyOn(api, 'session');
+  render(<App/>);
+  expect(await screen.findByRole('heading', { name: 'Invalid session link' })).toBeInTheDocument();
+  expect(detail).not.toHaveBeenCalled();
+});
+it('serves rebased fixture data, cursor slices, unknown IDs, and Stop without network', async () => {
+  const original = window.fetch;
+  try {
+    installFixtures();
+    const data = await api.overview();
+    expect(data.rows).toHaveLength(12); expect(Math.abs(data.now - Date.now() / 1000)).toBeLessThan(1);
+    const detail = await api.session(session.session_id);
+    expect(detail.activity).toHaveLength(10); expect(detail.next).toBe(10);
+    expect((await api.session(session.session_id, 8)).activity.map(i => i.n)).toEqual([8, 9]);
+    expect(detail.activity[0].at - detail.started_at!).toBe(2);
+    await expect(api.session('f'.repeat(32))).rejects.toMatchObject({ status: 404 });
+    expect(await api.stop(data.rows[0].session_id)).toEqual({ survivors: [], uncertain: false });
+    expect((await api.overview()).rows[0].state).toBe('stopped');
+  } finally { window.fetch = original; }
+});

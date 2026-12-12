@@ -2,9 +2,7 @@
 
 import json
 import os
-import re
 import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,7 +16,7 @@ import any_agent as agent
 from stream_proc import ProcessObservation
 
 from delegate import __main__ as cli
-from delegate import panel, routing, worker
+from delegate import console, routing, worker
 from delegate.registry import Registry, Request, owner_label
 from delegate.server import DESCRIPTIONS, Server
 
@@ -31,8 +29,6 @@ class MCP(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.home = Path(self.tmp.name)
-        self.node_env = dict(os.environ)
-        self.node = self.node_env.get("NODE_BIN") or shutil.which("node") or "node"
         env = patch.dict(
             os.environ,
             {
@@ -179,7 +175,7 @@ class MCP(unittest.TestCase):
             text = result["content"][0]["text"]
             self.assertIn(a.name, text)
             self.assertEqual(b.name in text, scope == "all")
-            self.assertIn(b.name, panel.snapshot(Registry("parent_a")))  # machine drawer
+            self.assertIn(b.name, {r["session_id"] for r in console.Data(Registry("parent_a")).overview()["rows"]})
         with (
             patch("delegate.worker.observe_owned", return_value=ProcessObservation("different_process")),
             patch("delegate.worker.stop_pid") as signal,
@@ -189,28 +185,6 @@ class MCP(unittest.TestCase):
         signal.assert_not_called()
         scoped = Registry("parent_b")
         self.assertTrue(scoped.read(b, "state.json")["stop_requested"])
-
-    def test_hostile_title_activity_and_brief_are_inert(self):
-        hostile = '</script><img src=x onerror="alert(1)"> &'
-        registry, directory = self.create(title=hostile)
-        (directory / "activity.jsonl").write_text(json.dumps({"text": hostile}) + "\n")
-        fragment = panel.snapshot(registry)
-        self.assertNotIn("<img", fragment)
-        self.assertIn("&lt;", fragment)
-        self.assertIn("\\u003c", fragment)
-        found = re.search(r'id="snapshot">(.*?)</script>', fragment)
-        assert found is not None
-        data = json.loads(found.group(1))
-        self.assertEqual(data["rows"][0]["title"], hostile)
-        self.assertEqual(json.loads(data["rows"][0]["activity"][0]["t"])["text"], hostile)
-        # User brief is never interpolated as markup (only its path appears).
-        self.assertNotIn(self.brief.read_text(), fragment)
-
-    def test_bounded_tail_and_torn_line(self):
-        registry, directory = self.create()
-        (directory / "activity.jsonl").write_bytes(b"old\n" * 9000 + b"last\n" * 50 + b"torn")
-        lines = [item["t"] for item in panel.tail(registry.status(directory.name))]
-        self.assertEqual(lines, ["last"] * 40)
 
     def test_run_explicit_inputs_and_temporary_brief(self):
         captured = []
@@ -353,18 +327,3 @@ with patch('delegate.registry.identity',return_value={NATIVE!r}), patch('delegat
         self.assertEqual(proc.wait(timeout=5), 0, stderr.read())
         stdout.close()
         stderr.close()
-
-    def test_live_page_js_syntax(self):
-        try:
-            version = subprocess.run([self.node, "--version"], env=self.node_env, capture_output=True, text=True, timeout=10, check=False)
-        except (OSError, subprocess.TimeoutExpired) as error:
-            self.skipTest(f"node --version failed under preserved environment: {error}")
-        if version.returncode:
-            self.skipTest(f"node --version failed under preserved environment: {version.stderr}")
-        html = panel.page(panel.snapshot(self.registry))
-        scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
-        file = self.home / "panel.js"
-        file.write_text("\n".join(scripts))
-        run = subprocess.run([self.node, "--check", str(file)], env=self.node_env, capture_output=True, text=True, timeout=10, check=False)
-        self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertIn("setInterval(poll,2000)", html)

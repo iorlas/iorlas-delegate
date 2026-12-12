@@ -1,0 +1,26 @@
+export type State = 'launching' | 'running' | 'done' | 'failed' | 'stopped' | 'interrupted' | 'unknown';
+export interface Tokens { in: number; cached: number; out: number }
+export interface SessionRow {
+  session_id: string; parent_id: string | null; owner_label: string; title: string;
+  state: State; host: string; harness: string; model: string; actual_model: string | null;
+  requested: string | null; effort: string; role: string; created_at: number;
+  started_at: number | null; ended_at: number | null; stop_requested: boolean;
+  last_activity_at: number | null; tokens: Tokens | null;
+  commands: { total: number; failed: number }; problems: string[];
+}
+export interface QuotaWindow { label: string; used: number; resets_at: number | null }
+export type Quota = Record<string, { windows: QuotaWindow[]; at: number; reached: string | null }> | null;
+export interface Speed { model: string; harness: string; tokens_per_s: number | null; turns: number; window_days: number }
+export interface Issue { session: string; kind: 'quiet'|'failing'|'denied'|'crashed'|'expensive'|'limit'|'spawns'; text: string }
+export interface Overview { now: number; root: string; quota: Quota; rows: SessionRow[]; speed: Speed[]; issues: Issue[] }
+export type Reason = 'ok'|'failed'|'denied'|'crashed'|'missing_tool'|'missing_file'|'network'|'no_match'|'differs'|'false';
+export interface Activity {
+  n: number; k: 'message'|'command'; s: 'running'|'finished'; t: string;
+  at: number; d?: number; x?: number | null; id?: string; o?: string; cut?: boolean; reason?: Reason; w?: number;
+}
+export interface Turn extends Tokens { at: number }
+export interface Session extends SessionRow {
+  brief: string; answer: string; activity: Activity[]; next: number; capped: boolean;
+  transcript: { path: string | null; unavailable: string | null }; session_dir: string; turns: Turn[];
+}
+export interface StopReport { survivors: number[]; uncertain: boolean }

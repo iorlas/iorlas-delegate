@@ -22,7 +22,7 @@ it does not reroute. Generic OpenCode has an empty model suggestion (native defa
 Registry data lives under `app_dirs.data_dir("delegate")` (`DELEGATE_DATA_DIR` overrides it).
 `CLAUDE_CODE_SESSION_ID` identifies the parent; absence is explicitly `unscoped`.
 Tool results include parent id, transcript path or unavailability reason, and activity file path.
-The metadata snapshot and capability-protected localhost page read the same registry.
+The JSON console API and Host/Origin-protected loopback page read the same registry.
 MCP EOF or termination closes its listener, while each detached finite supervisor stays with its worker.
 Stop validates native PID/start/boot identity through stream-proc; unknown identity is never permission to signal.
 A missing result never means success. Strong custody after supervisor SIGKILL remains a shelf limitation.
@@ -35,9 +35,24 @@ unless the typed reason is denial, crash, missing tool/file or network. Only the
 (including `cd` prefixes); pipeline/background status is left to the typed reason. This rule belongs in any-agent later.
 At finish, recorded command evidence produces up to five `problems` strings in `result.json`, without changing `done` to `failed`.
 Registry rows expose these plus `summary.res.tokens` (`in`, `cached`, `out`; unknown stays null) and `turns`.
-The page passes output through inert text, expands failures, and reads the full final answer from the result beyond its activity window.
+The backend returns worker strings verbatim as JSON data; the built React client renders Markdown without raw HTML.
+Session detail reads the full final answer from the result, independently of activity capture limits.
 MCP `sessions` this/all uses creation time: newest first, seven days inclusive, at most 40 rows, with the omitted count;
 the same filter applies to its file metadata. Page history is independent. No cost field is exposed.
+
+The page is the committed build in `console/dist`, served at `/` and `/assets/*` by `delegate.web`; runtime needs no Node.
+Missing build: 503 `console not built`. Static paths are confined to the build directory, and index responses use `no-store`.
+`GET /api/ping` returns `root` and plugin `version`, without scanning sessions, and is the page-server identity probe.
+`GET /api/overview` returns `now`, `root`, `quota` (null when absent), `rows`, `speed` and `issues`.
+Rows include every live session or session created within 30 days, newest first, at most 500; activity summaries are cached by mtime/size.
+`GET /api/session?id=<32 hex>&after=<line index>` adds full answer, brief (max 32,000 characters), activity, `next`, `capped`,
+transcript, session directory and per-turn tokens. Offsets count complete physical lines, including corrupt lines; torn tails retry.
+`capped` reports the worker's activity capture cap. Codex turns come only from result transcript paths, cached by path/mtime/size;
+speed uses the seven-day median of output tokens divided by time since the previous valid token-count event, with sample count.
+The first valid event supplies the time baseline; shared resumed transcripts contribute once.
+Issues use the [console API contract](console-api.md) thresholds; global quota issues carry an empty `session` id.
+`POST /api/stop` remains `{"session":"<id>"}` with an explicit same-origin header; there is no browser resume endpoint.
+The HTML snapshot endpoint and Python HTML renderer are removed.
 
 Workers receive fixed sandbox choices, scrubbed credentials, repository instructions, and git/secret rules.
 Claude uses a private PreToolUse filter; Codex uses read-only/workspace-write with network disabled and approvals never;

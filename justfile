@@ -27,3 +27,8 @@ rules:
 [private]
 pin tool:
     @python3 -c "import sys, tomllib; print(tomllib.load(open('mise.toml', 'rb'))['tools'][sys.argv[1]])" {{tool}}
+
+# Verify the console and ensure the committed bundle matches its sources.
+console-check:
+    cd console && pnpm install --frozen-lockfile && pnpm exec tsc --noEmit && pnpm exec vitest run && pnpm exec vite build
+    git diff --exit-code -- console/dist

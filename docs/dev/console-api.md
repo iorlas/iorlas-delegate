@@ -1,0 +1,21 @@
+# Console API contract (0.66.0)
+
+The React console (console/, built to console/dist, committed) is the only client. JSON, loopback only, same Host/Origin guard as today. All times are epoch seconds (float). Rows never contain HTML. The old HTML snapshot (`/api/sessions` returning `{"html"}`), `panel.html` and the HTML rendering in `panel.py` are removed when the console ships: no compatibility.
+
+## Routes
+- `GET /` and `GET /assets/<file>`: static files from `console/dist` (index.html; hashed assets; correct content types; no directory traversal; `Cache-Control: no-store` for index.html). Missing dist: 503 with a plain message "console not built".
+- `GET /api/ping` -> `{"root": "<data dir>", "version": "<plugin version>"}` (liveness probe used by `reachable()`; cheap).
+- `GET /api/overview` -> `{"now", "root", "quota", "rows", "speed", "issues"}`:
+  - `quota`: as `quota.snapshot` gives today (Codex windows, used_percent, resets_at, label) or `null`.
+  - `rows`: every session that is live, or created in the last 30 days, newest first, at most 500. Row fields: `session_id, parent_id, owner_label, title, state, host, harness, model, actual_model, requested, effort, role, created_at, started_at, ended_at, stop_requested, last_activity_at, tokens {in, cached, out} | null, commands {total, failed}, problems [str]`. `title` falls back to the first 60 characters of the brief.
+  - `speed`: `[{"model","harness","tokens_per_s","turns","window_days": 7}]`, rolling per-model median of output-tokens-per-second over real turns in the last 7 days; omitted model = no data. Never from benchmarks.
+  - `issues`: `[{"session","kind","text"}]`, kinds: `quiet` (no activity for 2 min while running), `failing` (>=25% failed commands over >=4), `denied`, `crashed`, `expensive` (input tokens > 3x the median for the same model), `limit` (a quota window >= 80%), `spawns` (>= 10 sessions from one owner in 10 min; session = the owner's newest).
+- `GET /api/session?id=<32 hex>&after=<n>` -> the row plus `{"brief" (full, max 32000), "answer" (full closing text or ""), "activity": [item...], "next": <int>, "capped": bool, "transcript": {"path"|null, "unavailable"|null}, "session_dir", "turns": [{"at","in","cached","out"}]}`. `activity` items are the parsed activity.jsonl lines after offset `after` (a line index; default 0), each with its line index `n`; `next` is the offset to pass next time (incremental polling; the client appends). Unknown id 404 `{"error": "unknown session"}`; malformed id 400.
+- `POST /api/stop` `{"session"}` unchanged.
+- No resume route (design decision).
+
+## Activity item (existing keys plus)
+`k` (message|command), `s` (running|finished), `t`, `at` (start), `d` (ms, finished command), `x` (exit code|null), `id`, `o` (output tail, <=1500 chars, optional), `cut` (bool), `reason` (ok|failed|denied|crashed|missing_tool|missing_file|network|no_match|differs|false), `w` (any-agent's gap field, optional), `n` (line index, added by the server).
+
+## Turns
+`turns` come from the Codex rollout's per-turn `token_count` events (`last_token_usage`), empty list when the transcript is missing or the harness gives none. Speed of a turn = output tokens / seconds since the previous event.

@@ -45,10 +45,15 @@ def command_result(item: Record) -> str | None:
     return reason
 
 
-def problems(activity: list[Record]) -> list[str]:
-    """Count finished commands once per id, then summarize their typed failures (at most five strings)."""
+def finished_commands(activity: list[Record]) -> list[Record]:
+    """Count finished commands once per id, matching the timeline's start/end pairs."""
     commands = {item.get("id") or i: item for i, item in enumerate(activity) if item.get("k") == "command"}
-    finished = [item for item in commands.values() if item.get("s") == "finished"]
+    return [item for item in commands.values() if item.get("s") == "finished"]
+
+
+def problems(activity: list[Record]) -> list[str]:
+    """Summarize typed command failures (at most five strings)."""
+    finished = finished_commands(activity)
     failed = [item for item in finished if command_result(item) not in OK | {None}]
     if not failed:
         return []

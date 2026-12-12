@@ -106,9 +106,9 @@ class LoopbackTests(unittest.TestCase):
 
         api = "/api/"
         self.assertEqual(request("GET", "/nope")[0], 404)
-        self.assertEqual(request("GET", api + "sessions")[0], 200)
-        self.assertEqual(request("GET", api + "sessions", {"Origin": "http://evil.test"})[0], 403)
-        self.assertEqual(request("GET", api + "sessions", {"Host": "evil.test"})[0], 403)
+        self.assertEqual(request("GET", api + "ping")[0], 200)
+        self.assertEqual(request("GET", api + "ping", {"Origin": "http://evil.test"})[0], 403)
+        self.assertEqual(request("GET", api + "ping", {"Host": "evil.test"})[0], 403)
         self.assertEqual(request("GET", "/../../etc/passwd")[0], 404)
         self.assertEqual(request("POST", api + "stop", data="{}")[0], 403)
         self.assertEqual(request("POST", api + "stop", {"Origin": "null"}, "{}")[0], 403)
@@ -118,7 +118,8 @@ class LoopbackTests(unittest.TestCase):
             self.assertEqual(code, 200, body)
             stopping.assert_called_once_with("session-id")
         self.assertEqual(request("POST", api + "stop", {"Origin": manage.origin}, json.dumps({"path": "/etc/passwd"}))[0], 400)
-        self.assertEqual(request("GET", "/")[0], 200)
+        with patch("delegate.web.DIST", self.home / "missing-console"):
+            self.assertEqual(request("GET", "/"), (503, b"console not built"))
         manage.close()
         assert manage.thread is not None
         self.assertFalse(manage.thread.is_alive())

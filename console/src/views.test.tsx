@@ -1,0 +1,73 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { SessionView } from './SessionView';
+import { Ledger } from './Ledger';
+import { TimelineDefinitions } from './components';
+import { api } from './api';
+import type { Overview, Session } from './types';
+import overviewFixture from '../fixtures/overview.json';
+import sessionFixture from '../fixtures/session.json';
+const overview = overviewFixture as Overview, session = sessionFixture as Session;
+afterEach(() => vi.restoreAllMocks());
+it('shows silence honestly, stops safely, and disables Stop while disconnected', async () => {
+  const stop = vi.spyOn(api, 'stop').mockResolvedValue({ survivors: [], uncertain: true });
+  const running = { ...session, state: 'running' as const, ended_at: null, last_activity_at: overview.now - 180 };
+  const { rerender } = render(<SessionView session={running} overview={overview} now={overview.now} disconnected={false}/>);
+  expect(screen.getByText(/no activity for 3 min/)).toBeInTheDocument();
+  expect(screen.queryByText(/thinking/i)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+  expect(await screen.findByText('Stop sent, but the processes could not be verified.')).toBeInTheDocument();
+  expect(stop).toHaveBeenCalledWith(session.session_id);
+  rerender(<SessionView session={running} overview={overview} now={overview.now} disconnected/>);
+  expect(screen.getByRole('button', { name: 'Stop' })).toBeDisabled();
+});
+it('keeps focused command cards, selection and scroll across polling updates; End respects inputs', () => {
+  const { container, rerender } = render(<SessionView session={session} overview={overview} now={overview.now} disconnected={false}/>);
+  const scroll = container.querySelector('.conversation') as HTMLElement;
+  Object.defineProperties(scroll, { scrollHeight: { configurable: true, value: 2000 }, clientHeight: { configurable: true, value: 500 } });
+  scroll.scrollTop = 100; fireEvent.scroll(scroll);
+  expect(screen.getByRole('button', { name: /Jump to latest/ })).toBeInTheDocument();
+  const summary = container.querySelector('.command summary') as HTMLElement;
+  summary.focus();
+  const text = container.querySelector('.message .markdown')!.firstChild!;
+  const range = document.createRange(); range.selectNodeContents(text);
+  window.getSelection()!.removeAllRanges(); window.getSelection()!.addRange(range);
+  const selected = window.getSelection()!.toString();
+  rerender(<SessionView session={{ ...session, activity: [...session.activity], next: session.next + 1 }} overview={overview} now={overview.now + 2} disconnected={false}/>);
+  expect(scroll.scrollTop).toBe(100); expect(summary).toHaveFocus(); expect(window.getSelection()!.toString()).toBe(selected);
+  const input = document.createElement('input'); container.append(input);
+  fireEvent.keyDown(input, { key: 'End' }); expect(scroll.scrollTop).toBe(100);
+  fireEvent.keyDown(window, { key: 'End' }); expect(scroll.scrollTop).toBe(2000);
+});
+it('loads ledger details through incremental API and toggles absolute / percent coverage', async () => {
+  vi.spyOn(api, 'session').mockResolvedValue(session);
+  render(<><TimelineDefinitions/><Ledger data={{ ...overview, rows: [session] }}/></>);
+  expect(await screen.findByText('1 / 1 session records loaded')).toBeInTheDocument();
+  expect(screen.getAllByText(/min total/)).toHaveLength(2);
+  expect(screen.getAllByText(/command samples/)[0]).toHaveTextContent('6 command samples');
+  fireEvent.click(screen.getByRole('button', { name: 'Show percent' }));
+  expect(screen.getByRole('button', { name: 'Show minutes' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getAllByText(/% observed/)).toHaveLength(2);
+});
+
+it('opens finished stories at the top, shows the closing answer once, and warns in the header', () => {
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(2000);
+  const done = { ...session, state: 'done' as const, problems: ['Review needed'], answer: 'Final unique answer', activity: [...session.activity, { n: 999, k: 'message' as const, s: 'finished' as const, at: overview.now, t: 'Final unique answer' }] };
+  const { container, rerender } = render(<SessionView session={done} overview={overview} now={overview.now} disconnected={false}/>);
+  const scroll = container.querySelector('.conversation')!;
+  expect(scroll.scrollTop).toBe(0);
+  expect(screen.getAllByText('Final unique answer')).toHaveLength(1);
+  expect(container.querySelector('.session-header .state')).toHaveClass('state-problems');
+  expect(container.querySelector('.session-header')).toHaveTextContent('Review needed');
+  rerender(<SessionView session={{ ...done, next: done.next + 1 }} overview={overview} now={overview.now} disconnected={false}/>);
+  expect(scroll.scrollTop).toBe(0);
+  fireEvent.keyDown(window, { key: 'End' });
+  expect(scroll.scrollTop).toBe(2000);
+  rerender(<SessionView session={{ ...done, next: done.next + 2 }} overview={overview} now={overview.now} disconnected={false}/>);
+  expect(scroll.scrollTop).toBe(2000);
+});
+it('opens running sessions at the latest activity', () => {
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(2000);
+  const { container } = render(<SessionView session={{ ...session, state: 'running', ended_at: null }} overview={overview} now={overview.now} disconnected={false}/>);
+  expect(container.querySelector('.conversation')!.scrollTop).toBe(2000);
+});

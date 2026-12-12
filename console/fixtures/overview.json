@@ -1,0 +1,426 @@
+{
+  "now": 1797069600,
+  "root": "/example/delegate",
+  "quota": {
+    "codex": {
+      "windows": [
+        {
+          "label": "5 h",
+          "used": 38,
+          "resets_at": 1797076800
+        },
+        {
+          "label": "weekly",
+          "used": 84,
+          "resets_at": 1797242400
+        }
+      ],
+      "at": 1797069540,
+      "reached": null
+    }
+  },
+  "rows": [
+    {
+      "session_id": "00000000000000000000000000000001",
+      "parent_id": null,
+      "owner_label": "Console release",
+      "title": "Build the delegate console",
+      "state": "running",
+      "host": "local-mac",
+      "harness": "codex",
+      "model": "gpt-6.1-mini",
+      "actual_model": "gpt-6.1-mini",
+      "requested": "gpt-6.1-mini",
+      "effort": "high",
+      "role": "build",
+      "created_at": 1797068400,
+      "started_at": 1797068405,
+      "ended_at": null,
+      "stop_requested": false,
+      "last_activity_at": 1797069588,
+      "tokens": {
+        "in": 36000,
+        "cached": 21000,
+        "out": 800
+      },
+      "commands": {
+        "total": 7,
+        "failed": 0
+      },
+      "problems": []
+    },
+    {
+      "session_id": "00000000000000000000000000000002",
+      "parent_id": "00000000000000000000000000000001",
+      "owner_label": "Console release",
+      "title": "Review API boundaries",
+      "state": "running",
+      "host": "local-mac",
+      "harness": "claude",
+      "model": "claude-sonnet-4.6",
+      "actual_model": "claude-sonnet-4.6",
+      "requested": "gpt-6.1-preferred",
+      "effort": "medium",
+      "role": "scout",
+      "created_at": 1797068880,
+      "started_at": 1797068885,
+      "ended_at": null,
+      "stop_requested": false,
+      "last_activity_at": 1797069430,
+      "tokens": {
+        "in": 72000,
+        "cached": 42000,
+        "out": 1600
+      },
+      "commands": {
+        "total": 8,
+        "failed": 2
+      },
+      "problems": []
+    },
+    {
+      "session_id": "00000000000000000000000000000003",
+      "parent_id": "00000000000000000000000000000001",
+      "owner_label": "Console release",
+      "title": "Inspect slow startup",
+      "state": "launching",
+      "host": "local-mac",
+      "harness": "codex",
+      "model": "gpt-6.1",
+      "actual_model": "gpt-6.1",
+      "requested": "gpt-6.1",
+      "effort": "high",
+      "role": "build",
+      "created_at": 1797069490,
+      "started_at": null,
+      "ended_at": null,
+      "stop_requested": false,
+      "last_activity_at": null,
+      "tokens": null,
+      "commands": {
+        "total": 0,
+        "failed": 0
+      },
+      "problems": []
+    },
+    {
+      "session_id": "00000000000000000000000000000004",
+      "parent_id": "00000000000000000000000000000001",
+      "owner_label": "Console release",
+      "title": "Measure command coverage",
+      "state": "running",
+      "host": "local-mac",
+      "harness": "codex",
+      "model": "gpt-6.1-mini",
+      "actual_model": "gpt-6.1-mini",
+      "requested": "gpt-6.1-mini",
+      "effort": "medium",
+      "role": "scout",
+      "created_at": 1797069100,
+      "started_at": 1797069105,
+      "ended_at": null,
+      "stop_requested": false,
+      "last_activity_at": 1797069588,
+      "tokens": {
+        "in": 144000,
+        "cached": 84000,
+        "out": 3200
+      },
+      "commands": {
+        "total": 10,
+        "failed": 0
+      },
+      "problems": []
+    },
+    {
+      "session_id": "00000000000000000000000000000005",
+      "parent_id": "00000000000000000000000000000001",
+      "owner_label": "Console release",
+      "title": "Check CSP and rendering",
+      "state": "done",
+      "host": "local-mac",
+      "harness": "claude",
+      "model": "claude-sonnet-4.6",
+      "actual_model": "claude-sonnet-4.6",
+      "requested": "claude-sonnet-4.6",
+      "effort": "high",
+      "role": "build",
+      "created_at": 1797068100,
+      "started_at": 1797068105,
+      "ended_at": 1797068435,
+      "stop_requested": false,
+      "last_activity_at": 1797068425,
+      "tokens": {
+        "in": 180000,
+        "cached": 105000,
+        "out": 4000
+      },
+      "commands": {
+        "total": 11,
+        "failed": 2
+      },
+      "problems": [
+        "Network command denied by sandbox",
+        "One verification command failed"
+      ]
+    },
+    {
+      "session_id": "00000000000000000000000000000006",
+      "parent_id": null,
+      "owner_label": "Console release",
+      "title": "Extract token events",
+      "state": "done",
+      "host": "local-mac",
+      "harness": "codex",
+      "model": "gpt-6.1",
+      "actual_model": "gpt-6.1",
+      "requested": "gpt-6.1",
+      "effort": "medium",
+      "role": "scout",
+      "created_at": 1797067000,
+      "started_at": 1797067005,
+      "ended_at": 1797067342,
+      "stop_requested": false,
+      "last_activity_at": 1797067332,
+      "tokens": {
+        "in": 216000,
+        "cached": 126000,
+        "out": 4800
+      },
+      "commands": {
+        "total": 12,
+        "failed": 0
+      },
+      "problems": []
+    },
+    {
+      "session_id": "00000000000000000000000000000007",
+      "parent_id": null,
+      "owner_label": "Research notebook",
+      "title": "Validate network preflight",
+      "state": "failed",
+      "host": "local-mac",
+      "harness": "codex",
+      "model": "gpt-6.1-mini",
+      "actual_model": "gpt-6.1-mini",
+      "requested": "gpt-6.1-mini",
+      "effort": "high",
+      "role": "build",
+      "created_at": 1797066200,
+      "started_at": 1797066205,
+      "ended_at": 1797066549,
+      "stop_requested": false,
+      "last_activity_at": 1797066539,
+      "tokens": {
+        "in": 252000,
+        "cached": 147000,
+        "out": 5600
+      },
+      "commands": {
+        "total": 13,
+        "failed": 2
+      },
+      "problems": [
+        "network preflight failed"
+      ]
+    },
+    {
+      "session_id": "00000000000000000000000000000008",
+      "parent_id": null,
+      "owner_label": "Research notebook",
+      "title": "Explore alternative layout",
+      "state": "stopped",
+      "host": "local-mac",
+      "harness": "claude",
+      "model": "claude-sonnet-4.6",
+      "actual_model": "claude-sonnet-4.6",
+      "requested": "claude-sonnet-4.6",
+      "effort": "medium",
+      "role": "scout",
+      "created_at": 1797064800,
+      "started_at": 1797064805,
+      "ended_at": 1797065156,
+      "stop_requested": false,
+      "last_activity_at": 1797065146,
+      "tokens": {
+        "in": 288000,
+        "cached": 168000,
+        "out": 6400
+      },
+      "commands": {
+        "total": 14,
+        "failed": 0
+      },
+      "problems": []
+    },
+    {
+      "session_id": "00000000000000000000000000000009",
+      "parent_id": null,
+      "owner_label": "Research notebook",
+      "title": "Audit interrupted worker",
+      "state": "interrupted",
+      "host": "local-mac",
+      "harness": "codex",
+      "model": "gpt-6.1",
+      "actual_model": "gpt-6.1",
+      "requested": "gpt-6.1",
+      "effort": "high",
+      "role": "build",
+      "created_at": 1797062000,
+      "started_at": 1797062005,
+      "ended_at": 1797062363,
+      "stop_requested": false,
+      "last_activity_at": 1797062353,
+      "tokens": {
+        "in": 324000,
+        "cached": 189000,
+        "out": 7200
+      },
+      "commands": {
+        "total": 15,
+        "failed": 0
+      },
+      "problems": []
+    },
+    {
+      "session_id": "0000000000000000000000000000000a",
+      "parent_id": null,
+      "owner_label": "Research notebook",
+      "title": "Inspect incomplete result",
+      "state": "unknown",
+      "host": "local-mac",
+      "harness": "codex",
+      "model": "gpt-6.1-mini",
+      "actual_model": "gpt-6.1-mini",
+      "requested": "gpt-6.1-mini",
+      "effort": "medium",
+      "role": "scout",
+      "created_at": 1797059600,
+      "started_at": 1797059605,
+      "ended_at": 1797059970,
+      "stop_requested": false,
+      "last_activity_at": 1797059960,
+      "tokens": {
+        "in": 360000,
+        "cached": 210000,
+        "out": 8000
+      },
+      "commands": {
+        "total": 16,
+        "failed": 0
+      },
+      "problems": []
+    },
+    {
+      "session_id": "0000000000000000000000000000000b",
+      "parent_id": null,
+      "owner_label": "Research notebook",
+      "title": "Document the release",
+      "state": "done",
+      "host": "local-mac",
+      "harness": "claude",
+      "model": "claude-sonnet-4.6",
+      "actual_model": "claude-sonnet-4.6",
+      "requested": "claude-sonnet-4.6",
+      "effort": "high",
+      "role": "build",
+      "created_at": 1796979600,
+      "started_at": 1796979605,
+      "ended_at": 1796979977,
+      "stop_requested": false,
+      "last_activity_at": 1796979967,
+      "tokens": {
+        "in": 396000,
+        "cached": 231000,
+        "out": 8800
+      },
+      "commands": {
+        "total": 17,
+        "failed": 0
+      },
+      "problems": []
+    },
+    {
+      "session_id": "0000000000000000000000000000000c",
+      "parent_id": null,
+      "owner_label": "Research notebook",
+      "title": "Check historical retention",
+      "state": "done",
+      "host": "local-mac",
+      "harness": "codex",
+      "model": "gpt-6.1",
+      "actual_model": "gpt-6.1",
+      "requested": "gpt-6.1",
+      "effort": "medium",
+      "role": "scout",
+      "created_at": 1796889600,
+      "started_at": 1796889605,
+      "ended_at": 1796889984,
+      "stop_requested": false,
+      "last_activity_at": 1796889974,
+      "tokens": {
+        "in": 432000,
+        "cached": 252000,
+        "out": 9600
+      },
+      "commands": {
+        "total": 18,
+        "failed": 0
+      },
+      "problems": []
+    }
+  ],
+  "speed": [
+    {
+      "model": "gpt-6.1-mini",
+      "harness": "codex",
+      "tokens_per_s": 48.2,
+      "turns": 32,
+      "window_days": 7
+    },
+    {
+      "model": "claude-sonnet-4.6",
+      "harness": "claude",
+      "tokens_per_s": 29.6,
+      "turns": 18,
+      "window_days": 7
+    }
+  ],
+  "issues": [
+    {
+      "session": "00000000000000000000000000000002",
+      "kind": "quiet",
+      "text": "No activity for 2 min"
+    },
+    {
+      "session": "00000000000000000000000000000002",
+      "kind": "failing",
+      "text": "2 of 8 commands failed"
+    },
+    {
+      "session": "00000000000000000000000000000005",
+      "kind": "denied",
+      "text": "A command was denied"
+    },
+    {
+      "session": "00000000000000000000000000000007",
+      "kind": "crashed",
+      "text": "Worker exited during preflight"
+    },
+    {
+      "session": "00000000000000000000000000000004",
+      "kind": "expensive",
+      "text": "Input tokens exceed the model median"
+    },
+    {
+      "session": "00000000000000000000000000000001",
+      "kind": "limit",
+      "text": "Weekly Codex window is 84% used"
+    },
+    {
+      "session": "00000000000000000000000000000001",
+      "kind": "spawns",
+      "text": "10 workers launched in 10 min"
+    }
+  ]
+}
