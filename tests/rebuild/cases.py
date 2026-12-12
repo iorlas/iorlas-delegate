@@ -187,6 +187,15 @@ class Core(unittest.TestCase):
         result = self.result(directory)
         self.assertEqual(result["state"], "failed")
         self.assertNotIn("summary", result)
+        self.assertIn("post-processing failed: vendor unavailable", result["problems"])
+        self.assertEqual(len(result["attempts"]), 1)
+        attempt = result["attempts"][0]
+        persisted = self.registry.read(directory, "attempt-" + attempt["attempt_id"] + ".json")
+        for record in (result, attempt, persisted):
+            self.assertNotIn("summary", record)
+            self.assertEqual(record["attempt_problems"], [{
+                "stage": "execute", "type": "ImportError", "error": "vendor unavailable",
+            }])
 
     def test_parent_isolation_in_same_cwd(self):
         session, directory = self.launch()

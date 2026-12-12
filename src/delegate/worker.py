@@ -105,7 +105,7 @@ def attempt_result(final: agent.AttemptResult, guard: policy.Filter) -> Record:
         "outcome": why._asdict() if why else (
             {"reason": final.outcome.reason, "detail": final.outcome.detail} if final.outcome.reason else None
         ),
-        "summary": asdict(summary),
+        **({"summary": asdict(summary)} if raw is not None or summary.text else {}),
         "tokens": token_counts(used),
         "usage_incomplete": used.incomplete,
         "actual_model": summary.model,
