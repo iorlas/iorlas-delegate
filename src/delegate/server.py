@@ -137,9 +137,11 @@ class Server:
             brief.flush()
             return worker.spawn(replace(request, brief=brief.name))
 
-    def resume(self, args: Record) -> str:
+    def resume(self, args: Record, rows: list[Record]) -> str:
         scoped, directory = self.registry.locate(args["session"])
-        row = scoped.status(directory.name)
+        row = next((r for r in rows if r["session_id"] == directory.name), None)
+        if row is None:
+            raise ValueError("session absent from snapshot; retry")
         if row["state"] not in TERMINAL:
             raise ValueError("session still active or identity unknown; inspect or stop first")
         if not row.get("vendor_ref"):
@@ -154,15 +156,15 @@ class Server:
             if supervisor and observation(supervisor) == "matching":
                 raise ValueError("supervisor still finalizing; wait before resume")
             if current.get("resumed_by"):
-                previous, path = self.registry.locate(current["resumed_by"])
-                if previous.status(path.name)["state"] not in TERMINAL:
+                previous = next((r for r in rows if r["session_id"] == current["resumed_by"]), None)
+                if previous is None or previous["state"] not in TERMINAL:
                     raise ValueError("a previous resume is still active or unknown")
             selected = self.launch(replace(request, resume=row["vendor_ref"], fallback=()), brief)
             current["resumed_by"] = selected
             scoped.put(directory, "state.json", current)
         return selected
 
-    def perform(self, name: str, args: Record) -> tuple[str | None, str]:
+    def perform(self, name: str, args: Record, rows: list[Record]) -> tuple[str | None, str]:
         if name == "run":
             cwd = str(Path(args.get("cwd", os.getcwd())).resolve())
             if not Path(cwd).is_dir():
@@ -170,7 +172,7 @@ class Server:
             selected = self.launch(run_request(args, cwd), args["brief"])
             return selected, "Started"
         if name == "resume":
-            selected = self.resume(args)
+            selected = self.resume(args, rows)
             return selected, "Resumed"
         if name == "stop":
             report = worker.stop(args["session"])
@@ -179,11 +181,11 @@ class Server:
             raise ValueError("scope must be this, all or models")
         if args.get("scope") == "models":
             return None, models_text()
-        rows = self.registry.list_all() if args.get("scope") == "all" else self.registry.list()
+        rows = [r for r in rows if args.get("scope") == "all" or r["parent_id"] == self.registry.parent]
         return None, sessions_text(rows, all_rows=args.get("scope") == "all")
 
-    def finished(self) -> tuple[str, list[Record]]:
-        unseen = self.registry.unreported()
+    def finished(self, rows: list[Record], since: float) -> tuple[str, list[Record]]:
+        unseen = self.registry.unreported(rows, since=since)
         shown = [row for row in unseen[:5] if self.registry.reported(row["session_id"])]
         if not shown:
             return "", unseen
@@ -194,16 +196,21 @@ class Server:
     def call(self, name: Any, args: Any) -> Record:
         selected, error = None, False
         scope = args.get("scope") if isinstance(args, dict) else None
-        prefix, _unseen = self.finished()
+        since = self.registry.since()
+        rows = self.registry.list_all()
+        prefix, _unseen = self.finished(rows, since)
         try:
             validate(name, args)
-            selected, message = self.perform(name, args)
-            row = next((r for r in self.registry.list_all() if r["session_id"] == selected), None)
+            selected, message = self.perform(name, args, rows)
+            row = next((r for r in rows if r["session_id"] == selected), None)
+            if selected and row is None:
+                scoped, directory = self.registry.locate(selected)
+                row = scoped.status(directory.name)
+                rows = [*rows, row]
             if row:
                 message += " " + describe(row)
         except (OSError, ValueError, RuntimeError, TypeError) as exc:
             error, message = True, "Delegate failed: " + str(exc)
-        rows = self.registry.list_all()
         if name == "sessions" and scope != "models":
             rows, _ = recent([r for r in rows if scope == "all" or r["parent_id"] == self.registry.parent], all_rows=scope == "all")
         files = [

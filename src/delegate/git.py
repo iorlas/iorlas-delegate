@@ -102,4 +102,4 @@ def change_problems(before: dict, after: dict) -> list[str]:
         return []
     detail = ": " + ", ".join(changed[:5]) if changed else ""
     suffix = f" +{len(changed) - 5} more" if len(changed) > 5 else ""
-    return ["wrote files despite read-only role" + detail + suffix]
+    return ["files changed in the working tree during a read-only run" + detail + suffix + "; may not come from this worker"]

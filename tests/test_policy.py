@@ -186,7 +186,8 @@ class Policy(unittest.TestCase):
             ):
                 worker.execute(directory)
             saved = registry.read(directory, "result.json")
-            expected = ["wrote files despite read-only role"] if not write and changed and available else []
+            observed = "files changed in the working tree during a read-only run; may not come from this worker"
+            expected = [observed] if not write and changed and available else []
             self.assertEqual(saved["problems"], expected)
             self.assertEqual(saved["git_violation"], changed and available)
 
@@ -238,7 +239,9 @@ class Policy(unittest.TestCase):
             saved = registry.read(directory, "result.json")
             self.assertEqual(saved["state"], "done")
             self.assertIsNone(saved["outcome"])
-            self.assertEqual(saved["problems"], [] if write else ["wrote files despite read-only role: file"])
+            self.assertEqual(saved["problems"], [] if write else [
+                "files changed in the working tree during a read-only run: file; may not come from this worker",
+            ])
 
     def test_repository_instructions_are_supplied(self):
         folder = Path.home() / "repo"

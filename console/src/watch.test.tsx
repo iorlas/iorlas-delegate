@@ -100,3 +100,36 @@ it('handles denied permission without enabling notifications', async () => {
   expect(await screen.findByText(/permission was denied/)).toBeVisible();
   expect(screen.getByRole('checkbox')).not.toBeChecked();
 });
+
+it('folds command starts and finishes into one wrapping preview with an outcome and original link', () => {
+  const text = 'a very long command '.repeat(40);
+  const data: Session = { ...session, activity: [
+    { n: 0, k: 'command', s: 'running', id: 'attempt:one', t: text, at: 1 },
+    { n: 1, k: 'message', s: 'finished', t: 'Progress', at: 2 },
+    { n: 2, k: 'command', s: 'finished', id: 'attempt:one', t: text, at: 1, reason: 'ok' },
+    { n: 3, k: 'command', s: 'finished', id: 'attempt:two', t: 'Other command', at: 3, reason: 'failed' },
+  ] };
+  render(<WatchView session={data} now={overview.now} disconnected={false}/>);
+  const latest = screen.getByLabelText('Latest activity');
+  expect(latest.children).toHaveLength(3);
+  expect(latest.querySelectorAll('[title]')).toHaveLength(3);
+  const link = latest.querySelector('a[href$="?cmd=0"]')!;
+  expect(link).toHaveAttribute('title', text);
+  expect(link).toHaveAttribute('href', `#/session/${session.session_id}?cmd=0`);
+  expect(link.querySelector('.watch-preview')).toHaveTextContent(text.trim());
+  expect(latest.querySelector('[aria-label="ok"]')).toHaveTextContent('✓');
+  expect(latest.querySelector('[aria-label="failed"]')).toHaveTextContent('×');
+});
+
+it('keeps a late completion among the latest entries even after intervening messages', () => {
+  const data: Session = { ...session, activity: [
+    { n: 0, k: 'command', s: 'running', id: 'one', t: 'Long command', at: 1 },
+    ...[1, 2, 3, 4].map(n => ({ n, k: 'message' as const, s: 'finished' as const, t: `Message ${n}`, at: n })),
+    { n: 5, k: 'command', s: 'finished', id: 'one', t: 'Long command', at: 1, reason: 'ok' },
+  ] };
+  render(<WatchView session={data} now={overview.now} disconnected={false}/>);
+  const latest = screen.getByLabelText('Latest activity');
+  expect(latest.children).toHaveLength(3);
+  expect(latest.lastElementChild).toHaveTextContent('Long command');
+  expect(latest.lastElementChild?.querySelector('a')).toHaveAttribute('href', `#/session/${session.session_id}?cmd=0`);
+});

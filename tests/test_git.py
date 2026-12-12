@@ -27,7 +27,7 @@ class FileSnapshots(unittest.TestCase):
         (self.cwd / "added").write_text("new")
         after = git.snapshot(str(self.cwd), files=True)
         self.assertEqual(git.change_problems(before, after), [
-            "wrote files despite read-only role: added, changed, deleted",
+            "files changed in the working tree during a read-only run: added, changed, deleted; may not come from this worker",
         ])
         self.assertFalse(git.refs_changed(before, after))
 
@@ -54,7 +54,9 @@ class FileSnapshots(unittest.TestCase):
             os.utime(path, ns=(1, 1))
             (self.cwd / "added").write_text("new")
             after = git.snapshot(str(self.cwd), files=True)
-        self.assertEqual(git.change_problems(before, after), ["wrote files despite read-only role: added, dirty"])
+        self.assertEqual(git.change_problems(before, after), [
+            "files changed in the working tree during a read-only run: added, dirty; may not come from this worker",
+        ])
         args, kwargs = run.call_args
         self.assertIn("--porcelain=v1", args[0])
         self.assertIn("--untracked-files=all", args[0])
@@ -80,7 +82,7 @@ class FileSnapshots(unittest.TestCase):
         before = {"files": {}}
         after = {"files": {str(index): (1, 1) for index in range(8)}}
         self.assertEqual(git.change_problems(before, after), [
-            "wrote files despite read-only role: 0, 1, 2, 3, 4 +3 more",
+            "files changed in the working tree during a read-only run: 0, 1, 2, 3, 4 +3 more; may not come from this worker",
         ])
 
 

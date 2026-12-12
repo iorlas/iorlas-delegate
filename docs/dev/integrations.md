@@ -33,6 +33,8 @@ a measured return code (including zero), vendor reference or reported token coun
 This projection applies to the session result, its `attempts` copies and persisted attempt records.
 Each attempt saves its outcome, vendor ref, usage and transcript information after cleanup, before fallback.
 An uncertain write is read back before fallback; a missing or different record ends the session as unknown without replaying it.
+Final session publication reads back uncertain state/result writes and retries once when the expected record is absent.
+An unreconciled publication failure records a persistence error with unknown state; `result.json` remains the completion marker.
 Cancellation persists the interrupted attempt and finalizes the session before propagating, including cleanup failures.
 Readiness evidence admits ready candidates and explicitly unverified Pi only; other unverified candidates are rejected. A fallback receives the prior attempt's
 result and is instructed to inspect any partial work before continuing. Resume pins the last selected harness/model/ref;
@@ -117,7 +119,9 @@ Missing build: 503 `console not built`. Static paths are confined to the build d
 `GET /api/overview` returns `now`, `root`, `quota` (null when absent), `rows`, `speed` and `issues`.
 `GET /api/spend?days=30` groups all-attempt tokens by local creation day, role, model, harness and owner.
 Spend and overview share a one-second registry snapshot; detail retains per-attempt diagnostics.
-Rows include every live session or session created within 30 days, newest first, at most 500; activity summaries are cached by mtime/size.
+Rows include every live session plus the newest 500 non-live sessions created within 30 days, combined newest first.
+Active sessions do not consume the history cap; `history_truncated` and `history_omitted` report omitted history.
+Activity summaries are cached by mtime/size.
 `GET /api/session?id=<32 hex>&after=<line index>` adds full answer, brief (max 32,000 characters), activity, `next`, `capped`,
 transcript, session directory and per-turn tokens. Offsets count complete physical lines, including corrupt lines; torn tails retry.
 `capped` reports the worker's activity capture cap. Codex turns come only from result transcript paths, cached by path/mtime/size;
@@ -162,7 +166,7 @@ so editing an already-dirty file is visible. Outside a repository it scans cwd m
 `__pycache__`, `.venv` and retain at most 20,000 files. Capped scans compare only retained paths present in both snapshots; unreadable
 snapshots do not invent changes. Changes beyond the cap, ignored paths and writes reverted before the final snapshot may be missed.
 `git_violation` still describes HEAD/branch changes. Observed file or ref changes prepend
-`wrote files despite read-only role: <up to 5 paths> +N more` (refs alone omit paths), without changing state or outcome.
+`files changed in the working tree during a read-only run: <up to 5 paths> +N more; may not come from this worker` (refs alone omit paths), without changing state or outcome.
 Concurrent changes are reported as observations without attributing them to the worker.
 
 `tests/fixtures/read_only_corpus.jsonl` contains sanitized real command starts from local session activity. Refresh manually with
