@@ -232,3 +232,40 @@ it('keeps the full session ID in copyable details and uses a sentence when its t
   expect(screen.getByRole('button', { name: 'Copy session ID' })).toBeVisible();
   expect(screen.getByRole('region', { name: 'Session information' })).toHaveTextContent(session.session_id);
 });
+
+it('reveals offscreen Info from the live tail and keeps it visible across incoming activity', () => {
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(2000);
+  let panelTop = -1130;
+  const bounds = HTMLElement.prototype.getBoundingClientRect;
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return this.getAttribute('aria-label') === 'Session information'
+      ? { top: panelTop, bottom: panelTop + 450 } as DOMRect : bounds.call(this);
+  });
+  const reveal = vi.fn(function (this: HTMLElement) {
+    expect(this.getBoundingClientRect().top).toBeLessThan(0);
+    panelTop = 0;
+    this.closest('.conversation')!.scrollTop = 870;
+  });
+  const original = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = reveal;
+  try {
+    const running = { ...session, state: 'running' as const, answer: '', ended_at: null };
+    const { container, rerender } = render(<SessionView session={running}
+      overview={overview} now={overview.now} disconnected={false}/>);
+    const scroll = container.querySelector('.conversation')!;
+    expect(scroll.scrollTop).toBe(2000);
+    fireEvent.click(screen.getByRole('button', { name: 'Info' }));
+    const panel = screen.getByRole('region', { name: 'Session information' });
+    expect(reveal).toHaveBeenCalledWith({ block: 'start', behavior: 'instant' });
+    expect(panel.getBoundingClientRect().top).toBe(0);
+    expect(panel).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Copy session ID' })).toBeVisible();
+    rerender(<SessionView session={{ ...running, next: running.next + 1, activity: [...running.activity] }}
+      overview={overview} now={overview.now + 2} disconnected={false}/>);
+    expect(scroll.scrollTop).toBe(870);
+    expect(panel).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Info' }));
+    expect(screen.queryByRole('region', { name: 'Session information' })).toBeNull();
+    expect(reveal).toHaveBeenCalledOnce();
+  } finally { HTMLElement.prototype.scrollIntoView = original; }
+});

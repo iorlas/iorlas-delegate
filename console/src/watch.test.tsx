@@ -18,7 +18,7 @@ it('opens watch without navigation and Escape returns to the session', async () 
   render(<App/>);
   expect(await screen.findByRole('heading', { level: 1, name: session.title })).toBeVisible();
   expect(screen.queryByRole('navigation')).toBeNull();
-  expect(screen.getByRole('link', { name: 'Exit watch' })).toHaveAttribute('href', `#/session/${session.session_id}`);
+  expect(screen.getByRole('link', { name: /Exit watch/ })).toHaveAttribute('href', `#/session/${session.session_id}`);
   expect(screen.getByLabelText('Keyboard shortcuts')).toBeVisible();
   await waitFor(() => expect(document.title).toBe(`Working · ${session.title}`));
   fireEvent.keyDown(window, { key: 'Escape' });
@@ -116,7 +116,7 @@ it('folds command starts and finishes into one wrapping preview with an outcome 
   const link = latest.querySelector('a[href$="?cmd=0"]')!;
   expect(link).toHaveAttribute('title', text);
   expect(link).toHaveAttribute('href', `#/session/${session.session_id}?cmd=0`);
-  expect(link.querySelector('.watch-preview')).toHaveTextContent(text.trim());
+  expect(link).toHaveTextContent(text.trim());
   expect(latest.querySelector('[aria-label="ok"]')).toHaveTextContent('✓');
   expect(latest.querySelector('[aria-label="failed"]')).toHaveTextContent('×');
 });

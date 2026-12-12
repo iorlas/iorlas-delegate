@@ -19,7 +19,7 @@ it('opens old deep links, remembers only the viewed session, and updates title a
   expect(await screen.findByText(`${session.harness} 0.1.0 · behind`)).toHaveAttribute('title', 'codex update');
   await waitFor(() => expect(JSON.parse(localStorage.getItem('delegate.opened')!)).toEqual([session.session_id]));
   expect(document.title).toBe('(4 running) Delegate');
-  expect(await screen.findAllByText('Delegate console · 9.8.7-test')).toHaveLength(1);
+  expect(await screen.findAllByText('v9.8.7-test')).toHaveLength(1);
   act(() => { location.hash = '#/'; fireEvent(window, new HashChangeEvent('hashchange')); });
   expect(await screen.findByRole('heading', { name: 'Now' })).toBeInTheDocument();
   expect(screen.getAllByRole('link', { name: 'Overview' })[0]).toHaveAttribute('aria-current', 'page');
