@@ -1,0 +1,529 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'none'; font-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Delegate · visual target</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg:#faf9f5; --side:#f0eee6; --card:#ffffff; --fg:#242420;
+  --dim:#68675f; --line:#c9c5b8; --accent:#a94c31;
+  --ok:#276b46; --warn:#815916; --bad:#ae352b;
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px;
+  --radius:12px; --small:12px; --body:15px; --title:24px;
+  --sans:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --serif:Georgia,"Times New Roman",serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+  --fade:150ms; --pulse:1600ms;
+}
+:root[data-theme="dark"] {
+  color-scheme:dark;
+  --bg:#262624; --side:#201f1d; --card:#30302d; --fg:#faf9f5;
+  --dim:#b6b3a9; --line:#77756b; --accent:#e39b7f;
+  --ok:#8bc69b; --warn:#e1bb77; --bad:#f59b8d;
+}
+* { box-sizing:border-box }
+body { margin:0; background:var(--bg); color:var(--fg); font:var(--body)/1.6 var(--sans) }
+button,input,textarea,select { font:inherit; color:inherit }
+button,select,input,textarea { background:var(--card); border:1px solid var(--dim); border-radius:var(--s2) }
+button,select { min-height:36px; padding:var(--s1) var(--s3) }
+button,summary { cursor:pointer }
+button:hover,a.session-row:hover { background:var(--side) }
+button:disabled { cursor:default; opacity:.6 }
+:focus-visible { outline:2px solid var(--accent); outline-offset:3px }
+a { color:inherit }
+[hidden] { display:none !important }
+h1,h2,h3,p { margin:0 }
+.muted,.meta { color:var(--dim) }
+.meta,.eyebrow { font-size:var(--small) }
+.eyebrow { color:var(--dim); font-weight:600; letter-spacing:.07em; text-transform:uppercase }
+.skip { position:fixed; top:-80px; left:var(--s4); z-index:5; background:var(--card); padding:var(--s2) }
+.skip:focus { top:var(--s2) }
+.preview { display:flex; align-items:center; gap:var(--s3); padding:var(--s2) var(--s4); border-bottom:1px solid var(--line); background:var(--card) }
+.preview-label { flex:none; font-size:var(--small); color:var(--dim) }
+.switches { display:flex; align-items:center; gap:var(--s1); overflow:auto; flex:1; padding:var(--s1) }
+.switches button,.switches select { font-size:var(--small); white-space:nowrap; padding:var(--s1) var(--s2) }
+.switches [aria-pressed="true"] { background:var(--side); color:var(--accent); border-color:var(--accent) }
+#theme { font-size:var(--small); white-space:nowrap }
+.workspace { display:grid; grid-template-columns:304px minmax(0,1fr); height:calc(100dvh - 61px); min-height:480px }
+.navigation { min-height:0; background:var(--side); border-right:1px solid var(--line) }
+.navigation > summary { display:none }
+aside { height:100%; display:flex; flex-direction:column; min-height:0 }
+.brand { display:flex; align-items:center; gap:var(--s2); padding:var(--s5) var(--s5) var(--s1); font:600 20px var(--serif) }
+.brand-mark { color:var(--accent); font:28px var(--serif) }
+.sidebar-caption { padding:0 var(--s5) var(--s4); font-size:var(--small); color:var(--dim) }
+.session-nav { flex:1; min-height:0; overflow:auto; padding:0 var(--s3) var(--s3); scrollbar-gutter:stable }
+.nav-section { margin-bottom:var(--s4) }
+.section-heading { display:flex; align-items:center; justify-content:space-between; padding:var(--s2) var(--s3); font-size:var(--small); font-weight:600 }
+.count { color:var(--dim); font-weight:400; font-variant-numeric:tabular-nums }
+.owner > summary { color:var(--dim); font-size:var(--small); padding:var(--s1) var(--s3) }
+.owner { margin-bottom:var(--s2) }
+.session-row { display:block; text-decoration:none; border:1px solid transparent; border-radius:var(--s2); padding:var(--s2) var(--s3); margin:var(--s1) 0; line-height:1.45; overflow-wrap:anywhere }
+.session-row[aria-current] { background:var(--bg); border-color:var(--line); box-shadow:inset 3px 0 var(--accent) }
+.row-title { display:block; font-size:13px; font-weight:600 }
+.row-owner,.row-model,.row-state { display:block; font-size:var(--small); color:var(--dim); margin-top:2px }
+.row-state { display:flex; justify-content:space-between; gap:var(--s2) }
+.state-live { color:var(--accent) }
+.state-warn { color:var(--warn) }
+.state-bad { color:var(--bad) }
+.history > summary { font-size:var(--small); font-weight:600; padding:var(--s2) var(--s3) }
+.search-label { display:block; font-size:var(--small); color:var(--dim); padding:var(--s2) var(--s3) }
+.search-label input { display:block; width:100%; margin-top:var(--s1); padding:var(--s2); font-size:var(--small) }
+.nav-empty { padding:var(--s1) var(--s3); color:var(--dim); font-size:var(--small) }
+.quota { border-top:1px solid var(--line); margin:0 var(--s5); padding:var(--s4) 0; font-size:var(--small); color:var(--dim) }
+.quota-label { display:flex; justify-content:space-between; gap:var(--s2) }
+.quota progress { appearance:none; display:block; width:100%; height:5px; border:0; background:var(--line); border-radius:var(--s1); margin:var(--s2) 0 }
+.quota progress::-webkit-progress-bar { background:var(--line); border-radius:var(--s1) }
+.quota progress::-webkit-progress-value { background:var(--ok); border-radius:var(--s1) }
+.quota progress::-moz-progress-bar { background:var(--ok) }
+main { min-width:0; min-height:0; display:flex; flex-direction:column }
+.session-header { display:flex; align-items:center; gap:var(--s4); border-bottom:1px solid var(--line); padding:var(--s4) var(--s6) }
+.header-text { flex:1; min-width:0 }
+h1 { font:400 var(--title)/1.3 var(--serif); overflow-wrap:anywhere }
+.header-text .meta { margin-top:var(--s1) }
+.header-actions { display:flex; gap:var(--s2); flex:none }
+.stop { color:var(--bad) }
+.status-strip { padding:var(--s3) var(--s6); border-bottom:1px solid var(--line); font-size:13px }
+.status-top { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s2) }
+.status-age { margin-left:auto; color:var(--dim); font-variant-numeric:tabular-nums }
+.status-command { margin-top:var(--s1); color:var(--dim); font-size:var(--small); font-family:var(--mono); overflow-wrap:anywhere }
+.status-strip.silent { color:var(--warn) }
+.dot { flex:none; display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--accent) }
+.pulse { animation:pulse var(--pulse) ease-in-out infinite }
+@keyframes pulse { 50% { opacity:.35 } }
+.new { animation:fade var(--fade) ease-out }
+@keyframes fade { from { opacity:0 } to { opacity:1 } }
+.conversation { flex:1; min-height:0; overflow:auto; padding:var(--s6) var(--s5); scrollbar-gutter:stable }
+.reading { width:100%; max-width:760px; margin:0 auto }
+.brief { max-width:88%; margin:0 0 var(--s6) auto; padding:var(--s4) var(--s5); background:var(--side); border:1px solid var(--line); border-radius:var(--radius); white-space:pre-wrap; overflow-wrap:anywhere }
+.brief .eyebrow { display:block; margin-bottom:var(--s2) }
+.story-heading { display:flex; align-items:center; justify-content:space-between; margin-bottom:var(--s5) }
+.message { display:grid; grid-template-columns:22px minmax(0,1fr); gap:var(--s3); margin:0 0 var(--s5) }
+.message-mark { color:var(--accent); font:24px/1.3 var(--serif) }
+.message p { white-space:pre-wrap; overflow-wrap:anywhere }
+.message .meta { margin-bottom:var(--s1) }
+.command { margin:0 0 var(--s3) 35px; background:var(--card); border:1px solid var(--line); border-radius:var(--radius); font-size:13px; overflow:hidden }
+.command > summary { display:flex; align-items:center; flex-wrap:wrap; gap:var(--s2); padding:var(--s3) var(--s4) }
+.command > summary::before { content:'›'; color:var(--dim) }
+.command[open] > summary::before { content:'⌄' }
+.command code { flex:1; min-width:120px; overflow-wrap:anywhere; font:12px/1.5 var(--mono) }
+.command-meta { color:var(--dim); font-size:11px }
+pre { font:12px/1.6 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; margin:0; padding:var(--s4); background:var(--side) }
+.command pre { border-top:1px solid var(--line) }
+.result { margin:0 0 var(--s5); border:1px solid var(--line); border-left:3px solid var(--accent); border-radius:var(--radius); background:var(--card); padding:var(--s5) }
+.result.good { border-left-color:var(--ok) }
+.result.bad { border-left-color:var(--bad) }
+.result.warn { border-left-color:var(--warn) }
+.result-top { display:flex; justify-content:space-between; align-items:center; gap:var(--s3); margin-bottom:var(--s4) }
+.result h2 { font:400 22px/1.3 var(--serif) }
+.result p { margin-bottom:var(--s3); white-space:pre-wrap; overflow-wrap:anywhere }
+.result p:last-child { margin-bottom:0 }
+.result table { width:100%; border-collapse:collapse; margin:var(--s4) 0; font-size:13px }
+.result th,.result td { text-align:left; border-bottom:1px solid var(--line); padding:var(--s2) }
+.result code { font-family:var(--mono); font-size:13px }
+.plain-footer { border-top:1px solid var(--line); padding:var(--s4) var(--s6); color:var(--dim); font-size:var(--small); display:flex; justify-content:space-between; gap:var(--s3); flex-wrap:wrap }
+.notice { padding:var(--s3) var(--s4); border:1px solid var(--line); border-radius:var(--s2); font-size:13px; white-space:pre-wrap; overflow-wrap:anywhere }
+.notice.warn { color:var(--warn) }
+.notice.bad { color:var(--bad) }
+.connection { padding:var(--s3) var(--s6); border-bottom:1px solid var(--line); background:var(--side); color:var(--warn); font-size:13px }
+.connection small { display:block; font-size:var(--small); color:var(--dim) }
+.center-state { margin:auto; max-width:440px; text-align:center; padding:var(--s6) var(--s5) }
+.center-state .brand-mark { display:block; font-size:38px; margin-bottom:var(--s4) }
+.center-state h1 { margin-bottom:var(--s3) }
+.info-panel { margin:var(--s4) var(--s6); overflow:auto; max-height:45vh; border:1px solid var(--line); border-radius:var(--s2); padding:var(--s4); font-size:var(--small) }
+.info-panel dt { color:var(--dim) }
+.info-panel dd { font-family:var(--mono); margin:0 0 var(--s3); overflow-wrap:anywhere }
+.jump { position:sticky; display:block; bottom:0; margin:var(--s4) 0 0 auto; font-size:var(--small) }
+.composer { border-top:1px solid var(--line); padding:var(--s4) var(--s6) }
+.composer label { display:block; font-size:var(--small) }
+.composer textarea { display:block; width:100%; padding:var(--s3); margin:var(--s2) 0; resize:vertical; min-height:80px }
+.sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; border:0 }
+@media (min-width:721px) and (max-width:1040px) { .workspace { grid-template-columns:264px minmax(0,1fr) } }
+@media (max-width:720px) {
+  .preview { flex-wrap:wrap; gap:var(--s1) var(--s2); padding:var(--s2) }
+  .preview-label { width:100% }
+  .workspace { display:block; height:auto; min-height:calc(100dvh - 100px) }
+  .navigation { border-right:0; border-bottom:1px solid var(--line) }
+  .navigation > summary { display:list-item; padding:var(--s3) var(--s5); font-size:13px }
+  aside { height:auto; max-height:65dvh }
+  .brand,.sidebar-caption { display:none }
+  .session-nav { padding-top:var(--s3) }
+  .quota { flex:none }
+  main { min-height:calc(100dvh - 140px) }
+  .session-header { align-items:flex-start; padding:var(--s4) }
+  h1 { font-size:22px }
+  .header-actions { flex-direction:column }
+  .status-strip,.connection { padding:var(--s3) var(--s4) }
+  .status-age { margin-left:0 }
+  .conversation { overflow:visible; padding:var(--s5) var(--s4) }
+  .brief { max-width:96%; padding:var(--s4) }
+  .result { padding:var(--s4) }
+  .command { margin-left:0 }
+  .plain-footer,.composer { padding:var(--s4) }
+  .info-panel { margin:var(--s4) }
+  .center-state { padding-top:64px; padding-bottom:64px }
+}
+@media (prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none !important; scroll-behavior:auto !important } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to session</a>
+<div class="preview" aria-label="Visual target controls">
+  <span class="preview-label">Visual target · frozen samples</span>
+  <div class="switches" id="samples" role="group" aria-label="Sample state"></div>
+  <button type="button" id="theme" aria-pressed="false">Dark mode</button>
+</div>
+<div class="workspace">
+  <details class="navigation" id="navigation" open>
+    <summary>Sessions</summary>
+    <aside aria-label="Delegated sessions">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">✻</span>Delegate</div>
+      <p class="sidebar-caption">Your agents, in the same room.</p>
+      <nav class="session-nav" id="session-nav" aria-label="Sessions"></nav>
+      <div class="quota" id="quota">
+        <div class="quota-label"><span>Codex plan limit</span><span>32% used</span></div>
+        <progress value="32" max="100" aria-label="Codex five-hour plan limit: 32 percent used"></progress>
+        <div class="quota-label"><span>5-hour window</span><span>resets in 2 h</span></div>
+        <p class="meta">Reported 1 min ago · sample</p>
+      </div>
+    </aside>
+  </details>
+  <main id="main" tabindex="-1" aria-label="Session"></main>
+</div>
+<div class="sr-only" id="announcer" role="status" aria-live="polite" aria-atomic="true"></div>
+<script>
+'use strict';
+// No requests, imports, storage writes or worker execution. Production adapters
+// supply the same component inputs from the reassessment's JSON contracts.
+// Fixed server time makes every sample, age and screenshot reproducible.
+const NOW = 1800000000;
+const terminal = new Set(['done','failed','stopped','interrupted','unknown']);
+const labels = {launching:'Starting',running:'Running',silent:'Silent',done:'Done',failed:'Failed',stopped:'Stopped',interrupted:'Interrupted',unknown:'Unknown'};
+const defaultBrief = 'Review the delegate live page. Keep the Claude Desktop feel, make activity honest, and preserve a quiet place to read the result.';
+const common = {
+  owner_label:'Denis · delegate shell', owner:'Denis', harness:'codex', actual_model:'gpt-6.1-sol', requested:'Sol',
+  created_at:NOW-120, started_at:NOW-108, brief:defaultBrief,
+  transcript:{path:'/sample/sessions/transcript.txt',unavailable:false},
+  activity:[
+    {key:'line:0',kind:'message',at:NOW-98,text:'I’ll check the current page and its contracts, then simplify the live activity treatment.'},
+    {key:'line:1',kind:'command',at:NOW-70,text:'Read panel.html and reassess-ui.md',output:'Read the current layout, status rendering and staged design contracts.',state:'finished',exit:0,duration:'0.2 s',offset:'+38s'},
+    {key:'line:2',kind:'message',at:NOW-34,text:'The warm surfaces and serif titles already work. The activity strip should report the last event, while the conversation stays still.'},
+    {key:'line:3',kind:'command',at:NOW-12,text:'python3 -m unittest',output:'Running validation…\nNo final exit code has been recorded.',state:'running',offset:'+96s'}
+  ]
+};
+function sample(id,title,state,overrides={}) { return {...common,session_id:id,title,state,...overrides}; }
+const samples = {
+  running:sample('running','A quieter live page','running',{last_activity_at:NOW-12}),
+  silent:sample('silent','Review the activity stream','running',{started_at:NOW-248,last_activity_at:NOW-132,silent:true,
+    activity:[{key:'silent:0',kind:'message',at:NOW-220,text:'I’m checking the worker’s activity timestamps against the visible status.'},
+      {key:'silent:1',kind:'command',at:NOW-132,text:'python3 -m unittest',output:'The command was started. No further output has been recorded.',state:'running',offset:'+116s'}]}),
+  launching:sample('launching','Start a focused review','launching',{started_at:null,created_at:NOW-8,activity:[],last_activity_at:null}),
+  done:sample('done','A quieter live page — design review','done',{started_at:NOW-222,ended_at:NOW-30,last_activity_at:NOW-30,
+    activity:common.activity.slice(0,3),answer:'The page can feel alive without moving while you read. Keep one small pulse, tie every age to a recorded event, and let the outcome take the foreground.',
+    answer_rows:[['Live feedback','One pulse; last-activity age'],['Navigation','Running / Needs review / History'],['Continuation','Composer only when resume works']],
+    closing:'Keep the brief and activity available below the answer. No rotating copy, shimmer or animated status pills.'}),
+  failed:sample('failed','Inspect provider readiness','failed',{owner_label:'Mira · routing',owner:'Mira',started_at:NOW-342,ended_at:NOW-300,last_activity_at:NOW-300,
+    activity:[{key:'fail:0',kind:'message',at:NOW-330,text:'The requested provider rejected the run before the review could begin.'},
+      {key:'fail:1',kind:'command',at:NOW-300,text:'Provider readiness check',output:'Provider limit reached. The requested model was preserved; no fallback was attempted.',state:'finished',exit:1,duration:'0.1 s',offset:'+42s'}],
+    outcome:{reason:'quota',detail:'Provider limit reached.'}}),
+  stopped:sample('stopped','Check polling behavior','stopped',{started_at:NOW-188,ended_at:NOW-120,last_activity_at:NOW-120,
+    activity:[{key:'stop:0',kind:'message',at:NOW-140,text:'The page currently replaces the conversation on each poll. I have not completed the review.'},
+      {key:'stop:1',kind:'command',at:NOW-120,text:'Inspect live polling',output:'Worker stopped before the command exit status was recorded.',state:'finished',offset:'+68s'}],
+    stop_report:{survivors:[],uncertain:false}}),
+  interrupted:sample('interrupted','Trace session lifecycle','interrupted',{owner_label:'Mira · routing',owner:'Mira',started_at:NOW-900,ended_at:NOW-600,last_activity_at:NOW-700,
+    activity:[{key:'interrupted:0',kind:'message',at:NOW-700,text:'The last recorded step was reading lifecycle transitions. No final result was written.'}]}),
+  unknown:sample('unknown','Recover an older session','unknown',{owner_label:'Mira · routing',owner:'Mira',started_at:NOW-1800,ended_at:NOW-1200,last_activity_at:NOW-1400,
+    activity:[{key:'unknown:0',kind:'message',at:NOW-1400,text:'Unparsed worker text stays inert: <img src=x onerror=alert(1)>\nA missing exit code is not evidence of success.'}]}),
+  archived:sample('archived','Document owner labels','done',{ended_at:NOW-7200,started_at:NOW-7260,last_activity_at:NOW-7200,answer:'Owner labels match the registry naming rule.',activity:[]})
+};
+const views = ['running','silent','done','failed','stopped','interrupted','empty','disconnected'];
+let selected = 'running';
+let mode = 'running';
+let historyQuery = '';
+let disconnected = false;
+const reviewed = new Set(['archived']);
+const nav = document.getElementById('session-nav');
+const main = document.getElementById('main');
+const navigation = document.getElementById('navigation');
+const announcer = document.getElementById('announcer');
+const ownerOpen = new Map();
+let historyOpen = false;
+const narrow = matchMedia('(max-width:720px)');
+const active = s => s && (s.state === 'running' || s.state === 'launching');
+const text = (tag,value,cls) => { const node=document.createElement(tag); if(value!==undefined) node.textContent=value; if(cls) node.className=cls; return node; };
+function button(label,run,cls) { const node=text('button',label,cls); node.type='button'; node.addEventListener('click',run); return node; }
+function announce(value) { announcer.textContent=value; }
+function age(seconds) { return seconds<60 ? Math.max(0,Math.floor(seconds))+' s' : seconds<3600 ? Math.floor(seconds/60)+' min' : Math.floor(seconds/3600)+' h'; }
+function duration(s) { const seconds=Math.max(0,(s.ended_at||NOW)-(s.started_at||s.created_at)); return seconds<60 ? seconds+'s' : Math.floor(seconds/60)+'m '+String(seconds%60).padStart(2,'0')+'s'; }
+function stateName(s) { return s.silent ? 'No activity for 2 min' : labels[s.state]||'Unknown'; }
+function model(s) { return s.harness+' / '+(s.actual_model||s.model||'default')+(s.requested ? ' · asked '+s.requested : ''); }
+function stateClass(s) { return s.state==='failed' ? 'state-bad' : s.silent||['interrupted','unknown','stopped'].includes(s.state) ? 'state-warn' : active(s) ? 'state-live' : ''; }
+
+// Components create nodes only. Worker-controlled values always enter textContent.
+// In production, reconcile these by session_id/activity key; do not rebuild on polls.
+function sidebarRow(session, selected) {
+  const row=text('a',undefined,'session-row');
+  row.href='#'+encodeURIComponent(session.session_id);
+  if(session.session_id===selected) row.setAttribute('aria-current','true');
+  row.append(text('span',session.title,'row-title'),text('span',session.owner,'row-owner'),text('span',model(session),'row-model'));
+  const state=text('span',undefined,'row-state');
+  state.append(text('span',stateName(session),stateClass(session)),text('span',age(NOW-(session.ended_at||session.last_activity_at||session.created_at))+' ago'));
+  row.append(state);
+  row.addEventListener('click',event=>{
+    if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey) return;
+    // Native hash navigation supplies Back, copy-link and new-tab semantics.
+    if(location.hash==='#'+session.session_id) openSession(session.session_id,true);
+  });
+  return row;
+}
+function statusStrip(session, now) {
+  if(!active(session)) return null;
+  const last=session.last_activity_at;
+  const quiet=now-(last||session.started_at||session.created_at)>=120;
+  const strip=text('div',undefined,'status-strip'+(quiet?' silent':''));
+  const top=text('div',undefined,'status-top');
+  const command=session.activity.findLast(item=>item.kind==='command'&&item.state==='running');
+  const dot=text('span',undefined,'dot'+(!quiet&&!command?' pulse':'')); dot.setAttribute('aria-hidden','true');
+  let title;
+  if(session.state==='launching') {
+    const elapsed=now-session.created_at;
+    title=elapsed>=60?'Still starting after '+age(elapsed):'Starting worker · '+elapsed+' s';
+  } else title=quiet?'No activity for '+age(now-(last||session.started_at||session.created_at)):'Working · '+duration(session);
+  top.append(dot,text('strong',title));
+  if(session.state==='running') top.append(text('span',last?'last activity '+age(now-last)+' ago':'No activity recorded yet','status-age'));
+  strip.append(top);
+  if(command) strip.append(text('div','running: '+command.text.split('\n')[0],'status-command'));
+  return strip;
+}
+function message(item) {
+  const node=text('article',undefined,'message'+(item.fresh?' new':'')); node.dataset.key=item.key;
+  const mark=text('span','✻','message-mark'); mark.setAttribute('aria-hidden','true');
+  const body=text('div'); body.append(text('div','Delegate · '+age(NOW-item.at)+' ago','meta'),text('p',item.text));
+  node.append(mark,body); return node;
+}
+function commandCard(item, {pulse=false}={}) {
+  const node=text('details',undefined,'command'+(item.fresh?' new':'')); node.dataset.key=item.key;
+  const summary=text('summary');
+  if(pulse) { const dot=text('span',undefined,'dot pulse'); dot.setAttribute('aria-hidden','true'); summary.append(dot); }
+  const exit=item.state==='running'?'Running':item.exit===undefined?'exit unknown':item.exit===0?'✓ exit 0':'× exit '+item.exit;
+  summary.append(text('code',item.text.split('\n')[0]),text('span',(item.offset||'')+' · '+exit+(item.duration?' · '+item.duration:''),'command-meta'));
+  node.append(summary,text('pre',item.output||'No command output recorded.'));
+  return node;
+}
+function notice(value, tone='neutral') { return text('div',value,'notice '+tone); }
+function stopEvidence(session) {
+  const report=session.stop_report;
+  if(session.stop_requested&&active(session)) return 'Stop sent. Waiting for the worker to end.';
+  if(!report) return 'No stop verification was recorded.';
+  if(report.uncertain) return 'Stop sent, but the processes could not be verified.';
+  if(report.survivors.length) return 'Stopped, but '+report.survivors.length+' processes survived: '+report.survivors.join(', ')+'.';
+  return 'Stopped. No processes left.';
+}
+function resultCard(session) {
+  if(!terminal.has(session.state)) return null;
+  const tone=session.state==='done'?'good':session.state==='failed'?'bad':'warn';
+  const card=text('section',undefined,'result '+tone);
+  const top=text('div',undefined,'result-top');
+  const titles={done:'Result',failed:'Failed after '+duration(session),stopped:'Stopped after '+duration(session),interrupted:'Interrupted',unknown:'Completion unknown'};
+  const heading=text('h2',titles[session.state]); heading.id='outcome-title'; card.setAttribute('aria-labelledby',heading.id); top.append(heading);
+  if(session.state==='done'&&session.answer) top.append(button('Copy answer',async event=>{
+    const control=event.currentTarget;
+    const content=[session.answer,...(session.answer_rows||[]).map(row=>row.join(' | ')),session.closing||''].filter(Boolean).join('\n\n');
+    try { await navigator.clipboard.writeText(content); control.textContent='Copied'; announce('Answer copied.'); }
+    catch { announce('Copy unavailable. Select the answer text to copy.'); }
+  }));
+  card.append(top);
+  if(session.state==='done') {
+    card.append(text('p',session.answer||'No final answer was recorded.'));
+    if(session.answer_rows) {
+      const table=text('table'); const caption=text('caption','Design decisions','sr-only'); table.append(caption);
+      const head=text('thead'),tr=text('tr');
+      for(const value of ['Area','Decision']) { const th=text('th',value); th.scope='col'; tr.append(th); } head.append(tr); table.append(head);
+      const body=text('tbody'); for(const row of session.answer_rows) { const tr=text('tr'); for(const value of row) tr.append(text('td',value)); body.append(tr); } table.append(body); card.append(table);
+    }
+    if(session.closing) card.append(text('p',session.closing));
+    card.append(text('p','Done in '+duration(session),'meta'));
+  } else if(session.state==='failed') card.append(text('p',session.outcome?session.outcome.reason+': '+session.outcome.detail:session.error||'No failure detail was recorded.'));
+  else if(session.state==='stopped') card.append(text('p',stopEvidence(session)));
+  else if(session.state==='interrupted') card.append(text('p','The worker disappeared without a result (for example after a reboot).'));
+  else card.append(text('p','Completion is unknown. Inspect before resuming.'));
+  if(session.answer_cut) card.append(notice('Showing the first 20,000 characters. Full record: '+session.transcript.path));
+  return card;
+}
+function composer(session, {canResume=false,onResume}={}) {
+  // Stage 6 gate: a working backend callback AND explicit capability are required.
+  // Every fixture has canResume=false. No decorative/disabled input is rendered.
+  if(!canResume||typeof onResume!=='function'||!terminal.has(session.state)||disconnected) return null;
+  const form=text('form',undefined,'composer'),label=text('label','Continue this session'),input=text('textarea');
+  input.id='resume-brief'; input.required=true; label.htmlFor=input.id;
+  const submit=button('Resume',()=>{}); submit.type='submit';
+  form.append(label,input,submit);
+  input.addEventListener('keydown',event=>{ if(event.key==='Enter'&&(event.metaKey||event.ctrlKey)) { event.preventDefault(); form.requestSubmit(); } });
+  form.addEventListener('submit',async event=>{
+    event.preventDefault(); if(!input.value.trim()||submit.disabled) return; submit.disabled=true;
+    try { await onResume(session.session_id,input.value); }
+    catch { announce('Resume failed. Your message has been kept.'); }
+    finally { submit.disabled=false; }
+  });
+  return form;
+}
+
+function ownerGroups(parent,sessions,section) {
+  for(const owner of [...new Set(sessions.map(s=>s.owner_label))]) {
+    const group=text('details',undefined,'owner'),key=section+':'+owner;
+    group.open=ownerOpen.has(key)?ownerOpen.get(key):section!=='History'||sessions.some(s=>s.owner_label===owner&&s.session_id===selected);
+    group.addEventListener('toggle',()=>ownerOpen.set(key,group.open));
+    group.append(text('summary',owner));
+    sessions.filter(s=>s.owner_label===owner).forEach(s=>group.append(sidebarRow(s,selected))); parent.append(group);
+  }
+}
+function renderSidebar() {
+  // Called for deliberate sample/navigation changes only; polling never replaces it.
+  const focusId=document.activeElement?.closest('.session-row')?.getAttribute('href');
+  const scroll=nav.scrollTop;
+  const frag=document.createDocumentFragment();
+  document.getElementById('quota').hidden=mode==='empty'||mode==='loading';
+  if(mode==='loading') { frag.append(text('p','Loading…','nav-empty')); nav.replaceChildren(frag); return; }
+  const sessions=mode==='empty'?[]:Object.values(samples);
+  const live=sessions.filter(active).sort((a,b)=>b.created_at-a.created_at);
+  const review=sessions.filter(s=>terminal.has(s.state)&&!reviewed.has(s.session_id)).sort((a,b)=>b.ended_at-a.ended_at);
+  const history=sessions.filter(s=>terminal.has(s.state)&&reviewed.has(s.session_id)).sort((a,b)=>b.ended_at-a.ended_at);
+  for(const [title,items] of [['Running',live],['Needs review',review]]) {
+    const section=text('section',undefined,'nav-section'),heading=text('h2',undefined,'section-heading');
+    heading.append(text('span',title),text('span',items.length,'count')); section.append(heading);
+    if(items.length) ownerGroups(section,items,title); else section.append(text('p',title==='Running'?'Nothing running':'All caught up','nav-empty'));
+    frag.append(section);
+  }
+  const historyNode=text('details',undefined,'history'); historyNode.open=historyOpen;
+  historyNode.addEventListener('toggle',()=>{historyOpen=historyNode.open;});
+  historyNode.append(text('summary','History ('+history.length+')'));
+  const label=text('label','Search history','search-label'),input=text('input'); input.type='search'; input.value=historyQuery; input.placeholder='Title, owner or session ID'; label.append(input); historyNode.append(label);
+  const results=text('div');
+  function filter() {
+    const query=historyQuery.toLocaleLowerCase();
+    const found=history.filter(s=>(s.title+' '+s.owner_label+' '+s.session_id).toLocaleLowerCase().includes(query));
+    results.replaceChildren(); ownerGroups(results,found,'History');
+    if(!found.length) results.append(text('p','No matching sessions.','nav-empty'));
+  }
+  input.addEventListener('input',()=>{historyQuery=input.value;filter();}); filter(); historyNode.append(results); frag.append(historyNode);
+  nav.replaceChildren(frag); nav.scrollTop=scroll;
+  if(focusId) [...nav.querySelectorAll('a')].find(a=>a.getAttribute('href')===focusId)?.focus({preventScroll:true});
+}
+function renderInfo(session) {
+  const dl=text('dl',undefined,'info-panel'); dl.id='session-info'; dl.hidden=true;
+  for(const [key,value] of Object.entries({session_id:session.session_id,owner:session.owner_label,harness:session.harness,actual_model:session.actual_model,requested:session.requested,state:session.state,transcript:session.transcript.path})) dl.append(text('dt',key),text('dd',value));
+  return dl;
+}
+function renderSession() {
+  main.replaceChildren();
+  if(mode==='loading') { main.setAttribute('aria-busy','true'); return; }
+  main.removeAttribute('aria-busy');
+  if(mode==='empty'||!selected) {
+    const empty=text('div',undefined,'center-state');
+    empty.append(text('span','✻','brand-mark'),text('h1',mode==='empty'?'No sessions yet.':'Nothing running. Pick a session on the left.'),text('p',mode==='empty'?'Ask an agent to delegate something.':'Open History to read an earlier result.','muted')); main.append(empty); return;
+  }
+  const session=samples[selected];
+  if(!session) { const empty=text('div','Session not found. It may have been removed.','center-state'); main.append(empty); return; }
+  if(disconnected) {
+    const warning=text('div','Disconnected: the delegate server ended.','connection');
+    warning.append(text('small','Last connected 12 s ago. Retrying every 2 s.')); main.append(warning);
+  }
+  const header=text('header',undefined,'session-header'),title=text('div',undefined,'header-text');
+  title.append(text('h1',session.title),text('p',session.owner+' · '+model(session),'meta')); header.append(title);
+  const actions=text('div',undefined,'header-actions'),info=renderInfo(session);
+  const infoButton=button('Info',()=>{info.hidden=!info.hidden; infoButton.setAttribute('aria-expanded',String(!info.hidden));});
+  infoButton.setAttribute('aria-controls',info.id); infoButton.setAttribute('aria-expanded','false'); actions.append(infoButton);
+  if(active(session)) {
+    const stop=button('Stop',()=>{
+      stop.disabled=true; const feedback=notice('Demo only. Stop sent. Waiting for the worker to end.');
+      feedback.id='stop-feedback'; feedback.style.marginBottom='var(--s5)';
+      main.querySelector('.reading').prepend(feedback); announce('Demo only. Stop sent. Waiting for the worker to end.');
+    },'stop'); stop.disabled=disconnected; if(disconnected) stop.title='Unavailable while disconnected'; actions.append(stop);
+  }
+  header.append(actions); main.append(header,info);
+  if(disconnected) main.append(text('div','Last known state: '+stateName(session)+' · last activity 12 s before disconnect','status-strip muted'));
+  else { const status=statusStrip(session,NOW); if(status) main.append(status); }
+  const conversation=text('div',undefined,'conversation'),reading=text('div',undefined,'reading');
+  // Terminal results lead visually. The brief and chronology follow intact.
+  const result=resultCard(session); if(result) reading.append(result);
+  const brief=text('section',undefined,'brief'); brief.setAttribute('aria-label','Delegation brief'); brief.append(text('span','Your brief','eyebrow'),text('p',session.brief)); reading.append(brief);
+  const storyHeading=text('div',undefined,'story-heading'); storyHeading.append(text('h2','Activity','eyebrow'),text('span',terminal.has(session.state)?'Recorded story':'Latest recorded events','meta')); reading.append(storyHeading);
+  if(session.activity_older) reading.append(notice('Earlier activity is not shown.'));
+  let pulseUsed=false;
+  for(const item of session.activity) {
+    const pulse=!disconnected&&!session.silent&&!pulseUsed&&item.kind==='command'&&item.state==='running';
+    if(pulse) pulseUsed=true;
+    reading.append(item.kind==='command'?commandCard(item,{pulse}):message(item));
+  }
+  if(!session.activity.length) reading.append(text('p','No activity recorded yet','muted'));
+  if(session.state==='unknown') reading.append(notice('Inspect the recorded activity and transcript before continuing.','warn'));
+  const jump=button('Jump to latest',()=>{
+    reading.lastElementChild?.scrollIntoView({block:'end',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'});
+  },'jump'); jump.hidden=true; jump.setAttribute('aria-label','Jump to latest');
+  conversation.append(reading,jump); main.append(conversation);
+  conversation.addEventListener('scroll',()=>{jump.hidden=conversation.scrollHeight-conversation.clientHeight-conversation.scrollTop<40;});
+  const footer=text('footer',undefined,'plain-footer');
+  footer.append(text('span',disconnected?'Showing saved activity; freshness is frozen.':session.silent?'No new activity recorded; the worker may still be running.':active(session)?'Detached run · updates every 2 s':session.state==='done'?'Done in '+duration(session):'Recorded activity preserved.'));
+  footer.append(text('span','Sample data · no worker connected')); main.append(footer);
+  const form=composer(session,{canResume:false}); if(form) main.append(form);
+}
+function updateControls() {
+  document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
+  const more=document.getElementById('more-states'); more.value=['launching','unknown','loading'].includes(mode)?mode:'';
+}
+function openSession(id, explicit=false) {
+  selected=id; mode=samples[id]?.silent?'silent':id; disconnected=false;
+  if(explicit&&document.visibilityState==='visible'&&terminal.has(samples[id]?.state)) {
+    reviewed.add(id); historyOpen=true; ownerOpen.set('History:'+samples[id].owner_label,true);
+  }
+  renderSidebar(); renderSession(); updateControls();
+  if(narrow.matches) { navigation.open=false; if(navigation.contains(document.activeElement)) navigation.querySelector('summary').focus(); }
+  if(explicit) announce('Opened '+(samples[id]?.title||'session')+'.');
+}
+function selectMode(value) {
+  mode=value; disconnected=value==='disconnected'; selected=['empty','loading'].includes(value)?null:disconnected?'running':value;
+  // Sample selection previews states without acknowledging them. Sidebar links
+  // deliberately acknowledge terminals, demonstrating their move into History.
+  const hash='#'+value;
+  history.pushState(null,'',hash); renderSidebar(); renderSession(); updateControls();
+  announce(value==='loading'?'Loading…':value==='disconnected'?'Disconnected. Showing last known activity.':'Showing '+value+' sample.');
+}
+for(const key of views) {
+  const b=button(key[0].toUpperCase()+key.slice(1),()=>selectMode(key)); b.dataset.mode=key; b.setAttribute('aria-pressed','false'); document.getElementById('samples').append(b);
+}
+const more=text('select'); more.id='more-states'; more.setAttribute('aria-label','More sample states');
+for(const [value,label] of [['','More states…'],['launching','Launching'],['unknown','Unknown'],['loading','Loading']]) { const option=text('option',label); option.value=value; more.append(option); }
+more.addEventListener('change',()=>{if(more.value) selectMode(more.value);}); document.getElementById('samples').append(more);
+const theme=document.getElementById('theme');
+document.documentElement.dataset.theme=matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';
+function themeLabel() { const dark=document.documentElement.dataset.theme==='dark'; theme.setAttribute('aria-pressed',String(dark)); }
+theme.addEventListener('click',()=>{document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark';themeLabel();}); themeLabel();
+function responsiveNavigation() { navigation.open=!narrow.matches; }
+narrow.addEventListener('change',responsiveNavigation); responsiveNavigation();
+navigation.addEventListener('toggle',()=>{if(!narrow.matches&&!navigation.open) navigation.open=true;});
+function fromHash(explicit) {
+  let id; try { id=decodeURIComponent(location.hash.slice(1)); } catch { id='invalid'; }
+  if(['empty','loading','disconnected'].includes(id)) { mode=id; selected=id==='disconnected'?'running':null;disconnected=id==='disconnected';renderSidebar();renderSession();updateControls(); }
+  else openSession(id||'running',explicit&&Boolean(id));
+}
+addEventListener('hashchange',()=>fromHash(true));
+addEventListener('keydown',event=>{
+  if(event.key!=='End'||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey||event.target.closest('input,textarea,select,[contenteditable]')) return;
+  const chat=main.querySelector('.conversation'); if(!chat) return; event.preventDefault();
+  chat.scrollTo({top:chat.scrollHeight,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'});
+});
+// Fixture adapter: re-read the same frozen records at the production cadence.
+// It intentionally does not change DOM/focus/scroll or animate initial history.
+// Production: small list + selected live detail, monotonic `at`, keyed patches;
+// terminal detail once per ended_at; hidden tabs list-only every 10 seconds.
+function poll() { return {at:NOW,rows:Object.values(samples)}; }
+let timer;
+function schedulePoll() { clearInterval(timer); timer=setInterval(poll,document.hidden?10000:2000); }
+addEventListener('visibilitychange',()=>{if(!document.hidden) poll();schedulePoll();});
+addEventListener('pagehide',()=>clearInterval(timer));
+fromHash(true); schedulePoll();
+</script>
+</body>
+</html>

@@ -120,6 +120,20 @@ class MCP(unittest.TestCase):
         notify = result["content"][0]["text"].split("Notify: ")[1]
         self.assertTrue(notify.startswith("python3 -B ") and " wait " in notify)
 
+    def test_wait_does_not_believe_a_momentary_interrupted(self):
+        _, directory = self.create(state="running")
+        state = self.registry.read(directory, "state.json")
+        self.registry.put(directory, "state.json", state | {"state": "interrupted"})
+        done = {"state": "done", "transcript": {"path": "/x/t.jsonl", "unavailable": None}, "summary": {"text": "LATE ANSWER"}}
+
+        def land(_seconds):  # the worker's own result arrives while wait is still in doubt
+            self.registry.finish(directory, done)
+
+        out = StringIO()
+        with patch("delegate.__main__.time.sleep", side_effect=land), redirect_stdout(out):
+            self.assertEqual(cli.wait(directory.name, 0), 0)
+        self.assertIn("LATE ANSWER", out.getvalue())
+
     def test_models_scope_lists_the_catalog_and_descriptions_carry_the_notify_rule(self):
         with patch("delegate.harnesses.ready", return_value=(False, "not logged in", "")):
             result = self.server.call("sessions", {"scope": "models"})
