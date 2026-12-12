@@ -238,7 +238,7 @@ it.each([NaN, Infinity, -1])('omits invalid overview speed %s', tokens_per_s => 
     model: 'invalid-speed', harness: 'codex', tokens_per_s, turns: 4, window_days: 7,
   }] }} now={data.now}/>);
   expect(container.querySelectorAll('.speed-tile')).toHaveLength(0);
-  expect(container.querySelector('.speed-missing')).toHaveTextContent('Invalid speed · Codex · no data');
+  expect(container.querySelector('.speed-missing')).toHaveTextContent('invalid-speed · Codex · no data');
 });
 
 it('shows a quiet history omission note only when older sessions were omitted', () => {

@@ -5,6 +5,9 @@ Delegate is independent of iorlas-task-loop. It no longer publishes runs or limi
 The stdio MCP entry point is `/bin/sh launch.sh`. Tools: `run`, `sessions`, `stop`, `resume`.
 `run` accepts a brief, required role (`scout`, `build`, `think`) and optional model (alias, cataloged id or `harness:id`).
 Roles map to low/mid/high tiers and low/medium/high effort; only `build` permits project writes.
+At each launch, harness `effort_levels(model)` validates role effort against known capabilities (Codex reads its model cache).
+Unknown capabilities pass through. Known capabilities use the nearest offered low/medium/high level; ties prefer lower effort.
+Vendor-only levels are never selected for roles; a known list with no role level fails before launch.
 Every file write, including a report, requires build. `policy.instructions(cwd, write)` appends the scout/think output contract
 after project instructions: return the whole result as final text, never edit files or run repository bookkeeping/task trackers,
 and supply requested file contents with an explicit statement that they could not be saved. Build keeps its existing contract.
