@@ -36,7 +36,9 @@ describe('shared timeline geometry', () => {
   });
   it('uses successive real token events, ignoring zero-time intervals and the first event', () => {
     expect(turnSpeeds([
-      { model: "", usage_incomplete: false, duration: null, at: 0, in: 1, cached: 0, out: 999 }, { model: "", usage_incomplete: false, duration: 10, at: 10, in: 1, cached: 0, out: 100 }, { model: "", usage_incomplete: false, duration: null, at: 10, in: 1, cached: 0, out: 100 },
+      { model: "", usage_incomplete: false, duration: null, at: 0, in: 1, cached: 0, out: 999 },
+      { model: "", usage_incomplete: false, duration: 10, at: 10, in: 1, cached: 0, out: 100 },
+      { model: "", usage_incomplete: false, duration: null, at: 10, in: 1, cached: 0, out: 100 },
     ])).toEqual([{ at: 10, speed: 10 }]);
   });
 });
@@ -65,7 +67,8 @@ it('keeps measured zero speed and excludes nonfinite intervals and ratios', () =
   const turn = { model: "", usage_incomplete: false, duration: 10, in: 0, cached: 0, out: 0 };
   expect(turnSpeeds([{ ...turn, at: 0, duration: null }, { ...turn, at: 10 }])).toEqual([{ at: 10, speed: 0 }]);
   expect(turnSpeeds([{ ...turn, at: 0, duration: null }, { ...turn, at: Infinity }])).toEqual([]);
-  expect(turnSpeeds([{ ...turn, at: 0, duration: null }, { ...turn, at: Number.MIN_VALUE, duration: Number.MIN_VALUE, out: Number.MAX_VALUE }])).toEqual([]);
+  const tiny = { ...turn, at: Number.MIN_VALUE, duration: Number.MIN_VALUE, out: Number.MAX_VALUE };
+  expect(turnSpeeds([{ ...turn, at: 0, duration: null }, tiny])).toEqual([]);
 });
 
 it('keeps the first activity line as the durable command number through completion', () => {

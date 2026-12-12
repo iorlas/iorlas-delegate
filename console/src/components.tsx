@@ -39,7 +39,8 @@ export function Tokens({ row }: { row: SessionRow }) {
   if (!row.tokens) return <span>unknown token usage</span>;
   const { in: input, cached, out } = row.tokens;
   const share = input != null && input > 0 && cached != null ? `${Math.round(cached / input * 100)}%` : 'unknown';
-  return <span>{number(input)} in ({share} cached) / {number(out)} out{row.usage_incomplete === true ? " · incomplete (lower bound)" : ""}</span>;
+  const lower = row.usage_incomplete === true ? " · incomplete (lower bound)" : "";
+  return <span>{number(input)} in ({share} cached) / {number(out)} out{lower}</span>;
 }
 function IssueDetail({ issue }: { issue: Overview['issues'][number] }) {
   const [open, setOpen] = useState(false);
