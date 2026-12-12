@@ -76,6 +76,48 @@ class Fallback(unittest.TestCase):
         self.assertEqual(self.registry.status(directory.name)["requested_model"], "claude-opus-5-5")
         self.assertEqual(self.registry.status(directory.name)["vendor_ref"], "final-ref")
 
+    def test_cancellation_finalizes_session_after_attempt_and_cleanup(self):
+        for cleanup_error in (None, OSError("cleanup failed")):
+            directory = self.registry.create(self.request)
+            harness = self.real_harness(env=dict(os.environ))
+            with (
+                self.subTest(cleanup_error=cleanup_error),
+                patch("delegate.harnesses.make", return_value=harness),
+                patch("delegate.harnesses.ready", return_value=(True, "", "/fake/cli")),
+                patch("delegate.worker.agent.run", side_effect=KeyboardInterrupt),
+                patch.object(harness, "cleanup", side_effect=cleanup_error) as cleanup,
+                self.assertRaises(BaseExceptionGroup if cleanup_error else KeyboardInterrupt),
+            ):
+                worker.execute(directory)
+            cleanup.assert_called_once()
+            result = self.registry.read(directory, "result.json")
+            self.assertEqual(result["state"], "interrupted")
+            self.assertEqual(len(result["attempts"]), 1)
+            attempt = result["attempts"][0]
+            self.assertEqual(self.registry.read(directory, "attempt-" + attempt["attempt_id"] + ".json"), attempt)
+            self.assertEqual(len(attempt["attempt_problems"]), int(cleanup_error is not None))
+
+    def test_uncertain_attempt_write_is_reconciled_before_fallback(self):
+        original = Registry.put
+        for landed in (False, True):
+            writes = []
+
+            def put(registry, directory, name, value, writes=writes, landed=landed):
+                if name.startswith("attempt-") and not writes:
+                    writes.append(name)
+                    if landed:
+                        original(registry, directory, name, value)
+                    raise OSError("write outcome uncertain")
+                original(registry, directory, name, value)
+
+            summaries = [agent.Summary(rc=1, vendor="rate limit exceeded"), agent.Summary(rc=0, text="answer")]
+            with self.subTest(landed=landed), patch.object(Registry, "put", put):
+                _, result, seen = self.execute(summaries)
+            self.assertEqual(result["state"], "done" if landed else "unknown")
+            self.assertEqual(len(seen), 2 if landed else 1)
+            self.assertEqual(result["attempts"][0]["attempt_problems"][0]["stage"], "persist")
+            self.assertEqual(len(writes), 1)
+
     def test_two_attempt_usage_includes_failed_and_successful_work(self):
         first = agent.Summary(rc=1, vendor="rate limit exceeded", res={"tokens": {"in": 100, "cached": 60, "out": 20}})
         final = agent.Summary(rc=0, res={"tokens": {"in": 200, "cached": 80, "out": 30}})

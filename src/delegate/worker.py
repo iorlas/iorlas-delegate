@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import override
@@ -89,59 +90,35 @@ class ActivitySink(agent.NullSink):
 
 
 def outcome(raw: agent.RunOutcome) -> agent.Outcome | None:
-    summary = raw.summary
-    facts = summary.facts | {"secret": raw.secret, "net_up": not raw.net}
-    if raw.watch.why or raw.stop == "stall":
-        facts.update(watchdog=raw.watch.why or "hung", msg=raw.watch.msg)
-    why = agent.classify(summary.rc, summary.vendor, summary.stderr, raw.timed_out, summary.work, facts) if summary.check else None
-    if raw.stop == "answer" and why and why.reason == "killed" and summary.stands and not raw.timed_out:
-        return None
-    return why
+    return agent.attempt_outcome(raw).classification
 
 
-def transcript(harness: agent.Harness, env: dict[str, str], ref: str | None, problems: list[str]) -> Record:
-    try:
-        harness.export(env)
-        path = harness.transcript(ref)
-        if path and Path(path).is_file():
-            return {"path": path, "unavailable": None}
-        return {"path": None, "unavailable": "harness supplied no existing transcript"}
-    except Exception as exc:
-        problems.append(f"post-processing failed: {exc}")
-        return {"path": None, "unavailable": f"export: {exc}"}
-
-
-def attempt_result(raw: agent.RunOutcome, guard: policy.Filter) -> Record:
-    summary = raw.summary
-    why = outcome(raw)
+def attempt_result(final: agent.AttemptResult, guard: policy.Filter) -> Record:
+    summary, raw = final.summary, final.raw
+    why = final.outcome.classification
     if why and why.reason == "secrets" and guard.hit:
         why = why._replace(reason=guard.hit.reason)
     ref_value = summary.res.get("ref")
     used = summary.usage() or agent.Usage()
     return {
-        "state": "failed" if why else "done",
-        "outcome": why._asdict() if why else None,
+        "state": final.outcome.state,
+        "outcome": why._asdict() if why else (
+            {"reason": final.outcome.reason, "detail": final.outcome.detail} if final.outcome.reason else None
+        ),
         "summary": asdict(summary),
         "tokens": token_counts(used),
         "usage_incomplete": used.incomplete,
         "actual_model": summary.model,
         "actual_effort": summary.effort,
         "harness_version": summary.harness_version,
-        "raw_rc": raw.rc,
-        "stop": raw.stop,
-        "timed_out": raw.timed_out,
+        "raw_rc": raw.rc if raw else None,
+        "stop": raw.stop if raw else None,
+        "timed_out": raw.timed_out if raw else False,
         "vendor_ref": ref_value if isinstance(ref_value, str) else None,
+        "transcript": {"path": final.transcript.path, "unavailable": final.transcript.reason or None},
+        "problems": [f"post-processing failed: {p.error}" for p in final.problems],
+        "attempt_problems": [{"stage": p.stage, "type": type(p.error).__name__, "error": str(p.error)} for p in final.problems],
     }
-
-
-def attempt_error(result: Record, exc: BaseException, sink: ActivitySink, guard: policy.Filter) -> None:
-    result["error"] = f"{type(exc).__name__}: {exc}"
-    text = result.get("summary", {}).get("text") or sink.final_text
-    if isinstance(exc, Exception) and text and not guard.hit:
-        result.update(state="done", outcome=None)
-        result.setdefault("summary", asdict(agent.Summary(text=text)))
-        result["problems"].append(f"post-processing failed: {exc}")
-        result["transcript"] = {"path": None, "unavailable": f"post-processing failed: {exc}"}
 
 
 def launch_spec(harness: agent.Harness, request: Request, state: Record, env: dict[str, str], exe: str, brief: str) -> agent.LaunchSpec:
@@ -168,7 +145,10 @@ def launch_spec(harness: agent.Harness, request: Request, state: Record, env: di
     return spec
 
 
-def run_attempt(registry: Registry, directory: Path, request: Request, state: Record, sink: ActivitySink, brief: str) -> Record:
+def run_attempt(
+    registry: Registry, directory: Path, request: Request, state: Record, sink: ActivitySink, brief: str,
+    pending: list[BaseException] | None = None,
+) -> Record:
     """Run exactly one candidate; preserve its outcome before any fallback."""
     env = scrub(dict(os.environ), drop=LAUNCHER_ENV)
     harness = harnesses.make(request.harness, env, registry.safe(Path(request.harness_root)))
@@ -202,7 +182,8 @@ def run_attempt(registry: Registry, directory: Path, request: Request, state: Re
 
     hooks.started, hooks.ref = started, ref
     guard = policy.Filter(read_only=not request.write, after_fact=request.harness in ("codex", "pi"))
-    try:
+
+    def execute() -> agent.RunOutcome:
         exe = request.exe
         if not exe:
             ready, detail, exe = harnesses.ready(request.harness, request.model, env)
@@ -210,21 +191,64 @@ def run_attempt(registry: Registry, directory: Path, request: Request, state: Re
                 result["outcome"] = {"reason": "unavailable", "detail": detail}
                 raise ValueError("harness not ready: " + detail)
         spec = launch_spec(harness, request, state, env, exe, brief)
-        raw = agent.run(harness, spec, request.timeout, hooks, live=sink, policy=guard)
-        result.update(attempt_result(raw, guard))
-        result["transcript"] = transcript(harness, spec.env, result["vendor_ref"] or harness.evidence.ref, result["problems"])
-    except BaseException as exc:
-        attempt_error(result, exc, sink, guard)
-    finally:
-        try:
-            harness.cleanup()
-        except Exception as exc:
-            errors.append(f"cleanup: {exc}")
-    result.update(
-        stops=[asdict(report) for report in hooks.stops], persistence_errors=errors, activity_capped=sink.capped,
-        ended_at=time.time(), policy_findings=guard.findings, problems=result["problems"] + evidence.policy_problems(guard.findings),
-    )
+        launch_env = dict(spec.env)
+        env.clear()
+        env.update(launch_env)
+        return agent.run(harness, spec, request.timeout, hooks, live=sink, policy=guard)
+
+    def project(final: agent.AttemptResult) -> None:
+        unavailable = result.get("outcome")
+        result.update(attempt_result(final, guard))
+        if unavailable and unavailable["reason"] == "unavailable" and result["state"] == "failed":
+            result["outcome"] = unavailable
+        result.update(
+            stops=[asdict(report) for report in hooks.stops], persistence_errors=errors, activity_capped=sink.capped,
+            ended_at=time.time(), policy_findings=guard.findings,
+            problems=result["problems"] + evidence.policy_problems(guard.findings),
+        )
+
+    def persist(final: agent.AttemptResult) -> None:
+        project(final)
+        registry.put(directory, "attempt-" + state["attempt_id"] + ".json", result)
+
+    final = finish(harness, execute, env, sink, guard, persist, pending)
+    reconcile_attempt(registry, directory, result, final, project)
     return result
+
+
+def reconcile_attempt(
+    registry: Registry, directory: Path, result: Record, final: agent.AttemptResult | None,
+    project: Callable[[agent.AttemptResult], None],
+) -> None:
+    if final is not None and any(p.stage == "persist" for p in final.problems):
+        landed = attempt_landed(registry, directory, result)
+        project(final)
+        result["persistence_errors"].extend(f"persist: {p.error}" for p in final.problems if p.stage == "persist")
+        if not landed:
+            result["state"] = "unknown"
+    elif final is None and not attempt_landed(registry, directory, result):
+        result["state"] = "unknown"
+
+
+def attempt_landed(registry: Registry, directory: Path, result: Record) -> bool:
+    """An uncertain write is evidence to reconcile, never permission to replay it."""
+    try:
+        return registry.read(directory, "attempt-" + result["attempt_id"] + ".json") == result
+    except (OSError, ValueError):
+        return False
+
+
+def finish(
+    harness: agent.Harness, execute: Callable[[], agent.RunOutcome], env: dict[str, str], sink: ActivitySink,
+    guard: policy.Filter, persist: Callable[[agent.AttemptResult], None], pending: list[BaseException] | None,
+) -> agent.AttemptResult | None:
+    try:
+        return agent.finish_attempt(harness, execute, env, answer=lambda: sink.final_text if not guard.hit else "", persist=persist)
+    except BaseException as exc:
+        if pending is None:
+            raise
+        pending.append(exc)
+        return None
 
 
 def execute(directory: Path) -> None:
@@ -242,21 +266,23 @@ def execute(directory: Path) -> None:
     brief = registry.safe(Path(request.brief)).read_text()
     sink = ActivitySink(registry, directory, state["attempt_id"], request.activity_cap)
     attempts = []
+    pending: list[BaseException] = []
     while True:
         if not request.harness_root:
             request = replace(request, harness_root=str(directory / ("opencode-" + state["attempt_id"])))
             registry.put(directory, "request.json", asdict(request))
-        result = run_attempt(registry, directory, request, state, sink, brief)
+        result = run_attempt(registry, directory, request, state, sink, brief, pending)
         attempts.append(result)
-        registry.put(directory, "attempt-" + state["attempt_id"] + ".json", result)
         with _MUTEX, registry.lock(directory):
             current = registry.read(directory, "state.json")
-            unsafe = any(r["survivors"] or r["error"] for r in result["stops"])
+            unsafe = result["state"] == "unknown" or any(r["survivors"] or r["error"] for r in result["stops"])
             if current.get("stop_requested"):
                 result["state"] = "unknown" if unsafe else "stopped"
                 break
             if unsafe:
                 result["state"] = "unknown"
+                break
+            if pending or result["state"] == "unknown":
                 break
             if not request.fallback or (result.get("outcome") or {}).get("reason") not in routing.LIMITS | {"unavailable"}:
                 break
@@ -279,6 +305,14 @@ def execute(directory: Path) -> None:
             "\nPrevious unavailable or quota-limited attempt (may have changed files): inspect existing work before continuing.\n"
             + json.dumps(result)
         )
+    publish(registry, directory, request, before, sink, attempts, result)
+    if pending:
+        raise pending[0]
+
+
+def publish(
+    registry: Registry, directory: Path, request: Request, before: Record, sink: ActivitySink, attempts: list[Record], result: Record,
+) -> None:
     after = git.snapshot(request.cwd, files=not request.write)
     git_violation = git.refs_changed(before, after)
     policy_findings = [finding for attempt in attempts for finding in attempt.get("policy_findings", [])]

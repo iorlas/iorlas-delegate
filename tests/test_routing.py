@@ -5,9 +5,10 @@ import os
 import subprocess
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import hermetic  # noqa: F401
+from any_agent.readiness import Readiness
 from app_dirs import config_dir
 from rebuild.network_cases import install_fake_claude
 
@@ -95,22 +96,21 @@ class Routing(unittest.TestCase):
                 routing.select("think")
             for alias in routing.TIERS["high"]:
                 self.assertIn(alias + ": unavailable", str(caught.exception))
-        with patch("delegate.harnesses.make") as make, patch("delegate.harnesses.find"):
-            make.return_value.login_probe.return_value = (None, "unknown")
+        with patch("delegate.harnesses.readiness", return_value=Readiness(state="unverified", reason="unknown")):
             self.assertFalse(harnesses.ready("codex", "", dict(os.environ))[0])
 
-    def test_free_model_and_sandbox_fail_closed(self):
-        fake = MagicMock()
-        fake.find_exe.return_value = "/opencode"
-        fake.login_probe.return_value = (True, "")
-        fake.supported.return_value = True
-        fake.free_model_ok.return_value = False
-        with patch("delegate.harnesses.make", return_value=fake), patch("delegate.harnesses.preflight", return_value=None):
-            self.assertFalse(harnesses.ready("deepseek", "opencode/deepseek-v4.1-flash-free", {})[0])
-            fake.free_model_ok.return_value = True
-            self.assertTrue(harnesses.ready("deepseek", "opencode/deepseek-v4.1-flash-free", {})[0])
-            fake.supported.return_value = False
-            self.assertFalse(harnesses.ready("grok", "xai/grok-4.7", {})[0])
+    def test_readiness_admission_uses_typed_state(self):
+        for name in ("codex", "deepseek", "pi"):
+            for state in ("ready", "unverified", "not_ready"):
+                with self.subTest(name=name, state=state), patch(
+                    "delegate.harnesses.readiness", return_value=Readiness(state=state, reason="same words", executable="/cli")
+                ) as probe:
+                    ok, reason, exe = harnesses.ready(name, "model", {})
+                    self.assertEqual(ok, state == "ready" or (name == "pi" and state == "unverified"))
+                    self.assertEqual(exe, "/cli" if ok else "")
+                    self.assertEqual(reason, "" if state == "ready" else
+                                     "provider login unverified: same words" if ok else "same words")
+                    self.assertEqual(probe.call_args.kwargs, {"model": "model"})
 
     def test_named_model_sets_tier_and_runs_first_with_same_tier_fallback(self):
         with patch("delegate.harnesses.ready", return_value=(True, "", "/bin/x")):
