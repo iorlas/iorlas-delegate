@@ -51,6 +51,7 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
   const [selected, setSelected] = useState<number>();
   const resolvedTarget = useRef<string | undefined>(undefined);
   const scroller = useRef<HTMLDivElement>(null);
+  const infoPanel = useRef<HTMLElement>(null);
   const sticky = useRef(live(session));
   const following = useRef(false);
   const wasLive = useRef(live(session));
@@ -93,6 +94,13 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
     wasLive.current = live(session);
     rememberPosition();
   }, [session.next, session.answer, session.activity, session.state]);
+  useLayoutEffect(() => {
+    if (!info) return;
+    sticky.current = false; following.current = false; setJump(true);
+    infoPanel.current?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+    infoPanel.current?.focus({ preventScroll: true });
+    rememberPosition();
+  }, [info]);
   useLayoutEffect(() => {
     if (commandTarget === undefined) { resolvedTarget.current = undefined; return; }
     if (resolvedTarget.current === commandTarget) return;
@@ -187,15 +195,22 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
     }}>
       <div className="reading">
         <Outcome session={session}/>
-        {info && <section className="info-panel" aria-label="Session information">
-          <h2>Session information</h2>
-          <p>Session ID: {session.session_id} <CopyButton text={session.session_id} label="Copy session ID"/></p>
-          {session.parent_id && <p>Parent ID: {session.parent_id} <CopyButton text={session.parent_id} label="Copy parent ID"/></p>}
-          <dl>{Object.entries(session)
-            .filter(([key]) => !['activity', 'brief', 'answer', 'turns', 'session_id', 'parent_id'].includes(key))
-            .map(([key, value]) =>
-            <div key={key}><dt>{name(key.replace(/_/g, ' '))}</dt>
-              <dd>{typeof value === 'object' ? JSON.stringify(value) : String(value)}</dd></div>)}</dl>
+        {info && <section ref={infoPanel} tabIndex={-1} aria-label="Session information"
+          className="mb-6 max-h-[50dvh] overflow-auto rounded-lg border border-border bg-card p-4 compact:p-3">
+          <h2 className="mb-3">Session information</h2>
+          <dl className={"grid grid-cols-1 gap-x-4 gap-y-2 min-[480px]:grid-cols-[minmax(96px,1fr)_3fr] "
+            + "[&_dt]:text-[12px]/4 [&_dt]:text-muted-foreground [&_dd]:m-0 [&_dd]:font-mono [&_dd]:text-[12px]/5 "
+            + "[&_dd]:[overflow-wrap:anywhere]"}>
+            <dt>Session ID</dt><dd>{session.session_id} <CopyButton text={session.session_id} label="Copy session ID"/></dd>
+            {session.parent_id && <><dt>Parent ID</dt><dd>{session.parent_id}
+              <CopyButton text={session.parent_id} label="Copy parent ID"/></dd></>}
+            {Object.entries(session)
+              .filter(([key]) => !['activity', 'brief', 'answer', 'turns', 'session_id', 'parent_id'].includes(key))
+              .map(([key, value]) => <div key={key} className="contents">
+                <dt>{name(key.replace(/_/g, ' '))}</dt>
+                <dd>{typeof value === 'object' ? JSON.stringify(value) : String(value)}</dd>
+              </div>)}
+          </dl>
         </section>}
         <section className="brief"><h2 className="eyebrow">The brief</h2><p>{session.brief || 'No brief was recorded.'}</p></section>
         <SessionStrip session={session} now={now} onCommand={onCommand}/>

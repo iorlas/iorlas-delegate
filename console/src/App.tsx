@@ -62,14 +62,14 @@ function useDensity() {
   return { density, setDensity };
 }
 function Density({ density, setDensity }: ReturnType<typeof useDensity>) {
-  return <label className="theme-label">Density
+  return <label className="mb-2 flex items-center justify-between gap-2 text-[12px]/4 [&_select]:text-[12px]">Density
     <select value={density} onChange={event => setDensity(event.target.value)}>
       <option value="comfortable">Comfortable</option><option value="compact">Compact</option>
     </select>
   </label>;
 }
 function Theme({ theme, setTheme }: ReturnType<typeof useTheme>) {
-  return <label className="theme-label">Theme
+  return <label className="mb-2 flex items-center justify-between gap-2 text-[12px]/4 [&_select]:text-[12px]">Theme
     <select value={theme} onChange={e => setTheme(e.target.value)}>
       <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
     </select>
@@ -80,21 +80,27 @@ function Sidebar({ current, running, rows, now, opened, loading, theme, density,
   opened: string[]; loading: boolean; theme: ReturnType<typeof useTheme>;
   density: ReturnType<typeof useDensity>; version?: string; omitted: number;
 }) {
-  return <aside>
-    <div className="brand"><span aria-hidden="true">✻</span> Delegate</div>
-    <nav aria-label="Console">
+  return <aside className="flex h-full min-h-0 flex-col max-[721px]:h-auto">
+    <div className="flex items-center gap-2 px-6 pt-4 pb-2 font-serif text-[21px] font-semibold max-[721px]:hidden">
+      <span className="text-[32px] text-primary" aria-hidden="true">✻</span> Delegate
+    </div>
+    <nav aria-label="Console" className={"flex flex-col gap-1 px-3 pb-4 max-[721px]:pt-3 "
+      + "[&_a]:rounded-lg [&_a]:px-3 [&_a]:py-2 [&_a]:text-[14px]/5 [&_a]:no-underline "
+      + "[&_[aria-current]]:bg-background [&_[aria-current]]:text-primary"}>
       <a href="#/" aria-current={current.view === 'overview' ? 'page' : undefined}><Icon name="overview"/>Overview</a>
       <a href="#/spend" aria-current={current.view === 'spend' ? 'page' : undefined}><Icon name="spend"/>Spend</a>
     </nav>
-    <div className="session-nav">
-      <h2 className="section-heading">Running <span className="muted">{running.length}</span></h2>
+    <div className="min-h-0 flex-1 overflow-auto px-3 pb-4 [scrollbar-gutter:stable] max-[721px]:overflow-visible">
+      <h2 className="flex justify-between px-3 py-2 font-sans! text-[12px]/4! font-semibold!">
+        Running <span className="muted">{running.length}</span>
+      </h2>
       {running.length
         ? <SessionTree rows={running} parents={rows} now={now} opened={opened} selected={current.id} compact/>
         : <Empty>{loading ? 'Loading your sessions…' : 'Nothing is running right now.'}</Empty>}
       <History omitted={omitted} rows={rows} now={now} opened={opened} selected={current.id} compact/>
     </div>
-    <div className="sidebar-footer">
-      <Theme {...theme}/><Density {...density}/><small>Delegate console · {version ?? 'version unknown'}</small>
+    <div className="border-t border-border px-6 py-4 max-[721px]:py-3">
+      <Theme {...theme}/><Density {...density}/><small>{version ? `v${version}` : 'Version unknown'}</small>
     </div>
   </aside>;
 }
@@ -177,13 +183,19 @@ export default function App() {
       Skip to content
     </a>
     <TimelineDefinitions/>
-    <div className={`workspace ${current.view === 'watch' ? 'watch-workspace' : ''}`}>
-      {current.view !== 'watch' && <div className="desktop-sidebar">{navigation}</div>}
-      {current.view !== 'watch' && <details className="mobile-sidebar" open={mobileOpen}
+    <div className={current.view === 'watch' ? 'grid h-dvh grid-cols-1' :
+      'grid h-dvh min-h-[400px] grid-cols-[216px_minmax(0,1fr)] min-[1041px]:grid-cols-[248px_minmax(0,1fr)] '
+      + 'max-[721px]:flex max-[721px]:flex-col'}>
+      {current.view !== 'watch' && <div className="min-h-0 border-r border-border bg-sidebar max-[721px]:hidden">
+        {navigation}
+      </div>}
+      {current.view !== 'watch' && <details className={"hidden max-h-[55dvh] flex-none overflow-auto border-b "
+        + "border-border bg-sidebar max-[721px]:block [&>summary]:px-5 [&>summary]:py-3 [&>summary]:text-[14px]/5"}
+        open={mobileOpen}
         onToggle={e => setMobileOpen(e.currentTarget.open)}>
         <summary>Sessions · {running.length} running</summary>{mobileOpen && navigation}
       </details>}
-      <main id="main" tabIndex={-1}>
+      <main id="main" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
         <div className="connection" role="status" aria-live="polite">{state.disconnected && <p>
           Connection lost. Last response {duration(Math.max(.001, wallNow - state.lastResponseAt / 1000))} ago.
           Showing the last known data. Retrying every 2 seconds while this tab is visible.

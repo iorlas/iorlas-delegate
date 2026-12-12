@@ -1,5 +1,5 @@
 import {
-  ChartColumn, Check, Clock, Copy, Cpu, ExternalLink, FileText, Gauge, GitFork, LayoutGrid,
+  Bell, ChartColumn, Check, Clock, Copy, Cpu, ExternalLink, FileText, Gauge, GitFork, LayoutGrid,
   LoaderCircle, Pause, Pencil, Search, ShieldX, Square, Terminal, TriangleAlert, CircleHelp, X,
 } from 'lucide-react';
 import type { Activity, Issue, SessionRow } from './types';
@@ -8,7 +8,7 @@ const icons = {
   running: LoaderCircle, done: Check, failed: X, stopped: Square, interrupted: Pause, unknown: CircleHelp,
   model: Cpu, shell: Terminal, edit: Pencil, read: FileText, search: Search, quiet: Clock, denied: ShieldX,
   warning: TriangleAlert, limit: Gauge, spawns: GitFork, copy: Copy, stop: Square, external: ExternalLink,
-  overview: LayoutGrid, spend: ChartColumn,
+  overview: LayoutGrid, spend: ChartColumn, notification: Bell,
 } as const;
 export type IconName = keyof typeof icons;
 export function Icon({ name, label }: { name: IconName; label?: string }) {
