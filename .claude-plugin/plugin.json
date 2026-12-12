@@ -1,7 +1,7 @@
 {
   "name": "iorlas-delegate",
   "description": "Detached delegate sessions with role routing, quota fallback, transcripts, and MCP run/sessions/stop/resume tools.",
-  "version": "0.69.0",
+  "version": "0.69.1",
   "author": {
     "name": "iorlas"
   },
