@@ -16,6 +16,7 @@ from typing import Literal, cast, override
 
 import any_agent as agent
 from any_agent.activity import Timeline, encode
+from any_agent.classify import UnsupportedModel
 from any_agent.events import HarnessEvent, Msg
 from any_agent.procs import Worker
 from child_env import scrub
@@ -90,15 +91,16 @@ class ActivitySink(agent.NullSink):
                     self.errors.append(str(exc))
 
 
-def outcome(raw: agent.RunOutcome) -> agent.Outcome | None:
-    return agent.attempt_outcome(raw).classification
-
-
-def attempt_result(final: agent.AttemptResult, guard: policy.Filter) -> Session:
+def attempt_result(final: agent.AttemptResult, guard: policy.Filter, version: str) -> Session:
     summary, raw = final.summary, final.raw
     why = final.outcome.classification
     if why and why.reason == "secrets" and guard.hit:
         why = why._replace(reason=guard.hit.reason)
+    version = summary.harness_version or version
+    if isinstance(why, UnsupportedModel):
+        why = why._replace(
+            detail=f"model unsupported by {why.harness} {version or 'unknown'}; upgrade: {why.upgrade}; then retry\n{why.detail}"
+        )
     ref_value = summary.res.get("ref")
     used = summary.usage() or agent.Usage()
     has_summary = any(
@@ -121,7 +123,7 @@ def attempt_result(final: agent.AttemptResult, guard: policy.Filter) -> Session:
         "usage_incomplete": used.incomplete,
         "actual_model": summary.model,
         "actual_effort": summary.effort,
-        "harness_version": summary.harness_version,
+        "harness_version": version,
         "raw_rc": raw.rc if raw else None,
         "stop": raw.stop if raw else None,
         "timed_out": raw.timed_out if raw else False,
@@ -167,7 +169,7 @@ def launch_spec(harness: agent.Harness, request: Request, state: Session, env: d
             settings=extras.get("settings", ""),
         )
     )
-    # Empty strings mean the CLI's native defaults, including generic OpenCode.
+    # Claude/OpenCode still emit empty model/effort flags; keep their native defaults.
     for flag, value in (("-m", request.model), ("--model", request.model), ("--variant", request.effort), ("--effort", request.effort)):
         if not value and flag in spec.argv:
             index = spec.argv.index(flag)
@@ -221,7 +223,10 @@ def run_attempt(
     def execute() -> agent.RunOutcome:
         exe = request.exe
         if not exe:
-            ready, detail, exe = harnesses.ready(request.harness, request.model, env)
+            ready, detail, probe = harnesses.ready(request.harness, request.model, env)
+            result["harness_version"] = probe.version or ""
+            result["harness_update"] = asdict(probe.harness_version) if probe.harness_version else None
+            exe = probe.executable or ""
             if not ready:
                 result["outcome"] = {"reason": "unavailable", "detail": detail}
                 raise ValueError("harness not ready: " + detail)
@@ -233,7 +238,7 @@ def run_attempt(
 
     def project(final: agent.AttemptResult) -> None:
         unavailable = result.get("outcome")
-        result.update(attempt_result(final, guard))
+        result.update(attempt_result(final, guard, result.get("harness_version", "")))
         if unavailable and unavailable["reason"] == "unavailable" and result["state"] == "failed":
             result["outcome"] = unavailable
         result.update(

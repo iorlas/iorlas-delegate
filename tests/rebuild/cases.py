@@ -23,7 +23,7 @@ from stream_proc import ProcessObservation, inspect_process
 
 from delegate import git, policy
 from delegate.registry import Registry, Request, identity
-from delegate.worker import ActivitySink, attempt_result, execute, outcome, spawn, stop
+from delegate.worker import ActivitySink, attempt_result, execute, spawn, stop
 
 ROOT = Path(__file__).resolve().parents[2]
 FAKE = ROOT / "tests/fakes/fake_agent.py"
@@ -247,7 +247,7 @@ class Core(unittest.TestCase):
                     raw=agent.RunOutcome(summary=summary),
                     problems=(agent.AttemptProblem(stage="summary", error=ImportError("vendor unavailable")),),
                 )
-                result = attempt_result(final, policy.Filter(read_only=False))
+                result = attempt_result(final, policy.Filter(read_only=False), "")
                 self.assertEqual("summary" in result, present)
                 self.assertEqual(result["state"], "failed")
                 self.assertEqual(result["attempt_problems"][0]["stage"], "summary")
@@ -393,7 +393,7 @@ class Core(unittest.TestCase):
         self.assertEqual(sink.errors, ["disk full"])
 
     def reason(self, raw: agent.RunOutcome):
-        why = outcome(raw)
+        why = agent.attempt_outcome(raw).classification
         if why is None:
             raise AssertionError
         return why.reason
@@ -401,11 +401,11 @@ class Core(unittest.TestCase):
     def test_summary_stands_and_check_are_respected(self):
         summary = agent.Summary(rc=-15, text="answer", stands=True)
         raw = agent.RunOutcome(rc=-15, summary=summary, stop="answer")
-        self.assertIsNone(outcome(raw))
+        self.assertIsNone(agent.attempt_outcome(raw).classification)
         raw.stop = None
         self.assertEqual(self.reason(raw), "killed")
         summary.check = False
-        self.assertIsNone(outcome(raw))
+        self.assertIsNone(agent.attempt_outcome(raw).classification)
         summary.check = True
         raw.stop, raw.timed_out = "answer", True
         self.assertEqual(self.reason(raw), "timeout")

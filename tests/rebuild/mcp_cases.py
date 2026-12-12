@@ -18,6 +18,7 @@ from typing import override
 from unittest.mock import patch
 
 import any_agent as agent
+from any_agent.readiness import Readiness
 from stream_proc import ProcessObservation
 
 from delegate import __main__ as cli
@@ -286,7 +287,7 @@ class MCP(unittest.TestCase):
     def test_errors_and_models_scope_also_report_completions(self):
         for name, args in (("run", dict[str, str]()), ("sessions", {"scope": "models"})):
             _, directory = self.create()
-            with patch("delegate.harnesses.ready", return_value=(False, "not logged in", "")):
+            with patch("delegate.harnesses.ready", return_value=(False, "not logged in", Readiness(state="not_ready"))):
                 result = self.server.call(name, args)
             self.assertTrue(result["content"][0]["text"].startswith(f"Finished since you last looked: {directory.name[:8]}"))
             self.assertTrue((directory / "reported").exists())
@@ -398,7 +399,7 @@ class MCP(unittest.TestCase):
         self.assertIn("LATE ANSWER", out.getvalue())
 
     def test_models_scope_lists_the_catalog_and_descriptions_carry_the_notify_rule(self):
-        with patch("delegate.harnesses.ready", return_value=(False, "not logged in", "")):
+        with patch("delegate.harnesses.ready", return_value=(False, "not logged in", Readiness(state="not_ready"))):
             result = self.server.call("sessions", {"scope": "models"})
         text = result["content"][0]["text"]
         self.assertIn("sol = codex/gpt-6.1-sol (mid/high; not logged in)", text)
@@ -425,7 +426,7 @@ class MCP(unittest.TestCase):
         config.write_text(json.dumps({"tiers": {"high": ["astra", "sol"]}, "sandbox": {"codex": "sandboxed"}}))
 
         def fake(h: str, m: str, e: dict[str, str]):
-            return m == "gpt-6.3-astra", "" if m == "gpt-6.3-astra" else "no login", "/x"
+            return m == "gpt-6.3-astra", "" if m == "gpt-6.3-astra" else "no login", Readiness(state="ready", executable="/x")
 
         with patch("delegate.harnesses.ready", side_effect=fake):
             result = self.server.call("sessions", {"scope": "models"})
@@ -468,7 +469,10 @@ class MCP(unittest.TestCase):
             return directory.name
 
         args = {"brief": self.brief.read_text(), "role": "scout", "model": "codex:explicit", "title": "my title"}
-        with patch("delegate.worker.spawn", side_effect=spawn), patch("delegate.harnesses.ready", return_value=(True, "", "/x")):
+        with (
+            patch("delegate.worker.spawn", side_effect=spawn),
+            patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/x"))),
+        ):
             result = self.server.call("run", args)
         self.assertFalse(result["isError"])
         request, brief = captured[0]
@@ -482,7 +486,7 @@ class MCP(unittest.TestCase):
     def test_page_failure_preserves_run_and_stop(self):
         with (
             patch.object(self.server.web, "start", side_effect=RuntimeError("port busy")),
-            patch("delegate.harnesses.ready", return_value=(True, "", "/fake")),
+            patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake"))),
             patch("delegate.worker.spawn", side_effect=self.spawn_fixture),
         ):
             result = self.server.call("run", {"brief": "fixture", "role": "scout"})
@@ -567,7 +571,7 @@ class MCP(unittest.TestCase):
             return seen[-1]
 
         with (
-            patch("delegate.harnesses.ready", return_value=(True, "", "/fake/claude")),
+            patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/claude"))),
             patch("delegate.worker.identity", return_value=NATIVE),
             patch("delegate.worker.agent.ClaudeHarness", return_value=real),
             patch.object(real, "launch_spec", side_effect=spec),
@@ -614,11 +618,12 @@ from delegate.records import Session, Outcome
 from delegate.registry import Registry
 from delegate import worker
 real=worker.spawn
+from any_agent.readiness import Readiness
 def fake(request):
  return Registry().create(request).name
 with patch('delegate.registry.identity',return_value={NATIVE!r}), patch('delegate.registry.observation',return_value='matching'), \\
      patch('delegate.web.Manage.start',return_value=''), patch('delegate.worker.spawn',side_effect=fake), \\
-     patch('delegate.harnesses.ready',return_value=(True,'','/x')):
+     patch('delegate.harnesses.ready',return_value=(True,'',Readiness(state="ready", executable='/x'))):
  main()
 """
         proc = subprocess.Popen(

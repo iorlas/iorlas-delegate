@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TypedDict
 
 from any_agent.command import CommandReason
@@ -63,6 +64,8 @@ class ConsoleRow(TypedDict, total=False):
     state: str
     host: str
     harness: str
+    harness_version: str
+    harness_update: Mapping[str, bool | str | None] | None
     model: str
     actual_model: str
     requested: str

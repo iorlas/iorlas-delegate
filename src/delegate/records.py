@@ -114,6 +114,7 @@ class Session(TypedDict, total=False):
     problems: list[str]
     activity_capped: bool
     harness_version: str
+    harness_update: Mapping[str, bool | str | None] | None
     raw_rc: int | None
     stop: str | None
     timed_out: bool

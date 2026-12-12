@@ -9,7 +9,12 @@ Unknown capabilities pass through. Known capabilities use the nearest offered lo
 Vendor-only levels are never selected for roles; a known list with no role level fails before launch.
 `policy.instructions(cwd, write)` appends the role's output contract after project instructions.
 Installed, supported, login-ready models qualify; Pi instead admits an exact CLI pin with provider login unverified.
-DeepSeek also requires the exact zero-price model check. Readiness is checked again before each launch;
+DeepSeek also requires the exact zero-price model check. Release evidence uses any-agent’s bounded public lookup
+and one-hour cache (including offline misses); it never changes admission.
+`sessions scope=models` groups installed/latest/behind/upgrade advice by CLI, sharing OpenCode profiles.
+Attempts and results retain `harness_version` (stream evidence first, readiness fallback) and typed `harness_update` evidence.
+Unsupported-model failures retain the vendor error and report the installed CLI, exact upgrade command and retry advice.
+Readiness is checked again before each launch;
 a newly unavailable candidate advances through the fallback queue. The queue stores `(harness, model)` pairs,
 including alternates on the same harness; only quota/credit execution failures advance it. Other failures stop.
 `finish_attempt` owns execution classification, transcript export and cleanup. Delegate projects its typed problems
@@ -29,10 +34,14 @@ result and is instructed to inspect any partial work before continuing. Resume p
 it does not reroute. Generic OpenCode has an empty model suggestion (native default); named providers retain fixed IDs.
 
 All shelf sources share the immutable
-`any-agent-v0.30.1` tag: it contains app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
+`any-agent-v0.31.0` tag: it contains app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
 process-lock 0.6.0, stream-proc 0.20.0 and any-shell-policy 0.2.2, keeping workspace dependency sources coherent.
 
 ## Pi integration
+
+The Qwen aliases target provider `m5`: `qwen` selects `m5/qwen4-oq4e` (the stable lane),
+and `qwen-open` selects `m5/qwen4-uncensored`. The latter's models line warns against unattended or write roles;
+this is usage advice, not a verified claim about refusal behavior. Both share Pi's readiness and open access below.
 
 Pi uses `PiHarness` and `PiAccess(trust_project=False)`.
 Shared `any_agent.readiness.readiness` finds the executable through the injected PATH and enforces the Pi 1.8.0 pin,

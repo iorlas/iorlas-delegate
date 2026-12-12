@@ -1,35 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  age,
-  calendarDate,
-  duration,
-  exact,
-  modelDisplay,
-  modelLabel,
-  modelName,
-  number,
-  ownerLabel,
-  percentage,
-  plural,
-  reasonLabel,
-  sessionTitle,
-  share,
-  speedLabel,
-  stateLabel,
+  age, calendarDate, duration, exact, modelLabel, modelDisplay, modelName, number, ownerLabel, percentage, plural,
+  reasonLabel, sessionTitle, share, speedLabel, stateLabel,
 } from './humanize';
-
 describe('readable measurements', () => {
-  it.each([
-    [0, 'just started'],
-    [0.5, 'under a second'],
-    [1, '1 sec'],
-    [2, '2 secs'],
-    [2154, '36 min'],
-    [4320, '1h 12m'],
-    [59.5, '1 min'],
-    [3599, '1h'],
-    [86399, '1d'],
-  ])('formats %s seconds', (value, expected) => {
+  it.each([[0, 'just started'], [.5, 'under a second'], [1, '1 sec'], [2, '2 secs'],
+    [2154, '36 min'], [4320, '1h 12m'], [59.5, '1 min'], [3599, '1h'], [86399, '1d']])('formats %s seconds', (value, expected) => {
     expect(duration(value as number)).toBe(expected);
   });
   it('keeps locale separators, compact rounding, missing observations and tiny shares distinct', () => {
@@ -40,7 +16,7 @@ describe('readable measurements', () => {
     expect(number(null)).toBe('unknown');
     expect(number(0)).toBe('0');
     expect(percentage(63.123)).toBe('63%');
-    expect(percentage(0.01)).toBe('<1%');
+    expect(percentage(.01)).toBe('<1%');
     expect(percentage(0)).toBe('0%');
     expect(share(null, 100)).toBe('unknown');
     expect(share(0, 0)).toBe('0%');
@@ -70,33 +46,23 @@ describe('calendar-aware times', () => {
 });
 it('names models, states, owners and reasons without exposing a session ID as the title', () => {
   expect(modelDisplay('gpt-6.1-sol', 'codex')).toBe('GPT-6.1 Sol · Codex');
-  expect(modelLabel({ actual_model: 'gpt-6.1-sol', model: 'sol', harness: 'codex', requested: 'sol' })).toBe(
-    'GPT-6.1 Sol · Codex · asked Sol',
-  );
+  expect(modelLabel({ actual_model: 'gpt-6.1-sol', model: 'sol', harness: 'codex', requested: 'sol' }))
+    .toBe('GPT-6.1 Sol · Codex · asked Sol');
   expect(stateLabel({ state: 'done', problems: ['note'] })).toBe('Finished with notes');
   expect(stateLabel({ state: 'running', problems: [] })).toBe('Working');
   expect(reasonLabel('denied')).toBe('A command was blocked by its permission settings.');
   expect(reasonLabel('unclassified')).toBe('The command could not be categorized.');
   expect(sessionTitle({ title: '' })).toBe('Untitled session');
-  expect(ownerLabel(`Owner ${'a'.repeat(32)}`)).toBe('Owner session');
+  expect(ownerLabel('Owner ' + 'a'.repeat(32))).toBe('Owner session');
 });
 
 it.each([
-  ['gpt-6-astra', 'GPT-6 Astra'],
-  ['gpt-6.3-astra', 'GPT-6.3 Astra'],
-  ['gpt-6.1-terra', 'GPT-6.1 Terra'],
-  ['gpt-6-luna', 'GPT-6 Luna'],
-  ['gpt-6.1-sol', 'GPT-6.1 Sol'],
-  ['GPT-6-ASTRA', 'GPT-6 Astra'],
-  ['claude-sonnet-5-5', 'Claude Sonnet 5.5'],
-  ['claude-haiku-5-5', 'Claude Haiku 5.5'],
-  ['claude-opus-5-5', 'Claude Opus 5.5'],
-  ['claude-sonnet-4.6', 'Claude Sonnet 4.6'],
-  ['sonnet', 'Claude Sonnet 5.5'],
-  ['custom_Model-v2', 'custom_Model-v2'],
-  ['vendor/model-name', 'vendor/model-name'],
-  ['constructor', 'constructor'],
-  ['__proto__', '__proto__'],
+  ['gpt-6-astra', 'GPT-6 Astra'], ['gpt-6.3-astra', 'GPT-6.3 Astra'], ['gpt-6.1-terra', 'GPT-6.1 Terra'],
+  ['gpt-6-luna', 'GPT-6 Luna'], ['gpt-6.1-sol', 'GPT-6.1 Sol'], ['GPT-6-ASTRA', 'GPT-6 Astra'],
+  ['claude-sonnet-5-5', 'Claude Sonnet 5.5'], ['claude-haiku-5-5', 'Claude Haiku 5.5'],
+  ['claude-opus-5-5', 'Claude Opus 5.5'], ['claude-sonnet-4.6', 'Claude Sonnet 4.6'], ['sonnet', 'Claude Sonnet 5.5'],
+  ['custom_Model-v2', 'custom_Model-v2'], ['vendor/model-name', 'vendor/model-name'],
+  ['constructor', 'constructor'], ['__proto__', '__proto__'],
 ])('formats model %s as %s', (raw, expected) => {
   expect(modelName(raw)).toBe(expected);
 });

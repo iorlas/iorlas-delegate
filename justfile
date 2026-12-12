@@ -1,9 +1,8 @@
 set minimum-version := '1.58.0'
-mod console
 set script-interpreter := ['bash', '-euo', 'pipefail']
 
 # Main's gate, extended with the adopted profiles.
-check: lint types rules lock format dependencies test spell stdlib-shadow dep-audit shell-check console::check blueprint
+check: lint types rules lock format dependencies test spell stdlib-shadow dep-audit shell-check console-check blueprint
 
 # Release adds the complete unittest entrypoint to the regular gate.
 check-all: check
@@ -63,3 +62,15 @@ pin tool:
 tools:
     mise trust --yes .config/mise.toml
     MISE_IGNORED_CONFIG_PATHS="$HOME/.config/mise" MISE_SYSTEM_CONFIG_FILE=/nonexistent/mise/config.toml mise install --locked
+
+# Main's console, verified without rewriting the committed bundle.
+[script]
+console-check:
+    cd console || exit
+    pnpm install --frozen-lockfile
+    pnpm exec tsc --noEmit
+    pnpm exec vitest run
+    artifact_dir=$(mktemp -d "${TMPDIR:-/tmp}/delegate-console.XXXXXX")
+    trap 'rm -rf "$artifact_dir"' EXIT
+    pnpm exec vite build --emptyOutDir --outDir "$artifact_dir"
+    diff -ru dist "$artifact_dir"

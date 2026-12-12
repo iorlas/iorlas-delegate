@@ -1,12 +1,10 @@
-import { stateLabel } from '../humanize';
-import { Icon, stateIcon } from '../icons';
 import type { SessionRow } from '../types';
+import { Icon, stateIcon } from '../icons';
+import { stateLabel } from '../humanize';
 export function StatusPill({ row }: { row: SessionRow }) {
-  const notes = row.state === 'done' && row.problems.length ? 'state-problems' : '';
-  return (
-    <span className={`state state-${row.state} ${notes}`} title={row.state}>
-      <Icon name={stateIcon(row.state)} />
-      {stateLabel(row)}
-    </span>
-  );
+  const colour = row.state === 'running' || row.state === 'launching' ? 'text-primary'
+    : row.state === 'failed' ? 'text-destructive' : row.state === 'done' && !row.problems.length ? 'text-success' : 'text-warning';
+  return <span className={`inline-flex items-center gap-1 text-xs font-medium  ${colour}`} title={row.state}>
+    <Icon name={stateIcon(row.state)}/>{stateLabel(row)}
+  </span>;
 }

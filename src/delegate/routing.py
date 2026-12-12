@@ -25,7 +25,10 @@ CATALOG = {
     "glm": ("zai", "zai-coding-plan/glm-5.3"),
     "opencode": ("opencode", ""),
     "pi": ("pi", ""),
+    "qwen": ("pi", "m5/qwen4-oq4e"),
+    "qwen-open": ("pi", "m5/qwen4-uncensored"),
 }
+EXPLICIT_TIERS = {"qwen": "low", "qwen-open": "low"}
 ROLES = {"scout": ("low", "low"), "build": ("mid", "medium"), "think": ("high", "high")}
 TIERS = {
     "low": ["luna", "haiku", "deepseek", "grok", "glm"],
@@ -117,11 +120,13 @@ def select(role: str, env: dict[str, str] | None = None, selector: str = "") -> 
     named = resolve(selector) if selector else None
     if named:
         # A shared model explicitly named selects its highest tier; role-only runs keep the role's tier.
-        tier = next((name for name in reversed(effective) if any(CATALOG[a] == named for a in effective[name])), "")
+        tier = next((t for a, t in EXPLICIT_TIERS.items() if CATALOG[a] == named), "") or next(
+            (name for name in reversed(effective) if any(CATALOG[a] == named for a in effective[name])), ""
+        )
         if not tier and named in CATALOG.values() and named[0] != "pi":
             raise ValueError(f"model {selector!r} unavailable: not in any tier")
         tier = tier or ROLES[role][0]
-    candidates = [(alias, CATALOG[alias]) for alias in effective[tier] if CATALOG[alias] != named]
+    candidates = [(alias, CATALOG[alias]) for alias in effective[tier] if alias not in EXPLICIT_TIERS and CATALOG[alias] != named]
     if named:
         candidates.insert(0, (selector, named))
     ready_models: list[tuple[str, str]] = []

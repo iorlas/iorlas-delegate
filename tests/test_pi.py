@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import any_agent as agent
 import hermetic  # noqa: F401
+from any_agent.readiness import Readiness
 from app_dirs import config_dir
 
 from delegate import harnesses, routing, worker
@@ -38,22 +39,22 @@ class Pi(unittest.TestCase):
                 self.assertFalse(ok)
                 self.assertIn("pinned 1.8.0", why)
                 self.assertIn(detail, why)
-                self.assertEqual(found, "")
+                self.assertEqual(found.executable, str(_exe))
 
     def test_ambiguous_login_is_ready_but_explicitly_unverified(self):
         exe, env = self.executable()
         ok, why, found = harnesses.ready("pi", "openai/gpt-4o-mini", env)
         self.assertTrue(ok, why)
         self.assertIn("login unverified", why)
-        self.assertEqual(found, str(exe))
+        self.assertEqual(found.executable, str(exe))
         with patch.object(agent.PiHarness, "login_probe", return_value=(False, "provider logged out")):
-            self.assertEqual(harnesses.ready("pi", "", env), (False, "provider logged out", ""))
+            self.assertEqual(harnesses.ready("pi", "", env)[:2], (False, "provider logged out"))
 
     def test_alias_and_qualified_model_are_explicit_choices(self):
         self.assertEqual(routing.resolve(" PI "), ("pi", ""))
         self.assertEqual(routing.resolve("PI:provider/model-id"), ("pi", "provider/model-id"))
         self.assertNotIn("pi", harnesses.PROFILES)
-        with patch("delegate.harnesses.ready", return_value=(True, "", "/fake")):
+        with patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake"))):
             for role, (tier, effort) in routing.ROLES.items():
                 self.assertTrue(all(pair[0] != "pi" for pair in routing.select(role)))
                 for selector, model in (("pi", ""), ("pi:provider/model-id", "provider/model-id")):
@@ -72,9 +73,49 @@ class Pi(unittest.TestCase):
         path.write_text(json.dumps({"sandbox": {"pi": "open"}}))
         self.assertEqual(routing.sandbox()["pi"], "open")
 
+    def test_qwen_aliases_are_low_tier_explicit_only_with_no_cross_fallback(self):
+        pairs = (("qwen", "m5/qwen4-oq4e"), ("qwen-open", "m5/qwen4-uncensored"))
+        with patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake"))):
+            for alias, model in pairs:
+                for selector in (alias.upper(), model, "pi:" + model):
+                    self.assertEqual(routing.resolve(selector), ("pi", model))
+                    for role, (_, effort) in routing.ROLES.items():
+                        request = run_request({"role": role, "model": selector}, ".")
+                        self.assertEqual((request.harness, request.model, request.effort), ("pi", model, effort))
+                        self.assertEqual(request.fallback, tuple(routing.CATALOG[a] for a in routing.TIERS["low"]))
+                        self.assertEqual(request.sandbox, "")
+            path = config_dir("delegate") / "models.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"tiers": {t: ["qwen", "qwen-open", "luna"] for t in routing.TIERS}}))
+            for role in routing.ROLES:
+                self.assertEqual(routing.select(role), (routing.CATALOG["luna"],))
+                self.assertEqual(routing.select(role, selector="qwen"), (routing.CATALOG["qwen"], routing.CATALOG["luna"]))
+
+        def unavailable(h: str, m: str, e: dict[str, str]):
+            return h == "pi", "absent", Readiness(state="not_ready")
+
+        with patch("delegate.harnesses.ready", side_effect=unavailable) as probe:
+            for role in routing.ROLES:
+                with self.assertRaisesRegex(ValueError, "no ready model"):
+                    routing.select(role)
+            self.assertTrue(all(call.args[0] != "pi" for call in probe.call_args_list))
+
+    def test_qwen_readiness_uses_existing_pi_probe(self):
+        _, env = self.executable()
+        for alias in routing.EXPLICIT_TIERS:
+            with patch.object(agent.PiHarness, "login_probe", return_value=(None, "provider check")) as probe:
+                ok, why, _ = harnesses.ready(*routing.resolve(alias), env)
+                self.assertTrue(ok, why)
+                self.assertIn("provider login unverified", why)
+                probe.assert_called_once()
+
     def test_sessions_models_lists_explicit_pi_with_readiness_warning(self):
         def ready(harness: str, model: str, env: dict[str, str]):
-            return (True, "provider login unverified", "/fake") if harness == "pi" else (False, "absent", "")
+            return (
+                (True, "provider login unverified", Readiness(state="ready", executable="/fake"))
+                if harness == "pi"
+                else (False, "absent", Readiness(state="not_ready"))
+            )
 
         server = Server()
         with patch("delegate.harnesses.ready", side_effect=ready), patch.object(server.web, "start", return_value=""):
@@ -82,6 +123,12 @@ class Pi(unittest.TestCase):
         text = result["content"][0]["text"]
         self.assertIn("pi: open", text)
         self.assertIn("pi = pi/native (explicit only; ready; provider login unverified)", text)
+        self.assertIn("qwen = pi/m5/qwen4-oq4e (low; explicit only; ready; provider login unverified)", text)
+        self.assertIn(
+            "qwen-open = pi/m5/qwen4-uncensored (low; explicit only; ready; provider login unverified; "
+            "uncensored: not for unattended or write roles)",
+            text,
+        )
 
     def test_launch_and_resume_use_pi_access_and_keep_role_contract(self):
         exe, env = self.executable()
@@ -149,7 +196,7 @@ class Pi(unittest.TestCase):
     def test_missing_provider_credentials_surface_in_attempt_outcome(self):
         harness = harnesses.make("pi", {})
         summary = harness.summary(1, "", "No API key found for openai.", None, False)
-        outcome = worker.outcome(agent.RunOutcome(rc=1, summary=summary))
+        outcome = agent.attempt_outcome(agent.RunOutcome(rc=1, summary=summary), harness="pi").classification
         self.assertIsNotNone(outcome)
         if outcome is None:
             raise AssertionError

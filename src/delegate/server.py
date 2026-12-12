@@ -19,6 +19,8 @@ from typing import TypedDict
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from any_agent.version import HarnessVersion, harness_version
+
 from delegate import harnesses, routing, upgrade, worker
 from delegate.evidence import compact, problems_text, result_text, tokens_text
 from delegate.records import Transcript
@@ -119,17 +121,43 @@ def models_text() -> str:
     """The catalog with readiness, for `sessions scope=models`: costs tokens only when asked."""
     env = dict(os.environ)
     effective, sandbox = routing.settings(env)
-    lines = []
+    lines: list[str] = []
+    versions: dict[str, HarnessVersion] = {}
     for alias, (harness, model) in routing.CATALOG.items():
-        tier = "/".join(name for name, aliases in effective.items() if alias in aliases) or (
-            "explicit only" if harness == "pi" else "unavailable"
+        tier = (
+            (routing.EXPLICIT_TIERS[alias] + "; explicit only")
+            if alias in routing.EXPLICIT_TIERS
+            else (
+                "/".join(name for name, aliases in effective.items() if alias in aliases)
+                or ("explicit only" if harness == "pi" else "unavailable")
+            )
         )
-        ok, why, _exe = harnesses.ready(harness, model, env)
+        ok, why, probe = harnesses.ready(harness, model, env)
+        kind = "opencode" if harness in harnesses.PROFILES else harness
+        versions.setdefault(kind, probe.harness_version or harness_version(kind, probe.version, None))
         status = ("ready; " + why if why else "ready") if ok else why or "not ready"
+        if alias == "qwen-open":
+            status += "; uncensored: not for unattended or write roles"
         lines.append(f"{alias} = {harness}/{model or 'native'} ({tier}; {status})")
     lists = "; ".join(f"{name}=[{','.join(aliases)}]" for name, aliases in effective.items())
     modes = "; ".join(f"{name}: {mode}" for name, mode in sandbox.items())
-    return "Tiers: " + lists + ". Sandbox: " + modes + ". Models: " + "; ".join(lines) + ". Any other: harness:model-id."
+    version_lines = [
+        f"{kind}: installed {v.installed or 'unknown'}; latest {v.latest or 'unknown'}"
+        + ("; behind" if v.behind else "")
+        + f"; upgrade: {v.upgrade}"
+        for kind, v in versions.items()
+    ]
+    return (
+        "Harnesses:\n"
+        + "\n".join(version_lines)
+        + "\nTiers: "
+        + lists
+        + ". Sandbox: "
+        + modes
+        + ". Models: "
+        + "; ".join(lines)
+        + ". Any other: harness:model-id."
+    )
 
 
 def describe(row: Session, *, compact: bool = False) -> str:

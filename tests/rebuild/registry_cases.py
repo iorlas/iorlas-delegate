@@ -19,6 +19,7 @@ from unittest.mock import patch
 import any_agent as agent
 from any_agent import events
 from any_agent.procs import Worker
+from any_agent.readiness import Readiness
 from stream_proc import ProcessObservation
 
 from delegate.__main__ import main
@@ -323,7 +324,7 @@ class MachineRegistry(unittest.TestCase):
 
         with (
             patch("delegate.worker.identity", return_value=IDENTITY.copy()),
-            patch("delegate.harnesses.ready", return_value=(True, "", "/fake/claude")),
+            patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/claude"))),
             patch("delegate.worker.agent.run", side_effect=run),
         ):
             execute(directory)
@@ -345,7 +346,7 @@ class MachineRegistry(unittest.TestCase):
 
         with (
             patch("delegate.worker.identity", return_value=IDENTITY.copy()),
-            patch("delegate.harnesses.ready", return_value=(True, "", "/fake/claude")),
+            patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/claude"))),
             patch("delegate.worker.agent.run", side_effect=run),
         ):
             execute(directory)
@@ -369,7 +370,7 @@ class MachineRegistry(unittest.TestCase):
 
         with (
             patch("delegate.worker.identity", return_value=IDENTITY.copy()),
-            patch("delegate.harnesses.ready", return_value=(True, "", "/fake/claude")),
+            patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/claude"))),
             patch("delegate.worker.agent.run", side_effect=run),
         ):
             execute(directory)

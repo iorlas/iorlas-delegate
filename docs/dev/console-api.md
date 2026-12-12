@@ -7,7 +7,10 @@ The React console (console/, built to console/dist, committed) is the only clien
 - `GET /api/ping` -> `{"root": "<data dir>", "version": "<plugin version>"}` (liveness probe used by `reachable()`; cheap).
 - `GET /api/overview` -> `{"now", "root", "quota", "rows", "speed", "issues", "history_truncated", "history_omitted"}`:
   - `quota`: as `quota.snapshot` gives today (Codex windows, used_percent, resets_at, label) or `null`.
-  - `rows`: every live session (running or launching), plus the newest 500 non-live sessions created in the last 30 days, combined newest first. Row fields: `session_id, parent_id, owner_label, title, state, host, harness, model, actual_model, requested, effort, role, created_at, started_at, ended_at, stop_requested, last_activity_at, tokens {in, cached, out} | null, usage_incomplete (bool|null), commands {total, failed}, problems [str]`. `title` falls back to the first 60 characters of the brief.
+  - `rows`: every live session (running or launching), plus the newest 500 non-live sessions created in the last 30 days, combined newest first. Row fields: `session_id, parent_id, owner_label, title, state, host, harness, model, actual_model, harness_version, harness_update, requested, effort, role, created_at, started_at, ended_at, stop_requested, last_activity_at, tokens {in, cached, out} | null, usage_incomplete (bool|null), commands {total, failed}, problems [str]`. `title` falls back to the first 60 characters of the brief.
+  - `harness_version`: CLI version string, empty when unknown; `harness_update`: null or `{installed, latest, behind, upgrade}`
+    from the launch readiness check. Unknown versions/commands are null; behind is advisory and never affects admission.
+    The session header shows the installed version and a quiet behind mark, with the upgrade command as its tooltip.
   - `history_truncated`: true when eligible history exceeds 500; `history_omitted`: the number of eligible history rows omitted
     (zero when complete). Active sessions never consume the history limit. History shows a quiet omission note.
   - `speed`: `[{"model","harness","tokens_per_s","turns","window_days": 7}]`, rolling per-model median of output-tokens-per-second over real turns in the last 7 days; omitted model = no data. Never from benchmarks.

@@ -19,3 +19,6 @@ console/node_modules/
 .cache/
 .venv/
 .pytest_cache/
+
+# Generated console test coverage.
+console/coverage/
