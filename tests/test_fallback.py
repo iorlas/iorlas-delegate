@@ -87,6 +87,23 @@ class Fallback(unittest.TestCase):
         self.assertEqual([a["tokens"]["in"] for a in row["attempts"]], [100, 200])
         self.assertEqual([a["state"] for a in row["attempts"]], ["failed", "done"])
 
+    def test_incomplete_usage_is_persisted_and_missing_attempt_poison_totals(self):
+        first = agent.Summary(rc=1, vendor="rate limit exceeded",
+                              res={"tokens": {"in": 100, "out": 20}, "usage_incomplete": True})
+        final = agent.Summary(rc=0, res={"tokens": {"in": 200, "cached": 80, "out": 30}, "usage_incomplete": False})
+        directory, result, _ = self.execute([first, final])
+        self.assertEqual(result["tokens"], {"in": 300, "cached": None, "out": 50})
+        self.assertTrue(result["usage_incomplete"])
+        rows = self.registry.status(directory.name)["attempts"]
+        self.assertEqual([a["usage_incomplete"] for a in rows], [True, False])
+        self.assertTrue(self.registry.read(directory, "attempt-" + result["attempts"][0]["attempt_id"] + ".json")["usage_incomplete"])
+        _, missing, _ = self.execute([agent.Summary(rc=1, vendor="rate limit exceeded"), final])
+        self.assertEqual(missing["tokens"], {"in": None, "cached": None, "out": None})
+        self.assertTrue(missing["usage_incomplete"])
+        _, marker_only, _ = self.execute([agent.Summary(rc=0, res={"usage_incomplete": True})])
+        self.assertTrue(marker_only["usage_incomplete"])
+        self.assertEqual(marker_only["tokens"], {"in": None, "cached": None, "out": None})
+
     def test_policy_findings_words_merge_across_attempts_before_summary_cap(self):
         request = replace(self.request, write=False, fallback=(routing.CATALOG["astra"],))
         directory = self.registry.create(request)

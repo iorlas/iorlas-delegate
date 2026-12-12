@@ -52,7 +52,7 @@ The catalog is `CATALOG` in `routing.py`.
 
 Pi is an explicit lane: use `model="pi"` for its native provider/model or `model="pi:provider/model-id"` for a specific one.
 It is absent from default tiers; an explicit Pi request uses the role's tier for fallback.
-Readiness requires `pi` on PATH at exactly 1.8.0 (the any-agent 0.26.0 contract); provider login is reported as unverified.
+Readiness requires `pi` on PATH at exactly 1.8.0 (the any-agent 0.27.0 contract); provider login is reported as unverified.
 The first request reports an authentication failure if credentials are missing or expired; delegate never inspects credential files.
 Pi has no sandbox: its mode is fixed `open`, and `{"sandbox":{"pi":"sandboxed"}}` in models.json fails.
 Project trust is disabled (`--no-approve`); extensions, MCP, skills, prompt templates and themes are disabled by the adapter.
