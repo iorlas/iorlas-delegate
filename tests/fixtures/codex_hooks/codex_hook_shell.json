@@ -1,0 +1,14 @@
+{
+  "session_id": "captured-session",
+  "turn_id": "captured-turn",
+  "transcript_path": "/state/sessions/captured.jsonl",
+  "cwd": "/work",
+  "hook_event_name": "PreToolUse",
+  "model": "gpt-6.1-sol",
+  "permission_mode": "bypassPermissions",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "touch DENYME_fresh"
+  },
+  "tool_use_id": "captured-call"
+}

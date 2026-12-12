@@ -1,0 +1,15 @@
+{
+  "session_id": "captured-session",
+  "turn_id": "captured-turn",
+  "transcript_path": "/state/sessions/captured.jsonl",
+  "cwd": "/work",
+  "hook_event_name": "PreToolUse",
+  "model": "gpt-6.1-sol",
+  "permission_mode": "bypassPermissions",
+  "tool_name": "apply_patch",
+  "tool_input": {
+    "command": "*** Begin Patch\n*** Add File: DENYME_patch.txt\n+hello\n*** End Patch"
+  },
+  "tool_use_id": "captured-call",
+  "tool_target_is_remote": false
+}

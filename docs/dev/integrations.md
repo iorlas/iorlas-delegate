@@ -40,8 +40,8 @@ Readiness evidence admits ready candidates and explicitly unverified Pi only; ot
 result and is instructed to inspect any partial work before continuing. Resume pins the last selected harness/model/ref;
 it does not reroute. Generic OpenCode has an empty model suggestion (native default); named providers retain fixed IDs.
 
-Pi uses any-agent 0.29.0's `PiHarness` and `PiAccess(trust_project=False)`. All shelf sources share the immutable
-`any-agent-v0.29.0` tag: it contains the latest tagged app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
+Pi uses any-agent 0.29.0's `PiHarness` and `PiAccess(trust_project=False)`. All shelf sources now share the immutable
+`any-agent-v0.30.0` tag: it contains the latest tagged app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
 process-lock 0.6.0, stream-proc 0.20.0 and any-shell-policy 0.2.1, keeping workspace dependency sources coherent.
 `model="pi"` selects the native provider/model; `model="pi:provider/model-id"` passes that id through unchanged.
 Pi is absent from default tiers. An explicit request outside configured tiers starts with Pi and falls back within the role's tier.
@@ -146,8 +146,19 @@ Claude retains `auto` permission mode and its private PreToolUse filter: the ada
 OpenCode retains any-agent's mandatory command sandbox and pinned provider profiles. Unsupported mode changes for these harnesses fail
 by name rather than reporting a mode that was not applied. The AI tool schema has no sandbox option.
 
+Any-agent 0.30.0's `CodexAccess.policy_hook` supplies delegate's absolute Python interpreter and policy script with
+`--codex` (plus `--read-only` for scout/think), using `PolicyHook(on_failure="block")`. Verified with Codex CLI 0.177.3,
+fresh and resumed exec install the same synchronous PreToolUse filter without changing the requested sandbox.
+`hook_input` normalizes shell/patch payloads; delegate reuses its secret-path, foreign-process and Git-mutation rules
+for every role. Scout/think deny every patch and shell checks classified `fatal`; `unclassified` commands such as Python
+remain allowed and the stream/snapshot paths still record observations. Patch paths include additions, updates, deletions and moves.
+Denials write `deny(reason)` JSON with exit zero; invalid input/internal failures exit nonzero so the harness blocks.
+Shelf isolates hook configuration from user/project hooks and disables plugins; managed hooks remain authoritative.
+The hook is an accident filter: hosted/specialized tools and later `write_stdin` input lack full hook coverage.
+The interpreter and script must remain available. Re-run `tests/live/codex_hook.py` when upgrading the CLI.
+
 Role semantics remain independent of mode: only build permits project writes. Text heuristics may block only before execution
-(Claude PreToolUse and OpenCode), where a false positive denies one command and lets the worker adapt. Codex's stream callback runs
+(Codex/Claude PreToolUse and OpenCode), where a false positive denies one command and lets the worker adapt. Codex's stream callback runs
 after the command has already run: every read-only-filter finding, including redirection, substitution, unknown commands and write verbs,
 only records a problem and never ends the run. Git-write text findings likewise only record after execution, including for build.
 After-the-fact stops require hard evidence: an actual secret-path argument, a foreign-process kill, or a verified filesystem change.

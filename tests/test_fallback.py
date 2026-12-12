@@ -85,12 +85,14 @@ class Fallback(unittest.TestCase):
                 patch("delegate.harnesses.make", return_value=harness),
                 patch("delegate.harnesses.ready", return_value=(True, "", "/fake/cli")),
                 patch("delegate.worker.agent.run", side_effect=KeyboardInterrupt) as run,
-                patch.object(harness, "cleanup", side_effect=cleanup_error) as cleanup,
+                # Hook setup first clears stale overlay state; inject failure only at final cleanup.
+                patch.object(harness, "cleanup", side_effect=[None, cleanup_error]) as cleanup,
                 self.assertRaises(BaseExceptionGroup if cleanup_error else KeyboardInterrupt),
             ):
                 worker.execute(directory)
             run.assert_called_once()
-            cleanup.assert_called_once()
+            self.assertEqual(cleanup.call_count, 2)
+            harness.cleanup()
             result = self.registry.read(directory, "result.json")
             self.assertEqual(result["state"], "interrupted")
             self.assertEqual(len(result["attempts"]), 1)
