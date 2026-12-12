@@ -5,9 +5,11 @@ The React console (console/, built to console/dist, committed) is the only clien
 ## Routes
 - `GET /` and `GET /assets/<file>`: static files from `console/dist` (index.html; hashed assets; correct content types; no directory traversal; `Cache-Control: no-store` for index.html). Missing dist: 503 with a plain message "console not built".
 - `GET /api/ping` -> `{"root": "<data dir>", "version": "<plugin version>"}` (liveness probe used by `reachable()`; cheap).
-- `GET /api/overview` -> `{"now", "root", "quota", "rows", "speed", "issues"}`:
+- `GET /api/overview` -> `{"now", "root", "quota", "rows", "speed", "issues", "history_truncated", "history_omitted"}`:
   - `quota`: as `quota.snapshot` gives today (Codex windows, used_percent, resets_at, label) or `null`.
-  - `rows`: every session that is live, or created in the last 30 days, newest first, at most 500. Row fields: `session_id, parent_id, owner_label, title, state, host, harness, model, actual_model, requested, effort, role, created_at, started_at, ended_at, stop_requested, last_activity_at, tokens {in, cached, out} | null, commands {total, failed}, problems [str]`. `title` falls back to the first 60 characters of the brief.
+  - `rows`: every live session (running or launching), plus the newest 500 non-live sessions created in the last 30 days, combined newest first. Row fields: `session_id, parent_id, owner_label, title, state, host, harness, model, actual_model, requested, effort, role, created_at, started_at, ended_at, stop_requested, last_activity_at, tokens {in, cached, out} | null, commands {total, failed}, problems [str]`. `title` falls back to the first 60 characters of the brief.
+  - `history_truncated`: true when eligible history exceeds 500; `history_omitted`: the number of eligible history rows omitted
+    (zero when complete). Active sessions never consume the history limit. History shows a quiet omission note.
   - `speed`: `[{"model","harness","tokens_per_s","turns","window_days": 7}]`, rolling per-model median of output-tokens-per-second over real turns in the last 7 days; omitted model = no data. Never from benchmarks.
   - `issues`: `[{"session","kind","text"}]`, kinds: `quiet` (no activity for 2 min while running), `failing` (>=25% failed commands over
   >=4), `denied`, `crashed`, `expensive` (input tokens > 3x the median for the same model and at least 1,000,000 input tokens), `limit` (a
@@ -29,6 +31,9 @@ The React console (console/, built to console/dist, committed) is the only clien
 - `GET /api/session?id=<32 hex>&after=<n>` -> the row plus `{"brief" (full, max 32000), "answer" (full closing text or ""), "activity": [item...], "next": <int>, "capped": bool, "transcript": {"path"|null, "unavailable"|null}, "session_dir", "attempts": [{"harness", "model", "state", "reason", "tokens": {"in", "cached", "out"}}], "turns": [{"at","in","cached","out"}]}`. `activity` items are the parsed activity.jsonl lines after offset `after` (a line index; default 0), each with its line index `n`; `next` is the offset to pass next time (incremental polling; the client appends). Unknown id 404 `{"error": "unknown session"}`; malformed id 400.
 - `POST /api/stop` `{"session"}` unchanged.
 - No resume route (design decision).
+- Client GET requests have a 10-second deadline, including response body decoding. Failed polls show a Disconnected notice
+  with the seconds since the last successful poll; polling resumes automatically and success clears the notice.
+  POST stop is sent once and never automatically retried.
 
 ## Activity item (existing keys plus)
 `k` (message|command), `s` (running|finished), `t`, `at` (start), `d` (ms, finished command), `x` (exit code|null), `id`, `o` (output tail, <=1500 chars, optional), `cut` (bool), `reason` (ok|failed|denied|crashed|missing_tool|missing_file|network|no_match|differs|false), `w` (any-agent's gap field, optional), `n` (line index, added by the server).

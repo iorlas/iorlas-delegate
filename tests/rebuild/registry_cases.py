@@ -287,3 +287,26 @@ class MachineRegistry(unittest.TestCase):
         ):
             execute(directory)
         self.assertEqual(self.registry.read(directory, "state.json")["vendor_ref"], "live-ref")
+
+    def test_ref_persistence_failure_does_not_interrupt_stream(self):
+        directory = self.registry.create(self.request)
+
+        def run(harness, spec, timeout, hooks, *, live, **kwargs):
+            hooks.started(Worker(**IDENTITY))
+            with patch.object(Registry, "update", side_effect=OSError("disk full")):
+                hooks.ref("live-ref")
+            live.feed(events.Msg(text="Answer after ref", final=True))
+            return agent.RunOutcome(rc=0, summary=agent.Summary(rc=0, text="Answer after ref"))
+
+        with (
+            patch("delegate.worker.identity", return_value=IDENTITY.copy()),
+            patch("delegate.harnesses.ready", return_value=(True, "", "/fake/claude")),
+            patch("delegate.worker.agent.run", side_effect=run),
+        ):
+            execute(directory)
+        result = self.registry.read(directory, "result.json")
+        self.assertEqual(result["state"], "done")
+        self.assertEqual(result["summary"]["text"], "Answer after ref")
+        self.assertEqual(result["persistence_errors"], ["ref: disk full"])
+        self.assertEqual(result["attempts"][0]["persistence_errors"], ["ref: disk full"])
+        self.assertIn("Answer after ref", (directory / "activity.jsonl").read_text())

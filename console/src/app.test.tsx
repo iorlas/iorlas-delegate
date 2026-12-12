@@ -58,3 +58,19 @@ it('redirects the ledger alias to Spend and serves spend fixtures locally', asyn
     expect(spend.days).toBe(7); expect(spend.totals.in).toBe(1400);
   } finally { window.fetch = original; }
 });
+
+it('shows elapsed stale time in the Disconnected notice and clears it after recovery', async () => {
+  vi.useFakeTimers();
+  vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: 'test' });
+  vi.spyOn(api, 'overview').mockResolvedValueOnce(overview).mockRejectedValueOnce(new Error('timeout'))
+    .mockResolvedValue({ ...overview, now: overview.now + 4 });
+  const { unmount } = render(<App/>);
+  try {
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(screen.getByRole('status')).toHaveTextContent('Disconnected · stale: no response for 2s');
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(screen.getByRole('status')).toHaveTextContent('stale: no response for 3s');
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  } finally { unmount(); vi.useRealTimers(); }
+});

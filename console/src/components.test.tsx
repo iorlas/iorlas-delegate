@@ -218,3 +218,10 @@ it.each([NaN, Infinity, -1])('omits invalid overview speed %s', tokens_per_s => 
   expect(tile).toHaveTextContent('no data');
   expect(tile).toHaveTextContent('0 turns');
 });
+
+it('shows a quiet history omission note only when older sessions were omitted', () => {
+  const { rerender } = render(<History rows={data.rows} now={data.now} opened={[]} omitted={7}/>);
+  expect(screen.getByText('7 older sessions not shown')).toHaveClass('muted');
+  rerender(<History rows={data.rows} now={data.now} opened={[]} omitted={0}/>);
+  expect(screen.queryByText(/older sessions not shown/)).toBeNull();
+});

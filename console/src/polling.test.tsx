@@ -12,7 +12,7 @@ function hidden(value: boolean) {
   document.dispatchEvent(new Event('visibilitychange'));
 }
 beforeEach(() => { vi.useFakeTimers(); Object.defineProperty(document, 'hidden', { configurable: true, value: false }); });
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe('visibility polling', () => {
   it('polls at 2s visible, 10s hidden, immediately on becoming visible, and cleans up', async () => {
     const task = vi.fn().mockResolvedValue(undefined);
@@ -82,4 +82,24 @@ describe('console data hook', () => {
     await act(async () => resolve(session));
     expect(result.current.session?.session_id).toBe(overview.rows[0].session_id);
   });
+});
+
+it('keeps data after a stalled GET deadline and recovers on the next poll', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify(overview)))
+    .mockImplementationOnce(() => new Promise(() => {}))
+    .mockResolvedValue(new Response(JSON.stringify({ ...overview, now: overview.now + 12 })));
+  vi.stubGlobal('fetch', fetch);
+  const { result, unmount } = renderHook(() => useConsoleData());
+  await flush();
+  const lastResponse = result.current.lastResponseAt;
+  await act(() => vi.advanceTimersByTimeAsync(12000));
+  expect(result.current.disconnected).toBe(true);
+  expect(result.current.overview?.rows).toEqual(overview.rows);
+  expect(result.current.lastResponseAt).toBe(lastResponse);
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  expect(result.current.disconnected).toBe(false);
+  expect(result.current.lastResponseAt).toBeGreaterThan(lastResponse);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  unmount();
 });

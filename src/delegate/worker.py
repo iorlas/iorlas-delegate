@@ -192,7 +192,10 @@ def run_attempt(registry: Registry, directory: Path, request: Request, state: Re
             registry.put(directory, "state.json", current)
 
     def ref(value: str) -> None:
-        registry.update(directory, vendor_ref=value)
+        try:
+            registry.update(directory, vendor_ref=value)
+        except Exception as exc:
+            errors.append(f"ref: {exc}")
 
     hooks.started, hooks.ref = started, ref
     guard = policy.Filter(read_only=not request.write, after_fact=request.harness in ("codex", "pi"))

@@ -425,5 +425,7 @@
       "kind": "spawns",
       "text": "10 workers launched in 10 min"
     }
-  ]
+  ],
+  "history_truncated": false,
+  "history_omitted": 0
 }

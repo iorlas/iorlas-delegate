@@ -12,7 +12,10 @@ interface QuotaWindow { label: string; used: number; resets_at: number | null }
 type Quota = Record<string, { windows: QuotaWindow[]; at: number; reached: string | null }> | null;
 interface Speed { model: string; harness: string; tokens_per_s: number | null; turns: number; window_days: number }
 export interface Issue { session: string; kind: 'quiet'|'failing'|'denied'|'crashed'|'expensive'|'limit'|'spawns'; text: string }
-export interface Overview { now: number; root: string; quota: Quota; rows: SessionRow[]; speed: Speed[]; issues: Issue[] }
+export interface Overview {
+  now: number; root: string; quota: Quota; rows: SessionRow[]; speed: Speed[]; issues: Issue[];
+  history_truncated: boolean; history_omitted: number;
+}
 type Reason = 'ok'|'failed'|'denied'|'crashed'|'missing_tool'|'missing_file'|'network'|'no_match'|'differs'|'false';
 export interface Activity {
   n: number; k: 'message'|'command'; s: 'running'|'finished'; t: string;
