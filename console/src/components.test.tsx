@@ -208,7 +208,7 @@ it('keeps sidebar navigation compact and omits the redundant owner prefix', () =
     now={data.now} opened={[]} compact/>);
   expect(screen.queryByText('No activity for 2 min')).toBeNull();
   expect(screen.queryByText(/codex \/ /)).toBeNull();
-  expect(screen.getByText('Working ·')).toBeVisible();
+  expect(screen.getByRole('link', { name: /Working/ })).toBeVisible();
   expect(screen.getByText(/Console release/).closest('summary')).not.toHaveTextContent('Orchestrator ·');
 });
 
@@ -256,7 +256,7 @@ it('shows quota headroom, observation age and readable per-window resets', () =>
   const { container } = render(<QuotaLimits quota={quota} now={data.now}/>);
   expect(screen.getByText('94% remaining')).toBeInTheDocument();
   expect(screen.getByText('15% remaining')).toBeInTheDocument();
-  expect(screen.getAllByText((_, el) => el?.tagName === 'SMALL' && el.textContent === 'observed 1 min ago')).toHaveLength(2);
+  expect(screen.getByText((_, el) => el?.textContent === 'observed 1 min ago' && el.children.length === 1)).toBeInTheDocument();
   expect(screen.getByText('resets in 6d 20h')).toHaveAttribute('datetime');
   expect(screen.getByText('resets in 2h')).toHaveAttribute('title');
   expect(screen.queryByRole('group', { name: /quota low/ })).toHaveTextContent('Weekly');
@@ -266,7 +266,8 @@ it('distinguishes stale and missing quota evidence from low headroom, including 
   const { container, rerender } = render(<QuotaLimits quota={{ codex: {
     at: data.now - 300, reached: null, windows: [{ label: 'Weekly', used: 85, resets_at: data.now + 86400 }],
   } }} now={data.now}/>);
-  expect(screen.getByRole('group', { name: /quota stale/ })).toHaveTextContent('Stale · observed 5 min ago');
+  expect(screen.getByRole('group', { name: /quota stale/ })).toHaveTextContent('Stale');
+  expect(screen.getByText('5 min ago')).toHaveAttribute('datetime');
   expect(screen.queryByRole('group', { name: /quota low/ })).toBeNull();
   rerender(<QuotaLimits quota={{ codex: { at: data.now, reached: null, windows: [
     { label: 'Passed', used: 6, resets_at: data.now - 1 },
@@ -377,4 +378,26 @@ it('distinguishes empty recorded output from missing output without a full-tail 
   rerender(<CommandCard item={{ ...base, o: undefined }} offset={90}/>);
   expect(container.querySelector('pre')).toHaveTextContent('No output was recorded.');
   expect(container.querySelector('.command-meta')).toHaveTextContent('size unrecorded');
+});
+
+it('draws ancestry once and names a parent when a child is filtered out of its tree', () => {
+  const parent = { ...session, session_id: 'parent', parent_id: null, title: 'Parent worker' };
+  const child = { ...session, session_id: 'child', parent_id: 'parent', title: 'Child worker' };
+  const { rerender } = render(<SessionTree rows={[parent, child]} now={data.now} opened={[]}/>);
+  expect(screen.getByRole('list', { name: 'Children of Parent worker' })).toHaveTextContent('Child worker');
+  expect(screen.queryByText('Started by Parent worker')).toBeNull();
+  rerender(<SessionTree rows={[child]} parents={[parent, child]} now={data.now} opened={[]}/>);
+  expect(screen.getByText('Started by Parent worker')).toBeInTheDocument();
+});
+it('suppresses repeated model requests and zero summaries while retaining partial usage and exceptions', () => {
+  const row = { ...session, actual_model: 'sample-model', requested: 'sample-model', state: 'done' as const,
+    problems: [], commands: { total: 3, failed: 0 }, tokens: { in: 1200, cached: null, out: null } };
+  const { rerender } = render(<SessionTree rows={[row]} now={data.now} opened={[]}/>);
+  const link = screen.getByRole('link');
+  expect(link).toHaveTextContent('≥1.2k tokens');
+  expect(link).not.toHaveTextContent('asked');
+  expect(screen.queryByText(/0 running|0 with problems|0 failed/)).toBeNull();
+  rerender(<SessionTree rows={[{ ...row, requested: 'different-model', tokens: null }]} now={data.now} opened={[]}/>);
+  expect(link).toHaveTextContent('asked different-model');
+  expect(link).toHaveTextContent('unknown token usage');
 });

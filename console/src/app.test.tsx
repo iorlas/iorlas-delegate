@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { within, act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import App, { OverviewPage } from './App';
 import { api } from './api';
@@ -79,17 +79,17 @@ it('shows elapsed stale time in the Disconnected notice and clears it after reco
 
 it('leads overview with current workers, then attention, limits and shared-clock history', () => {
   const running = overview.rows.filter(row => ['running', 'launching'].includes(row.state));
-  const { container, rerender } = render(<OverviewPage data={overview} running={running} now={overview.now + 3} opened={[]}/>);
+  const { rerender } = render(<OverviewPage data={overview} running={running} now={overview.now + 3} opened={[]}/>);
   const sections = [...screen.getByRole('heading', { name: 'Now' }).parentElement!.parentElement!.children];
   const workers = screen.getByRole('region', { name: 'Current workers' });
   const attention = screen.getByRole('region', { name: 'Issues' });
   const limits = screen.getByRole('region', { name: 'Limits and real-work speed' });
   expect(sections.indexOf(workers)).toBeLessThan(sections.indexOf(attention));
   expect(sections.indexOf(attention)).toBeLessThan(sections.indexOf(limits));
-  expect(sections.indexOf(limits)).toBeLessThan(sections.indexOf(container.querySelector('.swimlanes')!));
+  expect(sections.indexOf(limits)).toBeLessThan(sections.indexOf(screen.getByRole('region', { name: 'Shared clock' })));
   expect(workers).toHaveTextContent(running[0].owner_label);
   expect(workers).toHaveTextContent('Codex');
-  expect(workers).toHaveTextContent('elapsed');
+  expect(within(workers).getAllByLabelText('Elapsed')).toHaveLength(running.length);
   expect(workers).toHaveTextContent('activity');
   expect(screen.getByText(/updated/)).toBeInTheDocument();
   rerender(<OverviewPage data={{ ...overview, rows: [], issues: [] }} running={[]} now={overview.now} opened={[]}/>);

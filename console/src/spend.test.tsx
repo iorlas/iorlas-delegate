@@ -33,7 +33,7 @@ it('renders a labeled daily chart, cached percentages, quota and grouping contro
   expect(screen.getByText('observed limit use, not cost')).toBeInTheDocument();
   expect(screen.getAllByRole('progressbar')[0]).toHaveAttribute('value', '38');
   expect(screen.getByText('62% remaining')).toBeInTheDocument();
-  expect(screen.getAllByText((_, el) => el?.tagName === 'SMALL' && el.textContent === 'observed 1 min ago')).toHaveLength(2);
+  expect(screen.getByText((_, el) => el?.textContent === 'observed 1 min ago' && el.children.length === 1)).toBeInTheDocument();
   expect(screen.getByText('resets in 2h')).toBeInTheDocument();
   expect(screen.getAllByRole('img')).toHaveLength(7);
   fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'role' } });

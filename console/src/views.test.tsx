@@ -64,7 +64,7 @@ it('opens finished stories at the top, shows the closing answer once, and warns 
   const scroll = container.querySelector('.conversation')!;
   expect(scroll.scrollTop).toBe(0);
   expect(screen.getAllByText('Final unique answer')).toHaveLength(1);
-  expect(container.querySelector('.session-header .state')).toHaveClass('state-problems');
+  expect(screen.getByText('Finished with notes')).toBeInTheDocument();
   expect(container.querySelector('.session-header')).toHaveTextContent('Review needed');
   rerender(<SessionView session={{ ...done, next: done.next + 1 }}
     overview={overview} now={overview.now} disconnected={false}/>);
