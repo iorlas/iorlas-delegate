@@ -300,7 +300,10 @@ class Policy(unittest.TestCase):
         folder.mkdir()
         (folder / ".git").mkdir()
         (folder / "AGENTS.md").write_text("project rule")
-        self.assertIn("project rule", policy.instructions(str(folder), write=True))
+        (folder / "CLAUDE.md").write_text("@AGENTS.md\n")
+        instructions = policy.instructions(str(folder), write=True)
+        self.assertEqual(instructions.count("project rule"), 1)
+        self.assertNotIn("@AGENTS.md", instructions)
 
     def test_worker_output_contract_per_role_and_on_resume(self):
         contract = (
