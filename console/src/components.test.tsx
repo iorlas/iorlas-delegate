@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { CommandCard, Copy, History, Issues, Metrics, SafeMarkdown, SessionTree, Timeline, Tokens, TurnChart } from './components';
+import {
+  CommandCard, Copy, History, Issues, Metrics, QuotaLimits, SafeMarkdown, SessionTree, Timeline, Tokens, TurnChart,
+} from './components';
 import { markOpened, readOpened, useOpened } from './storage';
 import overviewFixture from '../fixtures/overview.json';
 import sessionFixture from '../fixtures/session.json';
@@ -60,7 +62,7 @@ describe('overview navigation', () => {
     const { rerender } = render(<Issues issues={data.issues}/>);
     expect(screen.getAllByRole('link')[0]).toHaveAttribute('href', `#/session/${data.issues[0].session}`);
     expect(screen.getByText('quiet')).toBeInTheDocument();
-    rerender(<Issues issues={[]}/>); expect(screen.getByText('No issues')).toBeInTheDocument();
+    rerender(<Issues issues={[]}/>); expect(screen.getByText('No recorded issues')).toBeInTheDocument();
   });
   it('keeps History collapsed by default and searches title, owner and ID without losing state on polls', () => {
     const { container, rerender } = render(<History rows={data.rows} now={data.now} opened={[]}/>);
@@ -84,13 +86,13 @@ describe('overview navigation', () => {
     rerender(<SessionTree rows={[row]} now={data.now} opened={[row.session_id]}/>);
     expect(screen.queryByLabelText('Unopened problem')).toBeNull();
   });
-  it('uses quota.snapshot used values and no-data speed tiles', () => {
+  it('uses observed quota and keeps unsampled models behind disclosure', () => {
     const { rerender } = render(<Metrics data={data} now={data.now}/>);
     expect(screen.getAllByRole('progressbar')[0]).toHaveAttribute('value', '38');
-    expect(screen.getByText('48.2 tokens/s')).toBeInTheDocument();
-    expect(screen.getAllByText('no data').length).toBeGreaterThan(0);
+    expect(screen.getByText('48.2 tokens/s median')).toBeInTheDocument();
+    expect(screen.getByText(/without speed samples/).closest('details')).not.toHaveAttribute('open');
     rerender(<Metrics data={{ ...data, quota: null }} now={data.now}/>);
-    expect(screen.getByText('no limit data')).toBeInTheDocument();
+    expect(screen.getByText('Limit data unavailable')).toBeInTheDocument();
   });
 });
 describe('opened memory and copying', () => {
@@ -118,18 +120,33 @@ describe('opened memory and copying', () => {
   });
 });
 
-it('groups attention by kind, names sessions, and expands overflow', () => {
-  const issues = ['quiet', 'failing', 'denied', 'crashed', 'expensive', 'limit', 'spawns']
-    .map(kind => ({ session: data.rows[0].session_id, kind, text: 'evidence' })) as Overview['issues'];
-  issues.push({ ...issues[0], session: data.rows[1].session_id });
-  render(<Issues issues={issues} rows={data.rows}/>);
-  expect(screen.getByText('quiet x2')).toBeInTheDocument();
-  expect(screen.getAllByRole('link')[0]).toHaveTextContent(data.rows[0].title);
+it('groups attention by session with actionable reasons first and global limits separate', () => {
+  const id = data.rows[0].session_id;
+  const issues = ['expensive', 'failing', 'denied', 'crashed', 'quiet']
+    .map(kind => ({ session: id, kind, text: `${kind} evidence` })) as Overview['issues'];
+  issues.push({ session: id, kind: 'limit', text: 'Window almost used' });
+  const { container } = render(<Issues issues={issues} rows={data.rows}/>);
+  const list = container.querySelector('.issues > ul')!;
+  expect(list.children).toHaveLength(2);
+  const worker = list.children[0];
+  expect(within(worker as HTMLElement).getAllByRole('link')).toHaveLength(1);
+  expect(worker).toHaveTextContent(data.rows[0].title);
+  expect([...worker.querySelectorAll('.issue-kind')].map(node => node.textContent))
+    .toEqual(['denied', 'crashed', 'failing', 'quiet', 'expensive']);
+  expect(list.children[1]).toHaveTextContent('Codex limits');
+  expect(list.children[1]).toHaveTextContent('Window almost used');
+});
+it('prioritizes current workers and expands overflow by affected session without losing reasons', () => {
+  const rows = Array.from({ length: 7 }, (_, i) => ({ ...data.rows[0], session_id: String(i),
+    title: `Worker ${i}`, state: i === 6 ? 'running' as const : 'done' as const }));
+  const issues = rows.map(row => ({ session: row.session_id, kind: 'expensive' as const, text: 'Recorded usage' }));
+  const { container } = render(<Issues issues={issues} rows={rows}/>);
+  expect(container.querySelector('.issues > ul > li')).toHaveTextContent('Worker 6');
+  expect(container.querySelector('.issues > ul > li')).toHaveTextContent('Current worker');
+  expect(screen.queryByText('Worker 5')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '+2 more' }));
-  expect(screen.getByText('spawns')).toBeInTheDocument();
-  const summary = screen.getByText('quiet x2').closest('summary')!;
-  fireEvent.click(summary);
-  expect(screen.getByText(data.rows[1].title)).toHaveAttribute('class', 'issue-title');
+  expect(container.querySelectorAll('.issues > ul > li')).toHaveLength(7);
+  expect(screen.getByText('Worker 5')).toBeInTheDocument();
 });
 it('hatches only proven overview tails and labels the state inside solid spans', () => {
   const row = { ...session, state: 'done' as const, started_at: 0, ended_at: 100, last_activity_at: 100 };
@@ -214,9 +231,8 @@ it.each([NaN, Infinity, -1])('omits invalid overview speed %s', tokens_per_s => 
   const { container } = render(<Metrics data={{ ...data, speed: [{
     model: 'invalid-speed', harness: 'codex', tokens_per_s, turns: 4, window_days: 7,
   }] }} now={data.now}/>);
-  const tile = [...container.querySelectorAll('.speed-tile')].find(tile => tile.textContent?.includes('invalid-speed'))!;
-  expect(tile).toHaveTextContent('no data');
-  expect(tile).toHaveTextContent('0 turns');
+  expect(container.querySelectorAll('.speed-tile')).toHaveLength(0);
+  expect(container.querySelector('.speed-missing')).toHaveTextContent('invalid-speed · no data');
 });
 
 it('shows a quiet history omission note only when older sessions were omitted', () => {
@@ -224,4 +240,50 @@ it('shows a quiet history omission note only when older sessions were omitted', 
   expect(screen.getByText('7 older sessions not shown')).toHaveClass('muted');
   rerender(<History rows={data.rows} now={data.now} opened={[]} omitted={0}/>);
   expect(screen.queryByText(/older sessions not shown/)).toBeNull();
+});
+
+it('shows quota headroom, observation age and readable per-window resets', () => {
+  const quota = { codex: { at: data.now - 60, reached: null, windows: [
+    { label: 'Short', used: 6, resets_at: data.now + 7200 },
+    { label: 'Weekly', used: 85, resets_at: data.now + 6 * 86400 + 20 * 3600 },
+  ] } };
+  const { container } = render(<QuotaLimits quota={quota} now={data.now}/>);
+  expect(screen.getByText('94% remaining')).toBeInTheDocument();
+  expect(screen.getByText('15% remaining')).toBeInTheDocument();
+  expect(screen.getAllByText('observed 1m 0s ago')).toHaveLength(2);
+  expect(screen.getByText('resets in 6d 20h')).toHaveAttribute('datetime');
+  expect(screen.getByText('resets in 2h 0m')).toHaveAttribute('title');
+  expect(container.querySelector('.limit-low')).toHaveTextContent('Weekly');
+  expect(container.querySelector('.limit-stale, .limit-unknown')).toBeNull();
+});
+it('distinguishes stale and missing quota evidence from low headroom, including passed resets', () => {
+  const { container, rerender } = render(<QuotaLimits quota={{ codex: {
+    at: data.now - 300, reached: null, windows: [{ label: 'Weekly', used: 85, resets_at: data.now + 86400 }],
+  } }} now={data.now}/>);
+  expect(container.querySelector('.limit-stale')).toHaveTextContent('Stale · observed 5m 0s ago');
+  expect(container.querySelector('.limit-low')).toBeNull();
+  rerender(<QuotaLimits quota={{ codex: { at: data.now, reached: null, windows: [
+    { label: 'Passed', used: 6, resets_at: data.now - 1 },
+    { label: 'Missing', used: NaN, resets_at: null },
+    { label: 'Zero', used: 0, resets_at: data.now + 60 },
+  ] } }} now={data.now}/>);
+  expect(container.querySelector('.limit-stale')).toHaveTextContent('Reset time passed; awaiting observation');
+  expect(container.querySelector('.limit-unknown')).toHaveTextContent('remaining unknown');
+  expect(container.querySelector('.limit-unknown progress')).toBeNull();
+  expect(screen.getByText('100% remaining')).toBeInTheDocument();
+  expect(screen.getByText('Reset time unknown')).toBeInTheDocument();
+  rerender(<QuotaLimits quota={{}} now={data.now}/>);
+  expect(screen.getByText('Limit data unavailable')).toBeInTheDocument();
+});
+it('shows measured median speed with its sample count and actual observation window', () => {
+  const { container, rerender } = render(<Metrics data={{ ...data, speed: [
+    { harness: 'codex', model: 'sampled', tokens_per_s: 12.5, turns: 1, window_days: 3 },
+    { harness: 'codex', model: 'empty', tokens_per_s: 0, turns: 0, window_days: 7 },
+  ] }} now={data.now}/>);
+  expect(screen.getByText('12.5 tokens/s median')).toBeInTheDocument();
+  expect(screen.getByText('1 turn · last 3 days')).toBeInTheDocument();
+  expect(container.querySelectorAll('.speed-tile')).toHaveLength(1);
+  expect(screen.queryByText('0.0 tokens/s median')).toBeNull();
+  rerender(<Metrics data={{ ...data, speed: [] }} now={data.now}/>);
+  expect(screen.getByText('No measured speed yet.')).toBeInTheDocument();
 });

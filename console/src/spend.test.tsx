@@ -29,6 +29,9 @@ it('renders a labeled daily chart, cached percentages, quota and grouping contro
   expect(screen.getByText('70.6%')).toBeInTheDocument();
   expect(screen.getByText('observed limit use, not cost')).toBeInTheDocument();
   expect(screen.getAllByRole('progressbar')[0]).toHaveAttribute('value', '38');
+  expect(screen.getByText('62% remaining')).toBeInTheDocument();
+  expect(screen.getAllByText('observed 1m 0s ago')).toHaveLength(2);
+  expect(screen.getByText('resets in 2h 0m')).toBeInTheDocument();
   expect(screen.getAllByRole('img')).toHaveLength(7);
   fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'role' } });
   expect(screen.getByRole('rowheader', { name: 'build' })).toBeInTheDocument();
@@ -42,5 +45,5 @@ it('renders empty usage and unavailable quota honestly', async () => {
   vi.spyOn(api, 'spend').mockResolvedValue({ ...fixture, rows: [], totals: { in: 0, cached: 0, out: 0, sessions: 0 } });
   render(<Spend overview={{ ...overview, quota: null } as Overview}/>);
   expect(await screen.findByText('No sessions in this period.')).toBeInTheDocument();
-  expect(screen.getByText('no limit data')).toBeInTheDocument();
+  expect(screen.getByText('Limit data unavailable')).toBeInTheDocument();
 });

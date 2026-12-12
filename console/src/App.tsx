@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { History, Issues, Metrics, SessionTree, Swimlanes, TimelineDefinitions } from './components';
 import { api } from './api';
 import { plural } from './polish';
-import { live } from './model';
+import { age, live } from './model';
 import { useClock, useConsoleData } from './polling';
 import { useOpened } from './storage';
 import { SessionView } from './SessionView';
@@ -69,22 +69,23 @@ function Sidebar({ current, running, rows, now, opened, loading, theme, version,
     </div>
   </aside>;
 }
-function OverviewPage({ data, running, now, opened }: {
+export function OverviewPage({ data, running, now, opened }: {
   data: Overview; running: SessionRow[]; now: number; opened: string[];
 }) {
   return <div className="page overview">
     <header className="page-header">
-      <p className="eyebrow">The delegate console</p><h1>Work, as it happens.</h1>
+      <h1>Now</h1>
       <p className="muted">
-        {running.length ? `${plural(running.length, 'worker')} running` : 'Nothing running'} · evidence from real sessions
+        {running.length ? `${plural(running.length, 'worker')} running or starting` : 'Nothing running'}
+        {' · '}snapshot {age(data.now, now)}
       </p>
     </header>
-    <Metrics data={data} now={now}/><Issues issues={data.issues} rows={data.rows}/><Swimlanes rows={data.rows} now={now}/>
-    <section className="workers"><h2>Running</h2>
-      {running.length ? <SessionTree rows={running} now={now} opened={opened}/> : <p className="muted">
-        {data.rows.length ? 'Nothing running. Open History to revisit a session.' : 'No sessions yet. Ask an agent to delegate something.'}
-      </p>}
+    <section className="workers" aria-label="Current workers">
+      {running.length ? <SessionTree rows={running} now={now} opened={opened} compact/> :
+        !data.rows.length && <p className="muted">No sessions yet. Ask your agent to delegate something.</p>}
     </section>
+    <Issues issues={data.issues} rows={data.rows}/><Metrics data={data} now={now}/>
+    <Swimlanes rows={data.rows} now={now}/>
     <History omitted={data.history_omitted} rows={data.rows} now={now} opened={opened}/>
   </div>;
 }

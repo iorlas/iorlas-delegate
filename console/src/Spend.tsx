@@ -1,7 +1,7 @@
 import { plural } from './polish';
 import { useEffect, useState } from 'react';
 import { api } from './api';
-import { age } from './model';
+import { QuotaLimits } from './components';
 import { Ledger } from './Ledger';
 import { startPolling } from './polling';
 import { calendarDays, groupSpend, percent, volume } from './spendModel';
@@ -29,7 +29,6 @@ export function Spend({ overview }: { overview: Overview }) {
   const daily = dates.map(day => groupSpend(data?.rows.filter(row => row.day === day) ?? [], by));
   const max = Math.max(1, ...daily.map(entries => entries.reduce((sum, entry) => sum + volume(entry), 0)));
   const total = data ? volume(data.totals) : 0;
-  const quota = overview.quota?.codex;
   return <div className="page spend">
     <header className="page-header"><p className="eyebrow">Tokens from every attempt</p><h1>Spend</h1>
       <p className="muted">Reported usage, including failed attempts. Input includes its cached portion.</p></header>
@@ -42,13 +41,7 @@ export function Spend({ overview }: { overview: Overview }) {
         <option value="model">Model</option><option value="role">Role</option><option value="owner_label">Owner</option>
       </select></label>
       <p>{data ? `${plural(data.totals.sessions, 'session')} · ${plural(total, 'reported token')}` : 'Loading spend…'}</p>
-    </div><section className="limit-block" aria-label="Codex quota"><h2>Codex quota</h2>
-      <p className="meta">observed limit use, not cost</p>
-      {quota?.windows.length ? <>{quota.windows.map(window => <label className="limit" key={window.label}>
-        {window.label} · {window.used}% used
-        <progress aria-label={`Codex ${window.label} used`} max="100" value={window.used}/>
-      </label>)}<small>reported {age(quota.at, overview.now)}</small></> : <p>no limit data</p>}
-    </section></div>
+    </div><QuotaLimits quota={overview.quota} now={overview.now} heading="Codex quota"/></div>
     <div role="status">{error && <p className="notice warn">Spend disconnected. Showing last known data; retrying.</p>}</div>
     <section aria-label="Daily token chart"><h2>Tokens by day</h2>
       <p className="meta">Solid: uncached input + output. Lighter: cached input. Scale starts at zero.</p>

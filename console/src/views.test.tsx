@@ -111,3 +111,56 @@ it('limits header problems to three until expanded, with keyboard-focusable cont
     expect(control.tabIndex).toBe(0); control.focus(); expect(control).toHaveFocus();
   }
 });
+
+it('places finished answers and failure recovery before the brief and activity', () => {
+  const { container, rerender } = render(<SessionView session={{ ...session, state: 'done', answer: 'The full result' }}
+    overview={overview} now={overview.now} disconnected={false}/>);
+  const reading = container.querySelector('.reading')!;
+  expect(reading.firstElementChild).toHaveAttribute('aria-label', 'Terminal outcome');
+  expect(reading.firstElementChild).toHaveTextContent('The full result');
+  expect(screen.getByRole('button', { name: 'Copy answer' })).toBeInTheDocument();
+  rerender(<SessionView session={{ ...session, state: 'failed', answer: '', problems: ['Recorded failure reason'] }}
+    overview={overview} now={overview.now} disconnected={false}/>);
+  expect(reading.firstElementChild).toHaveTextContent('Recorded failure reason');
+  expect(reading.firstElementChild).toHaveTextContent('ask your calling agent to retry or continue');
+});
+
+it('preserves live reading position, focus and selection through appended activity and completion', () => {
+  const running = { ...session, state: 'running' as const, answer: '', ended_at: null };
+  const { container, rerender } = render(<SessionView session={running}
+    overview={overview} now={overview.now} disconnected={false}/>);
+  const scroll = container.querySelector('.conversation') as HTMLElement;
+  Object.defineProperties(scroll, { scrollHeight: { configurable: true, value: 2000 }, clientHeight: { value: 500 } });
+  const card = container.querySelector('.command')!;
+  // The first visible card is the scroll anchor; completion inserts an outcome above it.
+  vi.spyOn(card, 'getBoundingClientRect').mockReturnValue({ top: 20, bottom: 100 } as DOMRect);
+  scroll.scrollTop = 100; fireEvent.scroll(scroll);
+  const summary = card.querySelector('summary')!; summary.focus();
+  const range = document.createRange(); range.selectNodeContents(summary);
+  window.getSelection()!.removeAllRanges(); window.getSelection()!.addRange(range);
+  const selected = window.getSelection()!.toString();
+  const updated = { ...running, next: running.next + 1, activity: [...running.activity,
+    { n: 999, k: 'message' as const, s: 'finished' as const, at: overview.now, t: 'New recorded activity' }] };
+  rerender(<SessionView session={updated} overview={overview} now={overview.now} disconnected={false}/>);
+  expect(scroll.scrollTop).toBe(100);
+  vi.mocked(card.getBoundingClientRect).mockReturnValue({ top: 320, bottom: 400 } as DOMRect);
+  rerender(<SessionView session={{ ...updated, state: 'done', answer: 'Finished answer' }}
+    overview={overview} now={overview.now} disconnected={false}/>);
+  expect(scroll.scrollTop).toBe(400);
+  expect(summary).toHaveFocus(); expect(window.getSelection()!.toString()).toBe(selected);
+  expect(container.querySelector('.session-view > [role="status"]')).toHaveTextContent('Worker done. Outcome is available at the top.');
+  fireEvent.keyDown(window, { key: 'End', shiftKey: true }); expect(scroll.scrollTop).toBe(400);
+});
+
+it('follows appended live activity only while the reader is at the bottom', () => {
+  const running = { ...session, state: 'running' as const, ended_at: null };
+  const { container, rerender } = render(<SessionView session={running}
+    overview={overview} now={overview.now} disconnected={false}/>);
+  const scroll = container.querySelector('.conversation') as HTMLElement;
+  Object.defineProperties(scroll, { scrollHeight: { configurable: true, value: 2000 }, clientHeight: { value: 500 } });
+  scroll.scrollTop = 1500; fireEvent.scroll(scroll);
+  Object.defineProperty(scroll, 'scrollHeight', { value: 2300 });
+  rerender(<SessionView session={{ ...running, next: running.next + 1, activity: [...running.activity] }}
+    overview={overview} now={overview.now} disconnected={false}/>);
+  expect(scroll.scrollTop).toBe(2300);
+});
