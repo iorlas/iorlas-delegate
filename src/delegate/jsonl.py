@@ -1,16 +1,11 @@
 """Complete JSON object lines with physical line offsets; torn tails are retried."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from .registry import Record
+from typing import Any
 
 
-def complete_records(path: Path, after: int = 0) -> tuple[list[tuple[int, Record]], int]:
+def complete_records(path: Path, after: int = 0) -> tuple[list[tuple[int, dict[str, Any]]], int]:
     try:
         lines = path.read_bytes().split(b"\n")
     except FileNotFoundError:

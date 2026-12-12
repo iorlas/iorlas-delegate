@@ -22,7 +22,9 @@ class ObservedPi(agent.PiHarness):
     secret_event: type = object
 
 
-def make(name: str, env: Mapping[str, str], root: Path | None = None) -> agent.Harness:
+def make(
+    name: str, env: Mapping[str, str], root: Path | None = None
+) -> agent.Harness:
     if name in PROFILES:
         return agent.OpenCodeHarness(PROFILES[name], root=root, env=env)
     if name == "codex":

@@ -2,30 +2,18 @@
 
 import os
 import subprocess
-from collections.abc import Mapping
 from itertools import islice
 from pathlib import Path
-from typing import TypedDict
+from typing import Any
 
 from .process import invoke
 
 IGNORED = {".git", "node_modules", "__pycache__", ".venv"}
 FILE_CAP = 20_000
 
-type FileStamp = tuple[int, int] | tuple[str, tuple[int, int] | None]
 
-
-class Snapshot(TypedDict, total=False):
-    head: str | None
-    branch: str | None
-    unavailable: str | None
-    files: dict[str, FileStamp]
-    files_capped: bool
-    files_unavailable: str | None
-
-
-def snapshot(cwd: str, *, files: bool = False) -> Snapshot:
-    result = _metadata(cwd)
+def snapshot(cwd: str, *, files: bool = False) -> dict[str, Any]:
+    result: dict[str, Any] = _metadata(cwd)
     if files:
         try:
             root = next((p for p in (Path(cwd), *Path(cwd).parents) if (p / ".git").exists()), None)
@@ -37,7 +25,7 @@ def snapshot(cwd: str, *, files: bool = False) -> Snapshot:
     return result
 
 
-def _metadata(cwd: str) -> Snapshot:
+def _metadata(cwd: str) -> dict[str, str | None]:
     try:
         root = next(p for p in (Path(cwd), *Path(cwd).parents) if (p / ".git").exists())
         dot = root / ".git"
@@ -78,25 +66,10 @@ def _cwd_files(cwd: Path):
 
 
 def _git_files(root: Path, cwd: Path):
-    status = invoke(
-        subprocess.run,
-        [
-            "git",
-            "-c",
-            "core.fsmonitor=false",
-            "-C",
-            str(root),
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--untracked-files=all",
-            "--",
-            str(cwd.relative_to(root)),
-        ],
-        env=dict(os.environ, GIT_OPTIONAL_LOCKS="0"),
-        capture_output=True,
-        check=True,
-        timeout=10,
+    status = invoke(subprocess.run,
+        ["git", "-c", "core.fsmonitor=false", "-C", str(root), "status", "--porcelain=v1", "-z", "--untracked-files=all",
+         "--", str(cwd.relative_to(root))],
+        env=dict(os.environ, GIT_OPTIONAL_LOCKS="0"), capture_output=True, check=True, timeout=10,
     )
     records = iter(os.fsdecode(status.stdout).split("\0"))
     for record in records:
@@ -111,19 +84,16 @@ def _git_files(root: Path, cwd: Path):
                 yield name, (state, stamp)
 
 
-def refs_changed(before: Mapping[str, object], after: Mapping[str, object]) -> bool:
-    return (
-        before.get("unavailable") is None
-        and after.get("unavailable") is None
-        and any(before.get(key) != after.get(key) for key in ("head", "branch"))
+def refs_changed(before: dict, after: dict) -> bool:
+    return before.get("unavailable") is None and after.get("unavailable") is None and any(
+        before.get(key) != after.get(key) for key in ("head", "branch")
     )
 
 
-def change_problems(before: Mapping[str, object], after: Mapping[str, object]) -> list[str]:
+def change_problems(before: dict, after: dict) -> list[str]:
     """Report observations without assigning blame or changing the worker outcome."""
-    old_raw, new_raw = before.get("files"), after.get("files")
-    old = {str(k): v for k, v in old_raw.items()} if isinstance(old_raw, dict) else dict[str, object]()
-    new = {str(k): v for k, v in new_raw.items()} if isinstance(new_raw, dict) else dict[str, object]()
+    old: dict = before.get("files") or {}
+    new: dict = after.get("files") or {}
     paths = set(old) | set(new)
     if before.get("files_capped") or after.get("files_capped"):
         paths = set(old) & set(new)

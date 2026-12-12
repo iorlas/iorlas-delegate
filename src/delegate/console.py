@@ -5,40 +5,23 @@ import math
 import threading
 import time
 from collections import defaultdict
-from collections.abc import Sequence
 from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 from statistics import median
-from typing import cast
 
 from any_agent import RolloutTurn, rollout_turns
 from any_agent.activity import decode
 
 from . import evidence, quota
-from .console_types import ActivitySummary, ConsoleRow, Counts, Overview, Spend, SpendGroup, SpendRow
 from .jsonl import complete_records
-from .registry import Record, Registry, Session, owner_label, token_counts, usage
+from .registry import Record, Registry, owner_label, token_counts, usage
 
 ACTIVE = {"running", "launching"}
 DAY = 86400
 FIELDS = (
-    "session_id",
-    "parent_id",
-    "title",
-    "state",
-    "host",
-    "harness",
-    "model",
-    "actual_model",
-    "requested",
-    "effort",
-    "role",
-    "created_at",
-    "started_at",
-    "ended_at",
-    "harness_version",
-    "harness_update",
+    "session_id", "parent_id", "title", "state", "host", "harness", "model", "actual_model", "requested", "effort", "role",
+    "created_at", "started_at", "ended_at", "harness_version", "harness_update",
 )
 
 
@@ -57,7 +40,7 @@ def activity(path: Path, after: int = 0) -> tuple[list[Record], int]:
 
 
 @lru_cache(maxsize=1024)
-def activity_summary(path: Path, signature: tuple[int, int]) -> ActivitySummary:
+def activity_summary(path: Path, signature: tuple[int, int]) -> Record:
     """Only a compact summary is retained, keyed by activity mtime and size, rather than every session's full log."""
     items, _ = activity(path)
     finished = evidence.finished_commands(items)
@@ -80,8 +63,8 @@ def rollout(path: Path, signature: tuple[int, int]) -> tuple[RolloutTurn, ...]:
     return rollout_turns(path)
 
 
-def turns(row: Session) -> tuple[RolloutTurn, ...]:
-    path = (row.get("transcript") or {"path": None, "unavailable": None})["path"]
+def turns(row: Record) -> tuple[RolloutTurn, ...]:
+    path = row.get("transcript", {}).get("path")
     if row.get("harness") != "codex" or not path:
         return ()
     try:
@@ -90,11 +73,11 @@ def turns(row: Session) -> tuple[RolloutTurn, ...]:
         return ()
 
 
-def speed(rows: list[Session], now: float) -> list[Record]:
+def speed(rows: list[Record], now: float) -> list[Record]:
     samples: dict[tuple[str, str], list[float]] = defaultdict(list)
     seen = set()
     for row in rows:
-        path = (row.get("transcript") or {"path": None, "unavailable": None})["path"]
+        path = row.get("transcript", {}).get("path")
         if not path or path in seen:
             continue
         seen.add(path)  # resumed workers can refer to the same growing rollout
@@ -102,17 +85,15 @@ def speed(rows: list[Session], now: float) -> list[Record]:
             if now - 7 * DAY <= turn.at <= now and turn.duration and turn.usage.output is not None:
                 model = turn.model or row.get("actual_model") or row.get("model") or "default"
                 samples[(model, row["harness"])].append(turn.usage.output / turn.duration)
-    return [
-        {"model": model, "harness": harness, "tokens_per_s": median(values), "turns": len(values), "window_days": 7}
-        for (model, harness), values in sorted(samples.items())
-    ]
+    return [{"model": model, "harness": harness, "tokens_per_s": median(values), "turns": len(values), "window_days": 7}
+            for (model, harness), values in sorted(samples.items())]
 
 
-def spend_counts(values: list[Counts]) -> Counts:
+def spend_counts(values: list[Record]) -> Record:
     """Sum observations for aggregation views without changing session/attempt null propagation."""
-    result: Counts = {"in": None, "cached": None, "out": None, "usage_incomplete": None}
+    result = {}
     for field in ("in", "cached", "out"):
-        known = [count for value in values if (count := value[field]) is not None]
+        known = [value[field] for value in values if value[field] is not None]
         result[field] = sum(known) if known or not values else None
     missing = any(value[field] is None for value in values for field in ("in", "cached", "out"))
     markers = [value["usage_incomplete"] for value in values]
@@ -120,37 +101,14 @@ def spend_counts(values: list[Counts]) -> Counts:
     return result
 
 
-def spend_rows(groups: dict[tuple[str, ...], SpendGroup]) -> list[SpendRow]:
-    rows: list[SpendRow] = []
-    for key in sorted(groups):
-        group = groups[key]
-        counts = spend_counts(group["usages"])
-        rows.append(
-            {
-                "day": group["day"],
-                "role": group["role"],
-                "model": group["model"],
-                "harness": group["harness"],
-                "owner_label": group["owner_label"],
-                "sessions": group["sessions"],
-                "unknown_sessions": len(group["unknown_sessions"]),
-                "in": counts["in"],
-                "cached": counts["cached"],
-                "out": counts["out"],
-                "usage_incomplete": counts["usage_incomplete"],
-            }
-        )
-    return rows
-
-
 class Data:
     def __init__(self, registry: Registry) -> None:
         self.registry = registry
-        self.cached: list[Session] = []
+        self.cached: list[Record] = []
         self.refreshed = float("-inf")
         self.mutex = threading.Lock()
 
-    def sessions(self) -> list[Session]:
+    def sessions(self) -> list[Record]:
         """Overview and spend share one short-lived registry snapshot, including attempt usage."""
         with self.mutex:
             now = time.monotonic()
@@ -159,12 +117,12 @@ class Data:
                 self.refreshed = now
             return self.cached
 
-    def spend(self, days: int = 30) -> Spend:
+    def spend(self, days: int = 30) -> Record:
         now = time.time()
         days = max(1, min(30, days))
         today = datetime.fromtimestamp(now).date()
         since = today - timedelta(days=days - 1)
-        groups: dict[tuple[str, ...], SpendGroup] = {}
+        groups: dict[tuple[str, ...], Record] = {}
         sessions = 0
         usages = []
         unknown_sessions = set()
@@ -177,36 +135,17 @@ class Data:
             seen = set()
             session_values = []
             for attempt in session.get("attempts") or [session]:
-                key = (
-                    day.isoformat(),
-                    session.get("role") or "unknown",
-                    attempt.get("actual_model") or attempt.get("model") or "default",
-                    attempt["harness"],
-                    owner_label(session),
-                )
-                row = groups.setdefault(
-                    key,
-                    {
-                        "day": key[0],
-                        "role": key[1],
-                        "model": key[2],
-                        "harness": key[3],
-                        "owner_label": key[4],
-                        "sessions": 0,
-                        "usages": [],
-                        "unknown_sessions": set(),
-                    },
-                )
+                key = (day.isoformat(), session.get("role") or "unknown",
+                       attempt.get("actual_model") or attempt.get("model") or "default",
+                       attempt["harness"], owner_label(session))
+                row = groups.setdefault(key, dict(zip(("day", "role", "model", "harness", "owner_label"), key, strict=True))
+                                        | {"sessions": 0, "usages": [], "unknown_sessions": set()})
                 if key not in seen:
                     row["sessions"] += 1
                     seen.add(key)
                 used = usage(attempt)
-                counts: Counts = {
-                    "in": used.input if used else None,
-                    "cached": used.cached if used else None,
-                    "out": used.output if used else None,
-                    "usage_incomplete": used.incomplete if used else True,
-                }
+                counts = token_counts(used) if used is not None else dict.fromkeys(("in", "cached", "out"))
+                counts["usage_incomplete"] = used.incomplete if used is not None else True
                 if any(counts[field] is None for field in ("in", "cached", "out")):
                     row["unknown_sessions"].add(sessions)
                     unknown_sessions.add(sessions)
@@ -216,57 +155,47 @@ class Data:
             known = spend_counts(session_values)
             if known["in"] is not None or known["out"] is not None:
                 session_volumes.append((known["in"] or 0) + (known["out"] or 0))
-        rows = spend_rows(groups)
+        rows = []
+        for key in sorted(groups):
+            row = groups[key].copy()
+            row["unknown_sessions"] = len(row["unknown_sessions"])
+            counts = spend_counts(row.pop("usages"))
+            rows.append(row | counts)
         total = spend_counts(usages)
-        return {
-            "now": now,
-            "days": days,
-            "calendar_days": [(since + timedelta(days=i)).isoformat() for i in range(days)],
-            "period_start": datetime.combine(since, datetime.min.time()).timestamp(),
-            "rows": rows,
-            "totals": {
-                "in": total["in"],
-                "cached": total["cached"],
-                "out": total["out"],
-                "usage_incomplete": total["usage_incomplete"],
-                "sessions": sessions,
-                "unknown_sessions": len(unknown_sessions),
-                "top_session_tokens": sorted(session_volumes, reverse=True)[:3],
-            },
-        }
+        return {"now": now, "days": days, "calendar_days": [(since + timedelta(days=i)).isoformat() for i in range(days)],
+                "period_start": datetime.combine(since, datetime.min.time()).timestamp(), "rows": rows,
+                "totals": total | {"sessions": sessions, "unknown_sessions": len(unknown_sessions),
+                                   "top_session_tokens": sorted(session_volumes, reverse=True)[:3]}}
 
-    def file(self, row: Session, name: str) -> Path:
+    def file(self, row: Record, name: str) -> Path:
         return self.registry.safe(Path(row["session_dir"]) / name)
 
-    def brief(self, row: Session, limit: int = 32000) -> str:
+    def brief(self, row: Record, limit: int = 32000) -> str:
         try:
             with self.file(row, "brief.txt").open() as stream:
                 return stream.read(limit)
         except FileNotFoundError:
             return ""
 
-    def summary(self, row: Session) -> ActivitySummary:
+    def summary(self, row: Record) -> Record:
         path = self.file(row, "activity.jsonl")
         return activity_summary(path, stamp(path))
 
-    def row(self, raw: Session) -> ConsoleRow:
+    def row(self, raw: Record) -> Record:
         summary = self.summary(raw)
         tokens = raw.get("tokens") or {}
-        return {
-            **cast(ConsoleRow, {key: raw.get(key) for key in FIELDS}),
-            "owner_label": owner_label(raw),
-            "title": raw.get("title") or self.brief(raw, 60),
+        return {key: raw.get(key) for key in FIELDS} | {
+            "owner_label": owner_label(raw), "title": raw.get("title") or self.brief(raw, 60),
             "stop_requested": bool(raw.get("stop_requested")),
             "last_activity_at": summary["last_activity_at"] or raw.get("started_at") or raw["created_at"],
             "usage_incomplete": raw.get("usage_incomplete"),
             "tokens": {key: tokens.get(key) for key in ("in", "cached", "out")} if any(v is not None for v in tokens.values()) else None,
             "commands": summary["commands"],
-            "problems": (
-                ([evidence.failure_text(raw["outcome"])] if raw.get("outcome") else []) + (raw.get("problems") or summary["problems"])
-            )[:5],
+            "problems": (([evidence.failure_text(raw["outcome"])] if raw.get("outcome") else [])
+                         + (raw.get("problems") or summary["problems"]))[:5],
         }
 
-    def overview(self) -> Overview:
+    def overview(self) -> Record:
         now = time.time()
         raw = self.sessions()
         history = [r for r in raw if r["state"] not in ACTIVE and r["created_at"] >= now - 30 * DAY]
@@ -275,37 +204,22 @@ class Data:
         omitted = max(0, len(history) - 500)
         rows = [self.row(r) for r in selected]
         limits = quota.snapshot() or None
-        return {
-            "now": now,
-            "root": str(self.registry.root),
-            "quota": limits,
-            "rows": rows,
-            "history_truncated": omitted > 0,
-            "history_omitted": omitted,
-            "speed": speed(raw, now),
-            "issues": issues(rows, [self.summary(r) for r in selected], limits, now),
-        }
+        return {"now": now, "root": str(self.registry.root), "quota": limits, "rows": rows,
+                "history_truncated": omitted > 0, "history_omitted": omitted,
+                "speed": speed(raw, now), "issues": issues(rows, [self.summary(r) for r in selected], limits, now)}
 
-    def session(self, session: str, after: int = 0) -> ConsoleRow:
+    def session(self, session: str, after: int = 0) -> Record:
         scoped, directory = self.registry.locate(session)
         raw = scoped.status(directory.name)
         path = scoped.file(directory, "result.json")
         result = json.loads(path.read_text()) if path.exists() else {}
         items, next_line = activity(self.file(raw, "activity.jsonl"), after)
-        return {
-            **self.row(raw),
-            "brief": self.brief(raw),
-            "answer": result.get("summary", {}).get("text") or "",
-            "activity": [activity_item(item) for item in items],
-            "next": next_line,
-            "capped": bool(result.get("activity_capped")),
-            "transcript": raw["transcript"],
-            "session_dir": raw["session_dir"],
-            "turns": [
-                {"at": t.at, **token_counts(t.usage), "model": t.model, "duration": t.duration, "usage_incomplete": t.incomplete}
-                for t in turns(raw)
-            ],
-            "attempts": raw["attempts"],
+        return self.row(raw) | {
+            "brief": self.brief(raw), "answer": result.get("summary", {}).get("text") or "",
+            "activity": [activity_item(item) for item in items], "next": next_line,
+            "capped": bool(result.get("activity_capped")), "transcript": raw["transcript"],
+            "session_dir": raw["session_dir"], "turns": [{"at": t.at, **token_counts(t.usage), "model": t.model,
+                       "duration": t.duration, "usage_incomplete": t.incomplete} for t in turns(raw)], "attempts": raw["attempts"],
         }
 
 
@@ -321,12 +235,10 @@ def activity_item(raw: Record) -> Record:
     return item
 
 
-def issues(
-    rows: Sequence[ConsoleRow], summaries: Sequence[ActivitySummary], limits: dict[str, quota.Reading] | None, now: float
-) -> list[Record]:
-    found: list[Record] = []
+def issues(rows: list[Record], summaries: list[Record], limits: Record | None, now: float) -> list[Record]:
+    found = []
     inputs: dict[str, list[float]] = defaultdict(list)
-    owners: dict[str, list[ConsoleRow]] = defaultdict(list)
+    owners: dict[str, list[Record]] = defaultdict(list)
     for row in rows:
         if row["tokens"] and row["tokens"].get("in") is not None:
             inputs[row.get("actual_model") or row["model"]].append(row["tokens"]["in"])
@@ -341,23 +253,17 @@ def issues(
         checks = {
             "quiet": row["state"] == "running" and now - row["last_activity_at"] >= 120,
             "failing": commands["total"] >= 4 and commands["failed"] / commands["total"] >= 0.25,
-            "denied": "denied" in summary["reasons"],
-            "crashed": "crashed" in summary["reasons"],
+            "denied": "denied" in summary["reasons"], "crashed": "crashed" in summary["reasons"],
             "expensive": incoming >= 1_000_000 and incoming > 3 * baseline,
         }
-        labels = {
-            "quiet": "No activity for 2 min",
-            "failing": "At least 25% of commands failed",
-            "denied": "Sandbox denial",
-            "crashed": "Command crashed",
-            "expensive": f"{incoming / 1_000_000:.1f}M in, {multiple:.1f}x the {model} median",
-        }
+        labels = {"quiet": "No activity for 2 min", "failing": "At least 25% of commands failed", "denied": "Sandbox denial",
+                  "crashed": "Command crashed", "expensive": f"{incoming / 1_000_000:.1f}M in, {multiple:.1f}x the {model} median"}
         found.extend({"session": row["session_id"], "kind": kind, "text": labels[kind]} for kind, match in checks.items() if match)
     for group in owners.values():
         if len(group) >= 10:
             newest = max(group, key=lambda row: row["created_at"])
             found.append({"session": newest["session_id"], "kind": "spawns", "text": "10 or more sessions from one owner in 10 min"})
-    for window in ((limits or {}).get("codex") or {"at": 0, "reached": None, "windows": []})["windows"]:
+    for window in (limits or {}).get("codex", {}).get("windows", []):
         if window["used"] >= 80:
             found.append({"session": "", "kind": "limit", "text": f"Codex {window['label']} limit {window['used']:g}% used"})
     return found

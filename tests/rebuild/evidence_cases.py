@@ -13,7 +13,6 @@ import any_agent as agent
 from any_agent import events
 
 from delegate import console, evidence
-from delegate.records import Outcome, Session
 from delegate.registry import Record, Registry, Request
 from delegate.server import Server, describe, recent, session_line
 from delegate.worker import ActivitySink, execute
@@ -193,7 +192,7 @@ class Evidence(unittest.TestCase):
         self.assertEqual(row["turns"], 4)
         self.assertIn(" · 3.4M in (92% cached) / 44k out", describe(row))
         self.assertIn(" · problems: 1 of 2 commands failed; sandbox denial", describe(row))
-        self.assertNotIn("problems:", describe(Session(row, state="running")))
+        self.assertNotIn("problems:", describe(Record(row, state="running")))
 
     def test_unknown_and_zero_tokens(self):
         cases: list[tuple[dict[str, int | None], str]] = [
@@ -212,7 +211,7 @@ class Evidence(unittest.TestCase):
     def test_policy_failure_detail_reaches_sessions_and_console(self):
         detail = "output redirection or command substitution"
         for reason, label in evidence.STOP_LABELS.items():
-            outcome: Outcome = {"reason": reason, "detail": detail, "source": "ours"}
+            outcome: Record = {"reason": reason, "detail": detail, "source": "ours"}
             self.registry.finish(self.directory, {"state": "failed", "outcome": outcome})
             row = self.registry.status(self.directory.name)
             expected = f"{label}: {detail}"
@@ -221,7 +220,7 @@ class Evidence(unittest.TestCase):
 
     def test_retention_boundary_order_cap_scope_and_metadata(self):
         now = 2000000
-        base: Session = {
+        base: Record = {
             "state": "done",
             "harness": "claude",
             "model": "m",
@@ -230,10 +229,10 @@ class Evidence(unittest.TestCase):
             "session_dir": "/fixture",
             "title": "fixture",
         }
-        rows = [Session(base, session_id=str(i), created_at=now - i) for i in range(45)]
-        boundary = Session(base, session_id="boundary", created_at=now - 7 * 86400)
-        old = Session(base, session_id="old", created_at=now - 7 * 86400 - 1)
-        other = Session(base, session_id="other", parent_id="other_parent", created_at=now + 1)
+        rows = [Record(base, session_id=str(i), created_at=now - i) for i in range(45)]
+        boundary = Record(base, session_id="boundary", created_at=now - 7 * 86400)
+        old = Record(base, session_id="old", created_at=now - 7 * 86400 - 1)
+        other = Record(base, session_id="other", parent_id="other_parent", created_at=now + 1)
         with patch("delegate.server.time.time", return_value=now):
             self.assertEqual(recent([old, boundary]), ([boundary], 1))
             server = Server()
@@ -255,7 +254,7 @@ class Evidence(unittest.TestCase):
                 self.assertIn("No sessions\n+1 older; scope=all for more", server.perform("sessions", {}, [old])[1])
 
     def test_list_rows_keep_only_compact_diagnostics(self):
-        row = Session(
+        row = Record(
             self.registry.status(self.directory.name),
             state="done",
             title="Check\n  output",
@@ -269,12 +268,12 @@ class Evidence(unittest.TestCase):
         self.assertEqual(line, f"{self.directory.name[:8]} done resolved · Check output · 3.4M in / 44k out · " + "x" * 60)
         self.assertNotIn("/fixture", line)
         self.assertNotIn("second problem", line)
-        failed = Session(row, state="failed", outcome={"reason": "read_only", "detail": "long detail"})
+        failed = Record(row, state="failed", outcome={"reason": "read_only", "detail": "long detail"})
         self.assertEqual(session_line(failed).split(" · ")[-1], "read_only")
         self.assertIn("Commands may already have executed", describe(failed))
 
     def test_repeated_failures_stay_terse_in_tool_results(self):
-        row = Session(
+        row = Record(
             self.registry.status(self.directory.name),
             state="failed",
             title="Review changes",
@@ -284,7 +283,7 @@ class Evidence(unittest.TestCase):
             full_answer="/fixture/result.json",
             transcript={"path": "/fixture/transcript.jsonl"},
         )
-        rows = [Session(row, session_id=f"{i:032x}", created_at=row["created_at"] - i) for i in range(40)]
+        rows = [Record(row, session_id=f"{i:032x}", created_at=row["created_at"] - i) for i in range(40)]
         server = Server()
         with (
             patch.object(server.web, "start"),

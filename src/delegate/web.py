@@ -12,10 +12,9 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Mapping
 from contextlib import closing
 from pathlib import Path
-from typing import TypedDict, cast, override
+from typing import Any, override
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from atomic_io import atomic_write_json
@@ -53,15 +52,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raise TypeError("handler outside Loopback")
         return self.server
 
-    def reply(self, code: int, value: object, mime: str = "application/json") -> None:
-        if isinstance(value, bytes):
-            body = value
-        elif mime == "application/json":
-            body = json.dumps(value).encode()
-        elif isinstance(value, str):
-            body = value.encode()
-        else:
-            raise TypeError("non-JSON response must be text or bytes")
+    def reply(self, code: int, value: Any, mime: str = "application/json") -> None:
+        body = value if isinstance(value, bytes) else (json.dumps(value) if mime == "application/json" else value).encode()
         self.send_response(code)
         for key, val in {
             "Content-Type": mime,
@@ -168,7 +160,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.reply(400, {"error": str(exc)})
 
     @override
-    def log_message(self, format: str, *args: object) -> None:
+    def log_message(self, format: str, *args: Any) -> None:
         pass
 
 
@@ -229,18 +221,9 @@ def reachable(url: str, registry: Registry) -> bool:
         return False
 
 
-class SavedWeb(TypedDict, total=False):
-    port: int
-    version: list[int]
-    identity: dict[str, object]
-
-
-def saved(registry: Registry) -> SavedWeb:
+def saved(registry: Registry) -> dict[str, Any]:
     try:
-        value = json.loads(state_file(registry).read_text())
-        if not isinstance(value, dict):
-            raise ValueError("web state must be an object")
-        return cast(SavedWeb, value)
+        return json.loads(state_file(registry).read_text())
     except (OSError, ValueError):
         return {}
 
@@ -250,12 +233,9 @@ def saved_url(registry: Registry) -> str:
     return f"http://127.0.0.1:{port}/" if port else ""
 
 
-def replace_server(raw: Mapping[str, object]) -> None:
+def replace_server(raw: dict[str, Any]) -> None:
     """Signal only the recorded process, and require its exit before replacement."""
-    pid, pgid, start, boot = (raw[name] for name in ("pid", "pgid", "start", "boot"))
-    if not isinstance(pid, int) or not isinstance(pgid, int) or not isinstance(start, str) or not isinstance(boot, str):
-        raise ValueError("invalid page server process identity")
-    owned = OwnedProcess(pid, pgid, start, boot)
+    owned = OwnedProcess(**raw)
     seen = observe_owned(owned).kind
     if seen == "gone":
         return
@@ -283,14 +263,14 @@ class Manage:
             live = bool(url) and reachable(url, self.registry)
         if not live:
             env = dict(os.environ, DELEGATE_DATA_DIR=str(self.registry.root), PYTHONPATH=str(Path(__file__).resolve().parents[1]))
-            invoke(
-                subprocess.Popen,
+            invoke(subprocess.Popen,
                 [sys.executable, "-B", "-m", "delegate.web"],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 env=env,
                 start_new_session=True,
+                close_fds=True,
             )
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline:

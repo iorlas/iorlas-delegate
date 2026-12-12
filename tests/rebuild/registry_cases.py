@@ -24,12 +24,11 @@ from stream_proc import ProcessObservation
 
 from delegate.__main__ import main
 from delegate.process import invoke
-from delegate.records import ProcessIdentity
 from delegate.registry import Record, Registry, Request
 from delegate.worker import ActivitySink, execute, stop
 
 ROOT = Path(__file__).resolve().parents[2]
-IDENTITY: ProcessIdentity = {"pid": 7654321, "pgid": 7654321, "start": "123.456", "boot": "previous-boot"}
+IDENTITY: Record = {"pid": 7654321, "pgid": 7654321, "start": "123.456", "boot": "previous-boot"}
 
 
 class MachineRegistry(unittest.TestCase):

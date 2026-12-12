@@ -8,10 +8,9 @@ import re
 import threading
 import time
 import uuid
-from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Literal, Unpack, cast
+from typing import Any, Literal
 
 from any_agent import Summary, Usage, sum_usage
 from app_dirs import data_dir
@@ -21,13 +20,12 @@ from stream_proc import OwnedProcess, inspect_process, observe_owned
 
 from . import harnesses
 from .jsonl import complete_records
-from .records import ProcessIdentity, Record, Session, Tokens
 
 State = Literal["launching", "running", "done", "failed", "stopped", "interrupted", "unknown"]
 TERMINAL = ("done", "failed", "stopped", "interrupted")  # nothing more will happen; `unknown` is neither terminal nor active
 ANSWER = 4000
-Activities = list[Record]
-Records = list[Session]  # `Registry.list` shadows the builtin inside the class body
+Record = dict[str, Any]
+Records = list[Record]  # `Registry.list` shadows the builtin inside the class body
 _MUTEX = threading.RLock()
 COMPONENT = re.compile(r"[A-Za-z0-9_-]{1,160}")
 
@@ -41,44 +39,34 @@ def host_kind() -> str:
     return "Claude" if os.environ.get("CLAUDE_CODE_SESSION_ID") else "Codex" if os.environ.get("CODEX_THREAD_ID") else "Unknown"
 
 
-def owner_label(row: Session) -> str:
+def owner_label(row: Record) -> str:
     """The owning session as a person reads it: the name the caller gave, else host, folder and short id."""
     return row.get("owner") or f"{row.get('host') or 'Unknown'} · {Path(row.get('cwd') or '.').name} · {str(row['parent_id'])[:6]}"
 
 
-def unreported(row: Session, since: float) -> bool:
+def unreported(row: Record, since: float) -> bool:
     ended = row.get("ended_at") or row.get("interrupted_at")
     return bool(row["state"] in TERMINAL and ended and ended > since and ended >= time.time() - 7 * 86400 and not row["reported"])
 
 
-def usage(result: Session) -> Usage | None:
-    return Summary(
-        res={"tokens": result["tokens"], "usage_incomplete": result.get("usage_incomplete")}
-        if "tokens" in result
-        else result.get("summary", {}).get("res", {})
-    ).usage()
+def usage(result: Record) -> Usage | None:
+    return Summary(res={"tokens": result["tokens"], "usage_incomplete": result.get("usage_incomplete")}
+                   if "tokens" in result else result.get("summary", {}).get("res", {})).usage()
 
 
-def token_counts(used: Usage) -> Tokens:
+def token_counts(used: Usage) -> Record:
     return {"in": used.input, "cached": used.cached, "out": used.output}
 
 
-def total_usage(result: Session) -> Usage:
+def total_usage(result: Record) -> Usage:
     return sum_usage(usage(attempt) for attempt in result.get("attempts") or [result])
 
 
-def attempt_rows(result: Session) -> Records:
-    return [
-        {
-            "harness": a.get("harness", ""),
-            "model": a.get("actual_model") or a.get("model") or "default",
-            "state": a.get("state", ""),
-            "reason": (a.get("outcome") or {}).get("reason"),
-            "tokens": token_counts(usage(a) or Usage()),
-            "usage_incomplete": (usage(a) or Usage()).incomplete,
-        }
-        for a in result.get("attempts", [])
-    ]
+def attempt_rows(result: Record) -> Records:
+    return [{"harness": a.get("harness"), "model": a.get("actual_model") or a.get("model") or "default",
+             "state": a.get("state"), "reason": (a.get("outcome") or {}).get("reason"),
+             "tokens": token_counts(usage(a) or Usage()), "usage_incomplete": (usage(a) or Usage()).incomplete}
+            for a in result.get("attempts", [])]
 
 
 def component(value: str) -> str:
@@ -108,17 +96,17 @@ class Request:
     harness_root: str = ""
 
 
-def identity(pid: int) -> ProcessIdentity:
+def identity(pid: int) -> Record:
     observed = inspect_process(pid)
     if observed.kind != "matching" or observed.identity is None:
         raise RuntimeError("process identity unavailable")
     return asdict(observed.identity)
 
 
-def observation(raw: ProcessIdentity | None) -> str:
+def observation(raw: Record | None) -> str:
     if not raw:
         return "unknown"
-    return observe_owned(OwnedProcess(raw["pid"], raw["pgid"], raw["start"], raw["boot"])).kind
+    return observe_owned(OwnedProcess(**raw)).kind
 
 
 class Registry:
@@ -141,16 +129,10 @@ class Registry:
             raise ValueError("session outside parent scope")
         return self.safe(directory / name)
 
-    def read(self, directory: Path, name: str) -> Session:
-        value = json.loads(self.file(directory, name).read_text())
-        if not isinstance(value, dict):
-            raise ValueError("record must be an object")
-        return cast(Session, value)
+    def read(self, directory: Path, name: str) -> Record:
+        return json.loads(self.file(directory, name).read_text())
 
-    def request(self, directory: Path) -> Request:
-        return Request(**json.loads(self.file(directory, "request.json").read_text()))
-
-    def put(self, directory: Path, name: str, value: Mapping[str, object]) -> None:
+    def put(self, directory: Path, name: str, value: Record) -> None:
         atomic_write_json(self.file(directory, name), value)
 
     def lock(self, directory: Path) -> ProcessLock:
@@ -193,15 +175,14 @@ class Registry:
             self.reported(directory.name, clear=True)
         return directory
 
-    def update(self, directory: Path, **fields: Unpack[Session]) -> Session:
+    def update(self, directory: Path, **fields: Any) -> Record:
         with _MUTEX, self.lock(directory):
             state = self.read(directory, "state.json")
-            state.update(fields)
-            state["updated_at"] = time.time()
+            state.update(fields, updated_at=time.time())
             self.put(directory, "state.json", state)
             return state
 
-    def status(self, session: str) -> Session:
+    def status(self, session: str) -> Record:
         directory = self.path(session)
         with _MUTEX, self.lock(directory):
             state = self.read(directory, "state.json")
@@ -232,7 +213,7 @@ class Registry:
                 }
             )
 
-    def reconcile(self, directory: Path, state: Session) -> None:
+    def reconcile(self, directory: Path, state: Record) -> None:
         """Called under the state lock. Absence differs from an unreadable identity."""
         if state["state"] == "interrupted":
             return
@@ -261,9 +242,13 @@ class Registry:
     def parents(self) -> list[str]:
         return [p.name for p in self.directories(self.root / "sessions")]
 
-    def list(self, parent: str | None = None) -> list[Session]:
+    def list(self, parent: str | None = None) -> list[Record]:
         scoped = self if parent is None or parent == self.parent else Registry(parent)
-        return [scoped.status(p.name) for p in scoped.directories(scoped.base) if scoped.file(p, "state.json").is_file()]
+        return [
+            scoped.status(p.name)
+            for p in scoped.directories(scoped.base)
+            if scoped.file(p, "state.json").is_file()
+        ]
 
     def list_all(self) -> Records:
         return [record for parent in self.parents() for record in self.list(parent=parent)]
@@ -280,11 +265,8 @@ class Registry:
     def unreported(self, rows: Records | None = None, *, since: float | None = None) -> Records:
         since = self.since() if since is None else since
         rows = self.list() if rows is None else rows
-        return sorted(
-            (row for row in rows if row["parent_id"] == self.parent and unreported(row, since)),
-            key=lambda row: row.get("ended_at") or row["interrupted_at"],
-            reverse=True,
-        )
+        return sorted((row for row in rows if row["parent_id"] == self.parent and unreported(row, since)),
+                      key=lambda row: row.get("ended_at") or row["interrupted_at"], reverse=True)
 
     def reported(self, session: str, *, clear: bool = False) -> bool:
         """Atomically claim a completion before returning it; serialize competing callers and wait."""
@@ -314,12 +296,12 @@ class Registry:
             raise ValueError("ambiguous session id: " + session)
         return matches[0]
 
-    def activity(self, session: str) -> Activities:
+    def activity(self, session: str) -> Records:
         path = self.file(self.path(session), "activity.jsonl")
         records, _ = complete_records(path)
         return [item for _, item in records]
 
-    def finish(self, directory: Path, result: Session) -> None:
+    def finish(self, directory: Path, result: Record) -> None:
         used = total_usage(result)
         result = result | {"tokens": token_counts(used), "usage_incomplete": used.incomplete}
         with _MUTEX, self.lock(directory):
@@ -340,7 +322,7 @@ class Registry:
                 self.put(directory, "state.json", state)
                 raise
 
-    def publish_file(self, directory: Path, name: str, value: Mapping[str, object]) -> None:
+    def publish_file(self, directory: Path, name: str, value: Record) -> None:
         """Read back uncertain publication before retrying once, including rename-then-error."""
         for attempt in range(2):
             try:

@@ -9,10 +9,10 @@ import sys
 import threading
 import time
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import asdict, replace
 from pathlib import Path
-from typing import Literal, cast, override
+from typing import override
 
 import any_agent as agent
 from any_agent.activity import Timeline, encode
@@ -25,8 +25,7 @@ from stream_proc import OwnedProcess, observe_owned, stop_pid
 from . import evidence, git, harnesses, policy, routing
 from .environment import LAUNCHER_ENV, without_launcher_env
 from .process import invoke
-from .records import SavedSummary, Stopped, StoppedProcess, StopReport
-from .registry import _MUTEX, Registry, Request, Session, identity, owner_label, token_counts
+from .registry import _MUTEX, Record, Registry, Request, identity, owner_label, token_counts
 
 
 def spawn(request: Request) -> str:
@@ -39,14 +38,14 @@ def spawn(request: Request) -> str:
     try:
         with _MUTEX, registry.lock(directory):
             with registry.file(directory, "stdout.log").open("ab") as out, registry.file(directory, "stderr.log").open("ab") as err:
-                proc = invoke(
-                    subprocess.Popen,
+                proc = invoke(subprocess.Popen,
                     [sys.executable, "-m", "delegate.worker", str(directory)],
                     stdin=subprocess.DEVNULL,
                     stdout=out,
                     stderr=err,
                     env=env,
                     start_new_session=True,
+                    close_fds=True,
                 )
             state = registry.read(directory, "state.json")
             state["supervisor"] = identity(proc.pid)
@@ -92,34 +91,25 @@ class ActivitySink(agent.NullSink):
                     self.errors.append(str(exc))
 
 
-def attempt_result(final: agent.AttemptResult, guard: policy.Filter, version: str) -> Session:
+def attempt_result(final: agent.AttemptResult, guard: policy.Filter, version: str) -> Record:
     summary, raw = final.summary, final.raw
     why = final.outcome.classification
     if why and why.reason == "secrets" and guard.hit:
         why = why._replace(reason=guard.hit.reason)
     version = summary.harness_version or version
     if isinstance(why, UnsupportedModel):
-        why = why._replace(
-            detail=f"model unsupported by {why.harness} {version or 'unknown'}; upgrade: {why.upgrade}; then retry\n{why.detail}"
-        )
+        why = why._replace(detail=f"model unsupported by {why.harness} {version or 'unknown'}; "
+                           f"upgrade: {why.upgrade}; then retry\n{why.detail}")
     ref_value = summary.res.get("ref")
     used = summary.usage() or agent.Usage()
-    has_summary = any(
-        (
-            summary.text,
-            summary.tail,
-            summary.rc is not None,
-            ref_value,
-            used.input is not None,
-            used.cached is not None,
-            used.output is not None,
-        )
-    )
-    result: Session = {
+    has_summary = any((summary.text, summary.tail, summary.rc is not None, ref_value,
+                       used.input is not None, used.cached is not None, used.output is not None))
+    return {
         "state": final.outcome.state,
-        "outcome": {"reason": why.reason, "detail": why.detail, "source": why.source}
-        if why
-        else ({"reason": final.outcome.reason, "detail": final.outcome.detail} if final.outcome.reason else None),
+        "outcome": why._asdict() if why else (
+            {"reason": final.outcome.reason, "detail": final.outcome.detail} if final.outcome.reason else None
+        ),
+        **({"summary": asdict(summary)} if has_summary else {}),
         "tokens": token_counts(used),
         "usage_incomplete": used.incomplete,
         "actual_model": summary.model,
@@ -134,10 +124,6 @@ def attempt_result(final: agent.AttemptResult, guard: policy.Filter, version: st
         "attempt_problems": [{"stage": p.stage, "type": type(p.error).__name__, "error": str(p.error)} for p in final.problems],
     }
 
-    if has_summary:
-        result["summary"] = cast(SavedSummary, asdict(summary))
-    return result
-
 
 def model_effort(harness: agent.Harness, model: str, effort: str) -> str:
     levels = harness.effort_levels(model)
@@ -151,8 +137,7 @@ def model_effort(harness: agent.Harness, model: str, effort: str) -> str:
     return min(offered, key=lambda level: abs(order.index(level) - order.index(effort)))
 
 
-def launch_spec(harness: agent.Harness, request: Request, state: Session, env: dict[str, str], exe: str, brief: str) -> agent.LaunchSpec:
-    extras = policy.inputs(request)
+def launch_spec(harness: agent.Harness, request: Request, state: Record, env: dict[str, str], exe: str, brief: str) -> agent.LaunchSpec:
     spec = harness.launch_spec(
         agent.LaunchInputs(
             exe=exe,
@@ -165,9 +150,7 @@ def launch_spec(harness: agent.Harness, request: Request, state: Session, env: d
             write=request.write,
             sandbox=request.sandbox,
             resume=request.resume,
-            access_policy=extras.get("access_policy"),
-            access=extras.get("access", []),
-            settings=extras.get("settings", ""),
+            **policy.inputs(request),
         )
     )
     # Claude/OpenCode still emit empty model/effort flags; keep their native defaults.
@@ -179,20 +162,15 @@ def launch_spec(harness: agent.Harness, request: Request, state: Session, env: d
 
 
 def run_attempt(
-    registry: Registry,
-    directory: Path,
-    request: Request,
-    state: Session,
-    sink: ActivitySink,
-    brief: str,
+    registry: Registry, directory: Path, request: Request, state: Record, sink: ActivitySink, brief: str,
     pending: list[BaseException] | None = None,
-) -> Session:
+) -> Record:
     """Run exactly one candidate; preserve its outcome before any fallback."""
     env = scrub(dict(os.environ), drop=LAUNCHER_ENV)
     harness = harnesses.make(request.harness, env, registry.safe(Path(request.harness_root)))
     errors: list[str] = []
     hooks = agent.RunHooks(unattended=False)
-    result: Session = {
+    result: Record = {
         "attempt_id": state["attempt_id"],
         "harness": request.harness,
         "model": request.model,
@@ -243,11 +221,8 @@ def run_attempt(
         if unavailable and unavailable["reason"] == "unavailable" and result["state"] == "failed":
             result["outcome"] = unavailable
         result.update(
-            stops=[cast(StopReport, asdict(report)) for report in hooks.stops],
-            persistence_errors=errors,
-            activity_capped=sink.capped,
-            ended_at=time.time(),
-            policy_findings=guard.findings,
+            stops=[asdict(report) for report in hooks.stops], persistence_errors=errors, activity_capped=sink.capped,
+            ended_at=time.time(), policy_findings=guard.findings,
             problems=result["problems"] + evidence.policy_problems(guard.findings),
         )
 
@@ -261,10 +236,7 @@ def run_attempt(
 
 
 def reconcile_attempt(
-    registry: Registry,
-    directory: Path,
-    result: Session,
-    final: agent.AttemptResult | None,
+    registry: Registry, directory: Path, result: Record, final: agent.AttemptResult | None,
     project: Callable[[agent.AttemptResult], None],
 ) -> None:
     if final is not None and any(p.stage == "persist" for p in final.problems):
@@ -277,7 +249,7 @@ def reconcile_attempt(
         result["state"] = "unknown"
 
 
-def attempt_landed(registry: Registry, directory: Path, result: Session) -> bool:
+def attempt_landed(registry: Registry, directory: Path, result: Record) -> bool:
     """An uncertain write is evidence to reconcile, never permission to replay it."""
     try:
         return registry.read(directory, "attempt-" + result["attempt_id"] + ".json") == result
@@ -286,13 +258,8 @@ def attempt_landed(registry: Registry, directory: Path, result: Session) -> bool
 
 
 def finish(
-    harness: agent.Harness,
-    execute: Callable[[], agent.RunOutcome],
-    env: dict[str, str],
-    sink: ActivitySink,
-    guard: policy.Filter,
-    persist: Callable[[agent.AttemptResult], None],
-    pending: list[BaseException] | None,
+    harness: agent.Harness, execute: Callable[[], agent.RunOutcome], env: dict[str, str], sink: ActivitySink,
+    guard: policy.Filter, persist: Callable[[agent.AttemptResult], None], pending: list[BaseException] | None,
 ) -> agent.AttemptResult | None:
     try:
         return agent.finish_attempt(harness, execute, env, answer=lambda: sink.final_text if not guard.hit else "", persist=persist)
@@ -308,12 +275,12 @@ def execute(directory: Path) -> None:
     if directory != registry.path(directory.name):
         raise ValueError("session outside parent scope")
     with _MUTEX, registry.lock(directory):
-        state: Session = registry.read(directory, "state.json")
+        state: Record = registry.read(directory, "state.json")
         if state["state"] != "launching" or state.get("stop_requested"):
             return
         state.update(supervisor=identity(os.getpid()), started_at=time.time())
         registry.put(directory, "state.json", state)
-    request = registry.request(directory)
+    request = Request(**registry.read(directory, "request.json"))
     before = git.snapshot(request.cwd, files=not request.write)
     brief = registry.safe(Path(request.brief)).read_text()
     sink = ActivitySink(registry, directory, state["attempt_id"], request.activity_cap)
@@ -340,7 +307,7 @@ def execute(directory: Path) -> None:
                 break
             pair, *remaining = request.fallback
             request = replace(routing.apply(request, pair), fallback=tuple(remaining))
-            state = Session(
+            state = dict(
                 current,
                 attempt_id=uuid.uuid4().hex,
                 vendor_ref=None,
@@ -363,29 +330,19 @@ def execute(directory: Path) -> None:
 
 
 def publish(
-    registry: Registry,
-    directory: Path,
-    request: Request,
-    before: Mapping[str, object],
-    sink: ActivitySink,
-    attempts: list[Session],
-    result: Session,
+    registry: Registry, directory: Path, request: Request, before: Record, sink: ActivitySink, attempts: list[Record], result: Record,
 ) -> None:
     after = git.snapshot(request.cwd, files=not request.write)
     git_violation = git.refs_changed(before, after)
     policy_findings = [finding for attempt in attempts for finding in attempt.get("policy_findings", [])]
-    problems = list(
-        dict.fromkeys(
-            p
-            for attempt in attempts
-            for p in attempt.get("problems", [])
-            if p not in evidence.policy_problems(attempt.get("policy_findings", []))
-        )
-    )
+    problems = list(dict.fromkeys(
+        p for attempt in attempts for p in attempt.get("problems", [])
+        if p not in evidence.policy_problems(attempt.get("policy_findings", []))
+    ))
     problems += [p for p in evidence.problems(registry.activity(directory.name), policy_findings) if p not in problems]
     if not request.write:
         problems = git.change_problems(before, after) + problems
-    result = Session(
+    result = dict(
         result,
         session_id=directory.name,
         parent_id=registry.parent,
@@ -401,7 +358,7 @@ def publish(
     notify(registry.status(directory.name))
 
 
-def notify(row: Session) -> None:
+def notify(row: Record) -> None:
     """Best effort desktop notice; a failure never changes the session."""
     if sys.platform != "darwin" or os.environ.get("DELEGATE_NOTIFY") == "0":
         return
@@ -409,33 +366,31 @@ def notify(row: Session) -> None:
     title = (row.get("title") or row["session_id"][:8]).replace("\\", "").replace('"', "'")
     try:
         script = f'display notification "{text}" with title "Delegate: {title}"'
-        invoke(subprocess.run, ["osascript", "-e", script], capture_output=True, timeout=5)
+        invoke(subprocess.run, ["osascript", "-e", script], capture_output=True, timeout=5, check=False)
     except (OSError, subprocess.SubprocessError):
         pass
 
 
-def stop(session: str) -> Stopped:
+def stop(session: str) -> Record:
     registry, directory = Registry().locate(session)
     with _MUTEX, registry.lock(directory):
         state = registry.read(directory, "state.json")
         state.update(stop_requested=True, updated_at=time.time())
         registry.put(directory, "state.json", state)
-    reports: list[StoppedProcess] = []
+    reports = []
     survivors: set[int] = set()
-    keys: tuple[Literal["supervisor", "worker"], ...] = ("supervisor", "worker")
-    for key in keys:
+    for key in ("supervisor", "worker"):
         # Re-read: registration may have committed immediately before stop acquired the lock.
-        current = registry.read(directory, "state.json")
-        raw = current.get("supervisor") if key == "supervisor" else current.get("worker")
+        raw = registry.read(directory, "state.json").get(key)
         if not raw:
             continue
-        owned = OwnedProcess(raw["pid"], raw["pgid"], raw["start"], raw["boot"])
+        owned = OwnedProcess(**raw)
         seen = observe_owned(owned)
         left = stop_pid(owned.pid, owned.start) if seen.kind == "matching" else ()
         survivors.update(left)
         reports.append({"kind": key, "identity": raw, "observation": seen.kind, "survivors": list(left)})
     unknown = any(r["observation"] == "unknown" for r in reports)
-    report: Stopped = {"processes": reports, "survivors": sorted(survivors), "uncertain": unknown}
+    report: Record = {"processes": reports, "survivors": sorted(survivors), "uncertain": unknown}
     registry.update(directory, stop_report=report)
     return report
 

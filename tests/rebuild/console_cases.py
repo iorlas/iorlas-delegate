@@ -17,8 +17,6 @@ from unittest.mock import patch
 from any_agent import sum_usage
 
 from delegate import console, upgrade, web
-from delegate.console_types import ActivitySummary, ConsoleRow
-from delegate.records import Session
 from delegate.registry import Record, Registry, Request, owner_label
 
 NATIVE = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "fixture"}
@@ -181,8 +179,8 @@ class Console(unittest.TestCase):
 
     def test_spend_repeated_model_counts_session_once_and_excludes_outside_days(self):
         now = datetime(2026, 12, 12, 12).timestamp()
-        attempt: Session = {"harness": "codex", "model": "same", "tokens": {"in": 10, "cached": 3, "out": 2}}
-        base: Session = {
+        attempt: Record = {"harness": "codex", "model": "same", "tokens": {"in": 10, "cached": 3, "out": 2}}
+        base: Record = {
             "parent_id": "parent",
             "harness": "codex",
             "model": "same",
@@ -190,7 +188,7 @@ class Console(unittest.TestCase):
             "created_at": now,
             "attempts": [attempt, attempt],
         }
-        rows = [base, Session(base, created_at=datetime(2026, 12, 5).timestamp()), Session(base, created_at=now + 1)]
+        rows = [base, Record(base, created_at=datetime(2026, 12, 5).timestamp()), Record(base, created_at=now + 1)]
         with patch("delegate.console.time.time", return_value=now), patch.object(self.data, "sessions", return_value=rows):
             result = self.data.spend(7)
         self.assertEqual(
@@ -209,14 +207,14 @@ class Console(unittest.TestCase):
 
     def test_spend_known_lower_bounds_missing_attempts_and_distinct_unknown_sessions(self):
         now = datetime(2026, 12, 12, 12).timestamp()
-        base: Session = {"parent_id": "parent", "harness": "codex", "model": "same", "created_at": now}
-        known: Session = {"harness": "codex", "model": "same", "tokens": {"in": 100, "cached": 30, "out": 20}}
-        missing: Session = {"harness": "codex", "model": "same"}
-        partial: Session = {"harness": "claude", "model": "partial", "tokens": {"in": None, "cached": None, "out": 40}}
+        base: Record = {"parent_id": "parent", "harness": "codex", "model": "same", "created_at": now}
+        known: Record = {"harness": "codex", "model": "same", "tokens": {"in": 100, "cached": 30, "out": 20}}
+        missing: Record = {"harness": "codex", "model": "same"}
+        partial: Record = {"harness": "claude", "model": "partial", "tokens": {"in": None, "cached": None, "out": 40}}
         rows = [
-            Session(base, attempts=[known, missing, missing, partial]),
-            Session(base, attempts=[missing]),
-            Session(base, attempts=[Session(known, tokens={"in": 0, "cached": 0, "out": 0})]),
+            Record(base, attempts=[known, missing, missing, partial]),
+            Record(base, attempts=[missing]),
+            Record(base, attempts=[Record(known, tokens={"in": 0, "cached": 0, "out": 0})]),
         ]
         with patch("delegate.console.time.time", return_value=now), patch.object(self.data, "sessions", return_value=rows):
             result = self.data.spend(7)
@@ -241,9 +239,9 @@ class Console(unittest.TestCase):
 
     def test_spend_unknown_groups_do_not_erase_known_period_totals(self):
         now = datetime(2026, 12, 12, 12).timestamp()
-        base: Session = {"parent_id": "parent", "harness": "codex", "model": "known", "created_at": now}
-        known: Session = Session(base, tokens={"in": 1000, "cached": 400, "out": 200}, usage_incomplete=False)
-        missing = Session(base, model="unknown")
+        base: Record = {"parent_id": "parent", "harness": "codex", "model": "known", "created_at": now}
+        known: Record = Record(base, tokens={"in": 1000, "cached": 400, "out": 200}, usage_incomplete=False)
+        missing = Record(base, model="unknown")
         rows = [known] * 75 + [missing] * 12
         with patch("delegate.console.time.time", return_value=now), patch.object(self.data, "sessions", return_value=rows):
             result = self.data.spend(7)
@@ -350,13 +348,13 @@ class Console(unittest.TestCase):
     def test_history_includes_live_and_boundary_orders_and_caps(self):
         directory = self.create()
         base = self.registry.status(directory.name)
-        rows = [Session(base, session_id=f"{i:032x}", created_at=NOW - i) for i in range(505)]
-        boundary = Session(base, session_id="boundary", created_at=NOW - 30 * console.DAY)
-        old = Session(base, session_id="old", created_at=NOW - 30 * console.DAY - 1)
-        live = Session(old, session_id="live", state="running")
+        rows = [Record(base, session_id=f"{i:032x}", created_at=NOW - i) for i in range(505)]
+        boundary = Record(base, session_id="boundary", created_at=NOW - 30 * console.DAY)
+        old = Record(base, session_id="old", created_at=NOW - 30 * console.DAY - 1)
+        live = Record(old, session_id="live", state="running")
         with patch.object(self.registry, "list_all", return_value=[old, boundary, live]):
             self.assertEqual([r["session_id"] for r in self.overview()["rows"]], ["boundary", "live"])
-        launching = Session(live, session_id="launching", state="launching", created_at=NOW - 60 * console.DAY)
+        launching = Record(live, session_id="launching", state="launching", created_at=NOW - 60 * console.DAY)
         with patch.object(self.registry, "list_all", return_value=[*reversed(rows), live, launching]):
             result = self.overview()
             found = result["rows"]
@@ -493,7 +491,7 @@ class Console(unittest.TestCase):
         payload["info"]["total_token_usage"] = {"output_tokens": 110}
         context = {"type": "turn_context", "payload": {"model": "reported"}}
         path.write_text("".join(json.dumps(e) + "\n" for e in (first, context, second, second)))
-        row = Session(self.registry.status(directory.name), transcript={"path": str(path)}, actual_model="fallback")
+        row = Record(self.registry.status(directory.name), transcript={"path": str(path)}, actual_model="fallback")
         self.assertEqual(len(console.turns(row)), 2)
         self.assertEqual(
             console.speed([row, row], NOW), [{"model": "reported", "harness": "codex", "tokens_per_s": 10, "turns": 1, "window_days": 7}]
@@ -510,17 +508,17 @@ class Console(unittest.TestCase):
             {"timestamp": "broken", "payload": {"type": "token_count", "info": None}},
         ]
         path.write_text("".join(json.dumps(event) + "\n" for event in events))
-        row = Session(self.registry.status(directory.name), transcript={"path": str(path)})
+        row = Record(self.registry.status(directory.name), transcript={"path": str(path)})
         self.assertEqual(
             console.speed([row], NOW), [{"model": "model", "harness": "codex", "tokens_per_s": 0, "turns": 1, "window_days": 7}]
         )
-        self.assertEqual(console.turns(Session(row, harness="claude")), ())
+        self.assertEqual(console.turns(Record(row, harness="claude")), ())
 
     def test_issues_all_kinds_and_exact_thresholds(self):
         directory = self.create(state="running")
         self.write_activity(directory, [command("1", "denied"), command("2", "crashed"), command("3"), command("4")])
         base = self.registry.status(directory.name)
-        rows = [Session(base, session_id=f"{i:032x}", created_at=NOW - i, tokens={"in": 1_000_000}) for i in range(10)]
+        rows = [Record(base, session_id=f"{i:032x}", created_at=NOW - i, tokens={"in": 1_000_000}) for i in range(10)]
         rows[0]["tokens"] = {"in": 3_100_000}
         limits = {"codex": {"windows": [{"label": "weekly", "used": 80, "resets_at": NOW + 100}]}}
         with patch.object(self.registry, "list_all", return_value=rows), patch("delegate.console.quota.snapshot", return_value=limits):
@@ -531,8 +529,8 @@ class Console(unittest.TestCase):
         self.assertEqual([item["session"] for item in found if item["kind"] == "spawns"], [rows[0]["session_id"]])
         self.assertEqual([item["session"] for item in found if item["kind"] == "expensive"], [rows[0]["session_id"]])
         self.assertTrue(all(set(item) == {"session", "kind", "text"} for item in found))
-        row = ConsoleRow(overview["rows"][0], last_activity_at=NOW - 120, commands={"total": 4, "failed": 1}, tokens=None)
-        summary: ActivitySummary = {"reasons": set()}
+        row = Record(overview["rows"][0], last_activity_at=NOW - 120, commands={"total": 4, "failed": 1}, tokens=None)
+        summary: Record = {"reasons": set()}
         self.assertEqual({i["kind"] for i in console.issues([row], [summary], None, NOW)}, {"quiet", "failing"})
         row.update(last_activity_at=NOW - 119, commands={"total": 3, "failed": 1})
         self.assertEqual(
@@ -550,9 +548,9 @@ class Console(unittest.TestCase):
     def test_issue_expensive_strict_median_per_model_and_spawn_window(self):
         directory = self.create()
         base = self.data.row(self.registry.status(directory.name))
-        rows = [ConsoleRow(base, session_id=str(i), created_at=NOW - 600, tokens={"in": 1_000_000}) for i in range(10)]
+        rows = [Record(base, session_id=str(i), created_at=NOW - 600, tokens={"in": 1_000_000}) for i in range(10)]
         rows[0]["tokens"] = {"in": 3_000_000}
-        summaries: list[ActivitySummary] = [{"reasons": set()}] * len(rows)
+        summaries: list[Record] = [{"reasons": set()}] * len(rows)
         self.assertEqual([i["kind"] for i in console.issues(rows, summaries, None, NOW)], ["spawns"])
         rows[-1]["created_at"] -= 0.01
         self.assertEqual(console.issues(rows, summaries, None, NOW), [])

@@ -2,37 +2,32 @@
 
 import json
 import re
-from collections.abc import Mapping, Sequence
 
 from any_agent.activity import Activity, decode, fold_commands
 from any_agent.command import CommandReason, command_word
 
-from .records import Outcome, Session, Tokens
+from .registry import Record
 
-DIAGNOSTICS = {
-    CommandReason.DENIED: "sandbox denial",
-    CommandReason.CRASHED: "crash",
-    CommandReason.MISSING_TOOL: "missing tool",
-    CommandReason.MISSING_FILE: "missing file",
-    CommandReason.NETWORK: "network failure",
-}
+DIAGNOSTICS = {CommandReason.DENIED: "sandbox denial", CommandReason.CRASHED: "crash",
+               CommandReason.MISSING_TOOL: "missing tool", CommandReason.MISSING_FILE: "missing file",
+               CommandReason.NETWORK: "network failure"}
 STOP_LABELS = {"read_only": "read-only violation", "secrets": "secret path", "policy": "policy violation"}
 
 
-def failure_text(outcome: Outcome | None) -> str:
+def failure_text(outcome: Record | None) -> str:
     if not outcome:
         return ""
     label = STOP_LABELS.get(outcome["reason"], outcome["reason"].replace("_", " "))
     return label + (": " + outcome["detail"] if outcome.get("detail") else "")
 
 
-def problems_text(row: Session) -> str:
+def problems_text(row: Record) -> str:
     return "problems: " + "; ".join(row["problems"]) if row.get("problems") else ""
 
 
-def result_text(row: Session) -> str:
+def result_text(row: Record) -> str:
     """Shared closing diagnostics for sessions and the background Notify command."""
-    parts: list[str] = []
+    parts = []
     outcome = row.get("outcome")
     if outcome:
         parts.append(outcome["reason"] + " · " + failure_text(outcome))
@@ -49,7 +44,7 @@ def result_text(row: Session) -> str:
     return " · ".join(parts)
 
 
-def finished_commands(activity: Sequence[Mapping[str, object]]) -> tuple[Activity, ...]:
+def finished_commands(activity: list[Record]) -> tuple[Activity, ...]:
     """Decode persisted evidence and retain scoped attempt ids when folding command pairs."""
     return fold_commands(item for raw in activity if (item := decode(json.dumps(raw))) is not None)
 
@@ -63,7 +58,7 @@ def policy_problems(findings: list[str]) -> list[str]:
     return ["command policy findings: " + ", ".join(unique[:5]) + suffix]
 
 
-def problems(activity: Sequence[Mapping[str, object]], policy_findings: list[str] | None = None) -> list[str]:
+def problems(activity: list[Record], policy_findings: list[str] | None = None) -> list[str]:
     """Summarize typed failures (at most five strings) plus one command-policy diagnostic."""
     extra = policy_problems(policy_findings or [])
     finished = finished_commands(activity)
@@ -93,7 +88,7 @@ def compact(value: int | None) -> str:
     return str(value)
 
 
-def tokens_text(tokens: Tokens) -> str:
+def tokens_text(tokens: Record) -> str:
     incoming, cached, outgoing = (tokens.get(k) for k in ("in", "cached", "out"))
     if incoming is None and outgoing is None:
         return ""

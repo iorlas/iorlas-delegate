@@ -6,7 +6,7 @@ import re
 import shlex
 import sys
 from pathlib import Path
-from typing import TypedDict
+from typing import Any, TypedDict
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -57,7 +57,7 @@ def _secret_path(word: str, cwd: str) -> str | None:
         return None
     path = posixpath.normpath(posixpath.join(cwd, path))
     for match in SECRET_RE.finditer(path):
-        if (match.start() == 0 or path[match.start() - 1] == "/") and path[match.end() : match.end() + 1] in {"", "/"}:
+        if (match.start() == 0 or path[match.start() - 1] == "/") and path[match.end():match.end() + 1] in {"", "/"}:
             return match.group()
     return None
 
@@ -79,7 +79,7 @@ RULES = (
 )
 
 
-def problem(tool: str | None, inputs: dict[str, object], read_only: bool) -> agent.Outcome | None:
+def problem(tool: str | None, inputs: dict[str, Any], read_only: bool) -> agent.Outcome | None:
     fields = ("command",) if tool == "Bash" else ("file_path", "path")
     values = [str(inputs.get(k) or "") for k in fields]
     hit = next((hit for value in values if (hit := secret_hit(value if tool == "Bash" else "cat " + shlex.quote(value)))), None)
@@ -116,7 +116,7 @@ def tool_path(arg: str | None) -> str:
     return arg or ""
 
 
-def stream_policy(event: object, read_only: bool = False, findings: list[str] | None = None) -> agent.Outcome | None:
+def stream_policy(event: Any, read_only: bool = False, findings: list[str] | None = None) -> agent.Outcome | None:
     """After execution, text findings are evidence to record, never reasons to terminate."""
     if isinstance(event, agent.events.Cmd):
         if hit := secret_hit(event.text):
@@ -153,7 +153,7 @@ class Filter:
         self.after_fact = after_fact
         self.hit: agent.Outcome | None = None
 
-    def __call__(self, event: object) -> str | None:
+    def __call__(self, event: Any) -> str | None:
         if self.after_fact:
             hit = stream_policy(event, self.read_only, self.findings)
         elif isinstance(event, agent.events.Cmd):
