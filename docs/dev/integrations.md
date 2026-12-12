@@ -129,8 +129,8 @@ After-the-fact stops require hard evidence: an actual secret-path argument, a fo
 Currently only secret-path arguments and foreign-process kills stop a Codex run. Verified file changes record problems and leave state
 and outcome unchanged. Signals go through stream-proc only; text filters are accident filters, not isolation or guaranteed prevention.
 
-`shell.read_only_check` returns fatal/unclassified/ok for pre-execution authorization. Heredoc bodies and quoted comparison operators
-are data. Executable substitutions are recursively checked with the same classifier. Assignments, shell keywords, case arms and bare
+`any_shell_policy.read_only_check` returns fatal/unclassified/ok for pre-execution authorization. Heredoc bodies and quoted
+comparison operators are data. Executable substitutions are recursively checked with the same classifier. Assignments, shell keywords, case arms and bare
 globs are removed before classification; commands inside those constructs are still checked. The stream path records all non-ok results.
 Any-agent gates Codex's callback to `Cmd` events; file-change `Tool` events do not reach it. Tool reports alone are not verified writes.
 Read-only hard stops preserve reason `read_only`; build hard stops retain `secrets` or `policy` for foreign-process kills.

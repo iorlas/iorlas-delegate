@@ -2,9 +2,7 @@
 import unittest
 
 import hermetic  # noqa: F401  (a home of its own for every test)
-
-from delegate.matchers import pieces, writes_or_substitutes
-from delegate.shell import read_only_check
+from any_shell_policy import has_write_syntax, parse, read_only_check
 
 CASE_LOOP = '''find src -type f | while IFS= read -r f; do
     case "$f" in *.js|*.ts) echo ts;; *.sh) echo sh;; esac
@@ -43,7 +41,7 @@ class ReadOnlyShellTest(unittest.TestCase):
 length = 50
 if length>=50: print("length > threshold")
 PY"""
-        self.assertFalse(writes_or_substitutes(command))
+        self.assertFalse(has_write_syntax(command))
         check = read_only_check(command)
         self.assertEqual(check.kind, "unclassified")
         self.assertEqual(check.words, ("python3",))
@@ -87,7 +85,7 @@ PY"""
             self.assertEqual(read_only_check(command).kind, "fatal", command)
 
     def test_case_loop_reports_only_real_unclassified_commands(self):
-        self.assertEqual(pieces(CASE_LOOP), [
+        self.assertEqual([list(command.words) for command in parse(CASE_LOOP) or []], [
             ["find", "src", "-type", "f"], ["read", "-r", "f"], ["echo", "ts"], ["echo", "sh"],
             ["awk", "{print length($0)}", "$f"],
         ])
@@ -104,7 +102,7 @@ PY"""
         ):
             with self.subTest(command=command):
                 self.assertEqual(read_only_check(command).words, ("python3",))
-        self.assertEqual(pieces('echo ")"; python3 ")"'), [["echo", ")"], ["python3", ")"]])
+        self.assertEqual([list(command.words) for command in parse('echo ")"; python3 ")"') or []], [["echo", ")"], ["python3", ")"]])
         self.assertEqual(read_only_check("NAME=value rm file").kind, "fatal")
 
     def test_reads_with_quoted_separators_and_loops_pass(self):

@@ -1,6 +1,8 @@
 """Delegate-owned accident filters and harness access choices."""
 
 import json
+import posixpath
+import re
 import shlex
 import sys
 from pathlib import Path
@@ -11,10 +13,63 @@ if __package__ in (None, ""):
     __import__("delegate")
 
 import any_agent as agent
+from any_shell_policy import git_write, parse, read_only_check, shell_text
 
-from delegate.matchers import secret_hit
 from delegate.registry import Request
-from delegate.shell import foreign_process, git_write, read_only_check
+
+# Paths a worker must never touch: credentials outside the repo and .env files in it (.env.example and kin are fine). A tripwire for
+# accidents and lazy injections, not a boundary: a determined worker can spell a path so it does not match.
+SECRET_RE = re.compile(
+    r"\.ssh\b|\.gnupg\b|\.aws\b|\.azure\b|\.config/gh\b|\.docker/config\.json|\.netrc\b|\.git-credentials\b|"
+    r"\.codex/auth\.json|Library/Keychains|(?<![\w.-])\.env(?:\.(?!(?:example|sample|template|dist)\b)[\w-]+)?(?![\w.-])"
+)
+
+READ_ONLY_HELP = (
+    "this step is read-only: Bash allows only reading commands (git diff/log/show/status/blame/grep/ls-files, rg, grep, cat, "
+    "head, tail, ls, find without -exec/-delete, sed without -i, wc, sort, diff, jq), no output redirection or writes in $(...)."
+)
+
+
+def secret_hit(text: str | None) -> str | None:
+    """Match candidate path arguments, never printed text, search patterns or heredoc data."""
+    regions = shell_text(text or "")
+    if regions is None or parse(text or "") is None:
+        return None  # Unparsable text is not hard evidence of a credential-path argument.
+    return next((hit for body in regions.substitutions if (hit := secret_hit(body))), None) or _secret_arguments(regions.text)
+
+
+def _secret_arguments(text: str) -> str | None:
+    cwd = ""
+    for command in parse(text) or []:
+        for word in command.path_arguments:
+            if hit := _secret_path(word, cwd):
+                return hit
+        if command.name == "cd" and len(command.words) == 2:
+            cwd = posixpath.normpath(posixpath.join(cwd, command.words[1]))
+    return None
+
+
+def _secret_path(word: str, cwd: str) -> str | None:
+    path = word.partition("=")[2] if word.startswith("-") and "=" in word else word
+    path = path.replace("${HOME}/", "$HOME/")
+    if any(c in path for c in "\n\r\t'\"(){};") or (" " in path and not path.startswith(("/", "~/", "$HOME/"))):
+        return None
+    path = posixpath.normpath(posixpath.join(cwd, path))
+    for match in SECRET_RE.finditer(path):
+        if (match.start() == 0 or path[match.start() - 1] == "/") and path[match.end():match.end() + 1] in {"", "/"}:
+            return match.group()
+    return None
+
+
+def foreign_process(text: str) -> str | None:
+    """A worker may stop its own shell jobs, never someone else's processes."""
+    for command in parse(text) or []:
+        args = [word for word in command.words[1:] if not word.startswith("-")]
+        own_job = command.name == "kill" and args and all(word.startswith(("$!", "%")) for word in args)
+        if command.name in {"kill", "killall", "pkill"} and not own_job:
+            return "cannot stop processes this worker did not start"
+    return None
+
 
 RULES = (
     "Git belongs to the coordinator: no commits, branches, worktrees, merges, resets, stashes, tags or pushes. "
@@ -26,20 +81,26 @@ RULES = (
 def problem(tool: str | None, inputs: dict[str, Any], read_only: bool) -> agent.Outcome | None:
     fields = ("command",) if tool == "Bash" else ("file_path", "path")
     values = [str(inputs.get(k) or "") for k in fields]
-    hit = next((hit for value in values if (hit := secret_hit(value if tool == "Bash" else shlex.quote(value)))), None)
+    hit = next((hit for value in values if (hit := secret_hit(value if tool == "Bash" else "cat " + shlex.quote(value)))), None)
     if hit:
         return agent.Outcome("read_only" if read_only else "secrets", hit, "ours")
-    if tool == "Bash":
-        cmd = str(inputs.get("command") or "")
-        if read_only:
-            check = read_only_check(cmd)
-            if check.kind != "ok":
-                return agent.Outcome("read_only", check.detail, "ours")
-        elif why := git_write(cmd) or foreign_process(cmd):
-            return agent.Outcome("policy", why, "ours")
+    if tool == "Bash" and (why := command_problem(str(inputs.get("command") or ""), read_only)):
+        return agent.Outcome("read_only" if read_only else "policy", why, "ours")
     if read_only and tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
         return agent.Outcome("read_only", "read-only step", "ours")
     return None
+
+
+def command_problem(cmd: str, read_only: bool) -> str | None:
+    """Actor ownership precedes the shelf's role-independent classification."""
+    if why := foreign_process(cmd):
+        return why
+    if parse(cmd) is None:
+        return "unparsable command"
+    if read_only:
+        check = read_only_check(cmd)
+        return check.detail if check.kind != "ok" else None
+    return git_write(cmd)
 
 
 def tool_path(arg: str | None) -> str:
@@ -67,7 +128,7 @@ def stream_policy(event: Any, read_only: bool = False, findings: list[str] | Non
         for detail in details:
             record_finding(findings, detail)
     if isinstance(event, agent.events.Tool):
-        if hit := secret_hit(shlex.quote(tool_path(event.arg))):
+        if hit := secret_hit("cat " + shlex.quote(tool_path(event.arg))):
             return agent.Outcome("read_only" if read_only else "secrets", hit, "ours")
         if read_only and event.name in ("edit", "write", "Edit", "Write", "MultiEdit", "NotebookEdit"):
             record_finding(findings, "reported file edit in read-only role")

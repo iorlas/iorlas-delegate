@@ -4,6 +4,7 @@ version = "0"  # not the release version: that is .claude-plugin/plugin.json; a 
 requires-python = ">=3.12"
 dependencies = [
     "any-agent",
+    "any-shell-policy",
     "app-dirs",
     "atomic-io",
     "child-env",
@@ -15,9 +16,10 @@ dependencies = [
 package = false
 
 [tool.uv.sources]
-any-agent = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-agent", tag = "any-agent-v0.26.0" }
-app-dirs = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/app-dirs", tag = "any-agent-v0.26.0" }
-atomic-io = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/atomic-io", tag = "any-agent-v0.26.0" }
-child-env = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/child-env", tag = "any-agent-v0.26.0" }
-process-lock = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/process-lock", tag = "any-agent-v0.26.0" }
-stream-proc = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/stream-proc", tag = "any-agent-v0.26.0" }
+any-agent = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-agent", tag = "any-shell-policy-v0.2.1" }
+app-dirs = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/app-dirs", tag = "any-shell-policy-v0.2.1" }
+atomic-io = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/atomic-io", tag = "any-shell-policy-v0.2.1" }
+child-env = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/child-env", tag = "any-shell-policy-v0.2.1" }
+process-lock = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/process-lock", tag = "any-shell-policy-v0.2.1" }
+stream-proc = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/stream-proc", tag = "any-shell-policy-v0.2.1" }
+any-shell-policy = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-shell-policy", tag = "any-shell-policy-v0.2.1" }
