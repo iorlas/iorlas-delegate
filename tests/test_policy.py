@@ -12,11 +12,11 @@ import any_agent as agent
 import hermetic  # noqa: F401
 from any_agent import CodexAccess
 from any_agent.events import Cmd, Msg, Tool
+from any_shell_policy import git_write
 
 from delegate import harnesses, policy, routing, worker
-from delegate.matchers import secret_hit
+from delegate.policy import secret_hit
 from delegate.registry import Request
-from delegate.shell import git_write
 
 
 class Policy(unittest.TestCase):
@@ -194,6 +194,23 @@ class Policy(unittest.TestCase):
         for command in ("kill 123", "pkill server", "killall python", "FOO=1 kill 123"):
             self.assertTrue(policy.problem("Bash", {"command": command}, False))
         self.assertIsNone(policy.problem("Bash", {"command": "kill $!"}, False))
+
+    def test_wrapped_foreign_kills_precede_read_only_classification(self):
+        for command in ("sudo kill 123", 'echo "$(kill 123)"', "sh -c 'kill 123'"):
+            for read_only in (True, False):
+                with patch("delegate.policy.read_only_check", side_effect=AssertionError("ownership must run first")):
+                    hit = policy.problem("Bash", {"command": command}, read_only)
+                assert hit is not None
+                self.assertEqual(hit.detail, "cannot stop processes this worker did not start")
+        self.assertIsNone(policy.problem("Bash", {"command": "env FOO=1 kill $!"}, False))
+
+    def test_unparsable_shell_is_denied_before_execution_for_every_role(self):
+        for read_only in (True, False):
+            hit = policy.problem("Bash", {"command": "echo 'unterminated"}, read_only)
+            assert hit is not None
+            self.assertEqual(hit.detail, "unparsable command")
+            findings = []
+            self.assertIsNone(policy.stream_policy(Cmd(id="a", text="echo 'unterminated"), read_only, findings))
 
     def test_verified_file_changes_record_paths_without_changing_outcome(self):
         brief = Path.home() / "brief"

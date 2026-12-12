@@ -9,7 +9,7 @@ from any_agent.events import Cmd
 from harvest_read_only_corpus import SENSITIVE
 
 from delegate import evidence, policy
-from delegate.matchers import SECRET_RE
+from delegate.policy import SECRET_RE
 
 
 class ReadOnlyStream(unittest.TestCase):

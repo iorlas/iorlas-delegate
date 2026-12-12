@@ -14,7 +14,7 @@ wheels = [
 [[package]]
 name = "any-agent"
 version = "0.26.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-agent&tag=any-agent-v0.26.0#38271c63f1dcd277edc31882e2263ae64373f9f8" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-agent&tag=any-shell-policy-v0.2.1#35a9b65413558a614d75b22f8a300d4a1b280814" }
 dependencies = [
     { name = "app-dirs" },
     { name = "child-env" },
@@ -23,24 +23,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "any-shell-policy"
+version = "0.2.1"
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-shell-policy&tag=any-shell-policy-v0.2.1#35a9b65413558a614d75b22f8a300d4a1b280814" }
+
+[[package]]
 name = "app-dirs"
 version = "0.3.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fapp-dirs&tag=any-agent-v0.26.0#38271c63f1dcd277edc31882e2263ae64373f9f8" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fapp-dirs&tag=any-shell-policy-v0.2.1#35a9b65413558a614d75b22f8a300d4a1b280814" }
 
 [[package]]
 name = "async-scope"
 version = "0.5.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fasync-scope&tag=any-agent-v0.26.0#38271c63f1dcd277edc31882e2263ae64373f9f8" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fasync-scope&tag=any-shell-policy-v0.2.1#35a9b65413558a614d75b22f8a300d4a1b280814" }
 
 [[package]]
 name = "atomic-io"
 version = "0.5.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fatomic-io&tag=any-agent-v0.26.0#38271c63f1dcd277edc31882e2263ae64373f9f8" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fatomic-io&tag=any-shell-policy-v0.2.1#35a9b65413558a614d75b22f8a300d4a1b280814" }
 
 [[package]]
 name = "child-env"
 version = "0.5.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fchild-env&tag=any-agent-v0.26.0#38271c63f1dcd277edc31882e2263ae64373f9f8" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fchild-env&tag=any-shell-policy-v0.2.1#35a9b65413558a614d75b22f8a300d4a1b280814" }
 
 [[package]]
 name = "iorlas-delegate"
@@ -48,6 +53,7 @@ version = "0"
 source = { virtual = "." }
 dependencies = [
     { name = "any-agent" },
+    { name = "any-shell-policy" },
     { name = "app-dirs" },
     { name = "atomic-io" },
     { name = "child-env" },
@@ -57,18 +63,19 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "any-agent", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-agent&tag=any-agent-v0.26.0" },
-    { name = "app-dirs", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fapp-dirs&tag=any-agent-v0.26.0" },
-    { name = "atomic-io", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fatomic-io&tag=any-agent-v0.26.0" },
-    { name = "child-env", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fchild-env&tag=any-agent-v0.26.0" },
-    { name = "process-lock", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fprocess-lock&tag=any-agent-v0.26.0" },
-    { name = "stream-proc", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fstream-proc&tag=any-agent-v0.26.0" },
+    { name = "any-agent", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-agent&tag=any-shell-policy-v0.2.1" },
+    { name = "any-shell-policy", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-shell-policy&tag=any-shell-policy-v0.2.1" },
+    { name = "app-dirs", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fapp-dirs&tag=any-shell-policy-v0.2.1" },
+    { name = "atomic-io", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fatomic-io&tag=any-shell-policy-v0.2.1" },
+    { name = "child-env", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fchild-env&tag=any-shell-policy-v0.2.1" },
+    { name = "process-lock", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fprocess-lock&tag=any-shell-policy-v0.2.1" },
+    { name = "stream-proc", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fstream-proc&tag=any-shell-policy-v0.2.1" },
 ]
 
 [[package]]
 name = "process-lock"
 version = "0.6.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fprocess-lock&tag=any-agent-v0.26.0#38271c63f1dcd277edc31882e2263ae64373f9f8" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fprocess-lock&tag=any-shell-policy-v0.2.1#35a9b65413558a614d75b22f8a300d4a1b280814" }
 dependencies = [
     { name = "stream-proc" },
 ]
@@ -200,7 +207,7 @@ wheels = [
 [[package]]
 name = "stream-proc"
 version = "0.20.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fstream-proc&tag=any-agent-v0.26.0#38271c63f1dcd277edc31882e2263ae64373f9f8" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fstream-proc&tag=any-shell-policy-v0.2.1#35a9b65413558a614d75b22f8a300d4a1b280814" }
 dependencies = [
     { name = "async-scope" },
 ]
