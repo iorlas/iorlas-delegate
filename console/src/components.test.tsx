@@ -3,7 +3,7 @@ import { CopyButton } from './ui/CopyButton';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  CommandCard, History, Issues, Metrics, QuotaLimits, SafeMarkdown, SessionTree, Timeline, Tokens, TurnChart,
+  CommandCard, History, Issues, Metrics, QuotaLimits, SafeMarkdown, SessionTree, Swimlanes, Timeline, Tokens, TurnChart,
 } from './components';
 import { markOpened, readOpened, useOpened } from './storage';
 import overviewFixture from '../fixtures/overview.json';
@@ -192,7 +192,7 @@ it('renders zero-duration commands as visible blocks and counts the actual evide
   expect(container.querySelectorAll('.command-block')).toHaveLength(6);
   expect(container.querySelectorAll('.message-tick')).toHaveLength(3);
   expect([...container.querySelectorAll('.command-block')].every(rect => Number(rect.getAttribute('width')) >= 4)).toBe(true);
-  expect(container.querySelector('.session-strip > .meta')).toHaveTextContent('6 commands, 2 failed, 3 messages');
+  expect(screen.getByRole('region', { name: 'Session strip' })).toHaveTextContent('6 commands, 2 failed, 3 messages');
   expect(container.querySelectorAll('.failure-block')).toHaveLength(2);
 });
 it('keeps narrow state labels whole, outside bars, with complete accessible timing', () => {
@@ -400,4 +400,13 @@ it('suppresses repeated model requests and zero summaries while retaining partia
   rerender(<SessionTree rows={[{ ...row, requested: 'different-model', tokens: null }]} now={data.now} opened={[]}/>);
   expect(link).toHaveTextContent('asked different-model');
   expect(link).toHaveTextContent('unknown token usage');
+});
+
+it('shows one state label per shared-clock lane, including opened command evidence', () => {
+  const row = { ...session, state: 'running' as const, ended_at: null };
+  const { rerender } = render(<Swimlanes rows={[row]} now={data.now}/>);
+  expect(screen.getAllByText('Working')).toHaveLength(1);
+  rerender(<Swimlanes rows={[row]} now={data.now} session={{ ...row, activity: session.activity }}/>);
+  expect(screen.getAllByText('Working')).toHaveLength(1);
+  expect(screen.getAllByRole('link', { name: /Go to command/ })).not.toHaveLength(0);
 });

@@ -1,4 +1,6 @@
-@import "tailwindcss";
+@import "tailwindcss" source(".");
+@source not "./**/*.test.{ts,tsx}";
+@source not "./test-setup.ts";
 @custom-variant compact (&:where([data-density=compact], [data-density=compact] *));
 @theme {
   --spacing:4px;
@@ -168,61 +170,6 @@ progress::-moz-progress-bar{background:currentColor}
   border-color:var(--accent);
   background:var(--side)
 }
-.swimlanes{
-  margin-bottom:32px
-}
-.swim-scroll{
-  overflow:auto
-}
-.swim-inner{
-  min-width:540px
-}
-.lane-axis,.lane{
-  display:grid;
-  grid-template-columns:180px minmax(0,1fr);
-  gap:16px
-}
-.lane-axis>span{
-  font-size:11px;
-  color:var(--dim)
-}
-.axis{
-  display:flex;
-  justify-content:space-between;
-  font-size:10px;
-  color:var(--dim);
-  font-variant-numeric:tabular-nums;
-  margin-bottom:8px
-}
-.lane-body{
-  position:relative
-}
-.lane{
-  align-items:center;
-  border-top:1px solid var(--line);
-  min-height:58px
-}
-.lane>a{
-  padding:8px 0;
-  text-decoration:none;
-  line-height:1.4;
-  overflow-wrap:anywhere
-}
-.lane>a strong{
-  font-size:12px;
-  font-weight:500;
-  display:block
-}
-.lane>a small{
-  font-size:10px;
-  margin-top:3px
-}
-.timeline{
-  display:block;
-  width:100%;
-  height:50px;
-  overflow:visible
-}
 .gridline{
   stroke:var(--line);
   stroke-width:1;
@@ -268,22 +215,6 @@ progress::-moz-progress-bar{background:currentColor}
 .failure-pin{
   fill:var(--bad);
   font-size:13px
-}
-.now-line{
-  position:absolute;
-  top:0;
-  right:0;
-  bottom:0;
-  border-left:1px solid var(--accent);
-  z-index:1;
-  pointer-events:none
-}
-.now-line span{
-  position:absolute;
-  right:2px;
-  top:-24px;
-  color:var(--accent);
-  font:10px var(--font-sans)
 }
 .legend{
   display:flex;
@@ -427,28 +358,6 @@ progress::-moz-progress-bar{background:currentColor}
   white-space:pre-wrap;
   margin-top:8px;
   font-size:14px
-}
-.session-strip{
-  margin-bottom:20px
-}
-.session-strip h2{
-  margin-bottom:14px
-}
-.session-strip>.meta{
-  margin-top:8px
-}
-.shared-detail{
-  margin:0 0 28px;
-  padding:10px 0;
-  border-top:1px solid var(--line);
-  border-bottom:1px solid var(--line);
-  font-size:12px
-}
-.shared-detail>.swimlanes{
-  margin-top:24px
-}
-.shared-detail .lane-axis,.shared-detail .lane{
-  grid-template-columns:140px minmax(0,1fr)
 }
 .story-heading{
   margin-bottom:24px
@@ -640,16 +549,6 @@ pre code{
 .result-top .copy-control{
   margin:0
 }
-.plain-footer{
-  border-top:1px solid var(--line);
-  padding:16px 0;
-  color:var(--dim);
-  font-size:12px;
-  display:flex;
-  flex-wrap:wrap;
-  justify-content:space-between;
-  gap:12px
-}
 .jump{
   position:absolute;
   bottom:16px;
@@ -682,25 +581,6 @@ pre code{
 .session-view>div[role=status]>.notice{
   margin:12px 32px 0
 }
-.turn-chart{
-  margin:24px 0
-}
-.turn-chart svg{
-  width:100%;
-  height:100px;
-  display:block;
-  margin-top:12px
-}
-.turn-chart summary{
-  font-size:12px;
-  line-height:16px;
-  color:var(--dim)
-}
-.turn-chart ol{
-  padding-left:24px;
-  font-size:12px;
-  list-style:decimal
-}
 .turn-bar,.observed-bar{
   fill:var(--ok)
 }
@@ -719,7 +599,6 @@ pre code{
   .page{
     padding:24px 16px 48px
   }
-  .lane-axis,.lane{grid-template-columns:110px minmax(0,1fr);gap:8px}
   .session-header{
     padding:12px 16px;
     align-items:flex-start
