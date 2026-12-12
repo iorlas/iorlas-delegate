@@ -23,6 +23,7 @@ from any_agent.readiness import Readiness
 from stream_proc import ProcessObservation
 
 from delegate.__main__ import main
+from delegate.process import invoke
 from delegate.records import ProcessIdentity
 from delegate.registry import Record, Registry, Request
 from delegate.worker import ActivitySink, execute, stop
@@ -290,7 +291,7 @@ class MachineRegistry(unittest.TestCase):
             registry, directory = self.create(parent)
             registry.finish(directory, {"state": "done"})
         command = [sys.executable, "-m", "delegate", "sessions"]
-        run = subprocess.run([*command, "--all", "--json"], capture_output=True, text=True, env=dict(os.environ), timeout=5, check=False)
+        run = invoke(subprocess.run, [*command, "--all", "--json"], capture_output=True, text=True, env=dict(os.environ), timeout=5)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual({r["parent_id"] for r in json.loads(run.stdout)}, {"parent_a", "parent_b"})
         output = io.StringIO()

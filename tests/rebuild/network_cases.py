@@ -28,6 +28,7 @@ from urllib.parse import urlsplit
 
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
+from delegate.process import invoke
 from delegate.registry import Record, Registry, identity
 from delegate.web import Hub, Manage, reachable, saved_url
 from delegate.worker import stop
@@ -156,7 +157,8 @@ class LoopbackTests(unittest.TestCase):
     def start_stdio(self):
         identity(os.getpid())  # Never fake native identity for process lifetime tests.
         install_fake_claude(self.home)
-        proc = subprocess.Popen(
+        proc = invoke(
+            subprocess.Popen,
             [sys.executable, "-B", str(ROOT / "src/delegate/server.py")],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -251,7 +253,8 @@ class HotUpgradeTests(unittest.TestCase):
         return target
 
     def start(self, first: Path, base: Path):
-        proc = subprocess.Popen(
+        proc = invoke(
+            subprocess.Popen,
             [sys.executable, "-B", str(first / "src/delegate/server.py")],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

@@ -1,4 +1,4 @@
-"""Run the new dependency generation in its own interpreter."""
+"""Keep each integration suite in a fresh interpreter and report each independently."""
 
 import os
 import subprocess
@@ -6,54 +6,31 @@ import sys
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+import hermetic
+
+from delegate.process import invoke
+
+ROOT = Path(hermetic.__file__).resolve().parents[1]
 
 
-class IsolatedCore(unittest.TestCase):
-    def test_core_in_fresh_interpreter(self):
-        env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
-        run = subprocess.run(
-            [sys.executable, "-m", "unittest", "discover", "-s", str(Path(__file__).parent), "-p", "cases.py", "-v"],
-            env=env,
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            timeout=100,
-            check=False,
-        )
-        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-
-    def test_machine_registry_in_fresh_interpreter(self):
-        env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
-        run = subprocess.run(
-            [sys.executable, "-m", "unittest", "discover", "-s", str(Path(__file__).parent), "-p", "registry_cases.py", "-v"],
-            env=env,
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-
-    def test_evidence_in_fresh_interpreter(self):
-        run = subprocess.run(
-            [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(Path(__file__).parent), "-p", "evidence_cases.py", "-v"],
-            env=dict(os.environ, PYTHONPATH=str(ROOT / "src")),
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-
-    def test_console_in_fresh_interpreter(self):
-        run = subprocess.run(
-            [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(Path(__file__).parent), "-p", "console_cases.py", "-v"],
-            env=dict(os.environ, PYTHONPATH=str(ROOT / "src")),
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+class FreshInterpreters(unittest.TestCase):
+    def test_isolated_suites(self):
+        for pattern, timeout in (
+            ("cases.py", 100),
+            ("registry_cases.py", 30),
+            ("evidence_cases.py", 30),
+            ("console_cases.py", 30),
+            ("mcp_cases.py", 40),
+            ("network_cases.py", 100),
+        ):
+            with self.subTest(suite=pattern):
+                result = invoke(
+                    subprocess.run,
+                    [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(Path(__file__).parent), "-p", pattern, "-v"],
+                    env=dict(os.environ, PYTHONPATH=str(ROOT / "src")),
+                    cwd=ROOT,
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

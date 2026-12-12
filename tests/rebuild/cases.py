@@ -22,6 +22,7 @@ from any_agent.testing import FakeRun
 from stream_proc import ProcessObservation, inspect_process
 
 from delegate import git, policy
+from delegate.process import invoke
 from delegate.registry import Registry, Request, identity
 from delegate.worker import ActivitySink, attempt_result, execute, spawn, stop
 
@@ -134,7 +135,8 @@ class Core(unittest.TestCase):
     def test_entry_imports_clear_launcher_environment_before_other_children(self):
         for module in ("delegate.server", "delegate.worker"):
             with self.subTest(module=module):
-                run = subprocess.run(
+                run = invoke(
+                    subprocess.run,
                     [
                         sys.executable,
                         "-B",
@@ -145,7 +147,6 @@ class Core(unittest.TestCase):
                     capture_output=True,
                     text=True,
                     timeout=10,
-                    check=False,
                 )
                 self.assertEqual(run.returncode, 0, run.stderr)
 
@@ -303,7 +304,8 @@ class Core(unittest.TestCase):
             "from pathlib import Path; import os; from delegate.worker import execute, ActivitySink; "
             "ActivitySink.feed = lambda self,event: os._exit(19); execute(Path(" + repr(str(directory)) + "))"
         )
-        proc = subprocess.Popen(
+        proc = invoke(
+            subprocess.Popen,
             [sys.executable, "-c", code],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -331,14 +333,14 @@ class Core(unittest.TestCase):
             "from delegate.registry import Request; from delegate.worker import spawn; "
             "print(spawn(Request(**" + repr(self.request.__dict__) + ")), flush=True)"
         )
-        proc = subprocess.run(
+        proc = invoke(
+            subprocess.run,
             [sys.executable, "-c", code],
             env=dict(os.environ),
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=3,
-            check=False,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         session = proc.stdout.strip()

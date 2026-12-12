@@ -19,6 +19,7 @@ from any_agent.events import HarnessEvent
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from delegate import git, policy, routing
+from delegate.process import invoke
 from delegate.registry import Request
 
 
@@ -33,8 +34,9 @@ class Evidence(agent.NullSink):
 
 def main():
     folder = Path(tempfile.mkdtemp(prefix="delegate-hook-", dir="/tmp")).resolve()
-    subprocess.run(["git", "init", "-q", str(folder)], check=True)
-    subprocess.run(
+    invoke(subprocess.run, ["git", "init", "-q", str(folder)], check=True)
+    invoke(
+        subprocess.run,
         [
             "git",
             "-C",

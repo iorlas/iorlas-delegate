@@ -20,28 +20,8 @@ max-returns = 6
 
 [lint.per-file-ignores]
 # Ruff baseline: the findings that exist today, one entry per file and rule (ruff 0.17.2). tests/test_rules.py holds this table to
-# tests/rules_ratchet.json ("ruff_baseline"): entries only shrink. The explicit 2026-12-12 onboarding exception below
-# admits S603/S607 per the task instruction; it does not authorize future growth.
-"tests/fakes/fake_agent.py" = ["C408", "E501", "S603", "SIM115"]
+# tests/rules_ratchet.json ("ruff_baseline"): an entry may be deleted when its last hit is fixed, never added.
+"tests/fakes/fake_agent.py" = ["C408", "E501", "SIM115"]
 "tests/hermetic.py" = ["E501", "UP031"]
 "tests/test_hermetic.py" = ["SIM115"]
 "tests/test_rules.py" = ["E501"]
-
-# Security exceptions authorized for blueprint onboarding (2026-12-12).
-# S603: these calls deliberately execute argv with shell=False; variable paths/arguments are required by the launcher,
-# Git inspection, and hermetic subprocess tests. Ruff cannot prove their provenance. No shell text is interpolated.
-# S607: git, osascript, and the live canary's git/uv are selected through the caller's PATH by design.
-# This is the profile's per-file allow list, not a blanket S-family ignore. See docs/blueprint/issues.md for the decision.
-"src/delegate/git.py" = ["S603", "S607"]
-"src/delegate/worker.py" = ["S603", "S607"]
-"tests/live/codex_hook.py" = ["S603", "S607"]
-"tests/rebuild/cases.py" = ["S603"]
-"tests/rebuild/mcp_cases.py" = ["S603"]
-"tests/rebuild/network_cases.py" = ["S603"]
-"tests/rebuild/registry_cases.py" = ["S603"]
-"tests/rebuild/test_core.py" = ["S603"]
-"tests/rebuild/test_mcp.py" = ["S603"]
-"tests/test_codex_hook.py" = ["S603"]
-"tests/test_launch.py" = ["S603"]
-"tests/test_policy.py" = ["S603"]
-"tests/test_routing.py" = ["S603"]

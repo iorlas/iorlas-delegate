@@ -465,7 +465,7 @@ Changed runtime paths: `src/delegate/records.py` (new), `src/delegate/console_ty
 
 Changed test paths: `tests/rebuild/cases.py`, `tests/rebuild/console_cases.py`, `tests/rebuild/evidence_cases.py`, `tests/rebuild/mcp_cases.py`, `tests/rebuild/network_cases.py`, `tests/rebuild/registry_cases.py`, `tests/live/codex_hook.py`, `tests/test_codex_hook.py`, `tests/test_fallback.py`, `tests/test_pi.py`, `tests/test_policy.py`, `tests/test_profiles.py`, `tests/test_quota.py`.
 
-Ruff now selects `S` alongside the existing `C90`, as required by the python-uv linter checkpoint. The task explicitly permits reasoned per-file subprocess exceptions when accepted by the engine. `ruff.toml` records the S603/S607 allow list and reasons: dynamic argv calls use shell=False; git and osascript deliberately use PATH; the remaining entries are subprocess test harnesses. This is an explicit exception to the previous no-growth rule: **17 file/rule entries across 14 files** were added to `tests/rules_ratchet.json`. Existing baseline entries and all pyrefly baseline tables were retained. No S-family blanket ignore, API substitution, S101 suppression, or S108 suppression was used. Assertions became explicit test failures; the temporary path uses `tempfile.gettempdir()`. The exception table must only shrink from here.
+Ruff selects `S` alongside `C90`. The earlier S603/S607 per-file exceptions violated the repository's no-growth rule and have been removed. The ratchet and per-file ignores match main. Every subprocess invocation goes through `delegate.process.invoke`, which rejects shell execution and resolves argv[0] on the child's PATH. No inline S603 suppression is used.
 
 Validation of the corrected tree:
 

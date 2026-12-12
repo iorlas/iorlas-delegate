@@ -23,6 +23,7 @@ from stream_proc import ProcessObservation
 
 from delegate import __main__ as cli
 from delegate import console, routing, worker
+from delegate.process import invoke
 from delegate.records import Session
 from delegate.registry import Record, Registry, Request, owner_label
 from delegate.server import DESCRIPTIONS, Server, ToolResult, describe
@@ -297,9 +298,9 @@ class MCP(unittest.TestCase):
         self.assertEqual(owner_label(row), "Codex · repo · abcdef")
         self.assertEqual(owner_label(Session(row, owner="My session")), "My session")
         env = patch.dict("os.environ", {"DELEGATE_NOTIFY": "1"})
-        with patch("delegate.worker.subprocess.run") as run, env, patch("sys.platform", "darwin"):
+        with patch("delegate.worker.invoke") as run, env, patch("sys.platform", "darwin"):
             worker.notify(Session(row, state="done", session_id="s" * 32, title='a"b'))
-        self.assertIn("done · Codex · repo · abcdef", run.call_args.args[0][2])
+        self.assertIn("done · Codex · repo · abcdef", run.call_args.args[1][2])
 
     def test_wait_prints_the_closing_answer_and_run_hands_out_the_command(self):
         _, directory = self.create(state="running")
@@ -626,8 +627,13 @@ with patch('delegate.registry.identity',return_value={NATIVE!r}), patch('delegat
      patch('delegate.harnesses.ready',return_value=(True,'',Readiness(state="ready", executable='/x'))):
  main()
 """
-        proc = subprocess.Popen(
-            [sys.executable, "-B", "-c", bootstrap], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+        proc = invoke(
+            subprocess.Popen,
+            [sys.executable, "-B", "-c", bootstrap],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
         )
         self.addCleanup(lambda: proc.poll() is None and proc.kill())
         stdin, stdout, stderr = proc.stdin, proc.stdout, proc.stderr

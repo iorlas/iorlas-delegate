@@ -10,9 +10,10 @@ from unittest.mock import patch
 import hermetic  # noqa: F401
 from any_agent.readiness import Readiness
 from app_dirs import config_dir
-from rebuild.network_cases import install_fake_claude
+from rebuild.network_cases import ROOT, install_fake_claude
 
 from delegate import harnesses, routing
+from delegate.process import invoke
 from delegate.server import run_request
 
 
@@ -178,12 +179,13 @@ class Routing(unittest.TestCase):
     def test_real_stdio_fixture_passes_readiness_and_still_runs_its_scenario(self):
         home = Path.home()
         binary = install_fake_claude(home)
-        env = dict(os.environ, PATH=str(binary.parent))
+        env = dict(os.environ, PATH=str(binary.parent), PYTHONPATH=str(ROOT / "src"))
         ready, why, exe = harnesses.ready("claude", "fixture", env)
         self.assertTrue(ready, why)
         self.assertEqual(exe.executable, str(binary))
         install_fake_claude(home, scenario="normal")
-        run = subprocess.run(
+        run = invoke(
+            subprocess.run,
             [str(exe.executable), "-p", "--model", "fixture"],
             env=env,
             input="fake task",

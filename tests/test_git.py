@@ -53,7 +53,7 @@ class FileSnapshots(unittest.TestCase):
         path = self.cwd / "dirty"
         path.write_text("old")
         status = subprocess.CompletedProcess([], 0, stdout=b" M dirty\0?? added\0")
-        with patch("delegate.git.subprocess.run", return_value=status) as run:
+        with patch("delegate.git.invoke", return_value=status) as run:
             before = git.snapshot(str(self.cwd), files=True)
             path.write_text("new")
             os.utime(path, ns=(1, 1))
@@ -66,22 +66,22 @@ class FileSnapshots(unittest.TestCase):
             ],
         )
         args, kwargs = run.call_args
-        self.assertIn("--porcelain=v1", args[0])
-        self.assertIn("--untracked-files=all", args[0])
+        self.assertIn("--porcelain=v1", args[1])
+        self.assertIn("--untracked-files=all", args[1])
         self.assertEqual(kwargs["env"]["GIT_OPTIONAL_LOCKS"], "0")
 
     def test_git_renames_and_missing_paths(self):
         (self.cwd / ".git").mkdir()
         (self.cwd / "new name").write_text("new")
         status = subprocess.CompletedProcess([], 0, stdout=b"R  new name\0old name\0 D deleted\0?? node_modules/noise\0")
-        with patch("delegate.git.subprocess.run", return_value=status):
+        with patch("delegate.git.invoke", return_value=status):
             snapshot = git.snapshot(str(self.cwd), files=True)
         self.assertEqual(set(snapshot["files"]), {"new name", "old name", "deleted"})
         self.assertEqual(snapshot["files"]["deleted"], (" D", None))
 
     def test_failed_observation_does_not_invent_changes(self):
         (self.cwd / ".git").mkdir()
-        with patch("delegate.git.subprocess.run", side_effect=OSError("unavailable")):
+        with patch("delegate.git.invoke", side_effect=OSError("unavailable")):
             failed = git.snapshot(str(self.cwd), files=True)
         self.assertEqual(failed["files_unavailable"], "OSError")
         self.assertEqual(git.change_problems({"files": {"a": (1, 1)}}, failed), [])

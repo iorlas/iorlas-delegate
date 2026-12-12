@@ -13,6 +13,7 @@ import any_agent as agent
 import hermetic  # noqa: F401
 
 from delegate import policy, routing
+from delegate.process import invoke
 from delegate.registry import Request
 
 FIXTURES = Path(__file__).parent / "fixtures/codex_hooks"
@@ -24,12 +25,12 @@ def payload(command: str | None, tool: str = "Bash", **extra: object) -> str:
 
 class CodexHook(unittest.TestCase):
     def entry(self, raw: str, read_only: bool = True) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
+        return invoke(
+            subprocess.run,
             [sys.executable, policy.__file__, "--codex", *(["--read-only"] if read_only else [])],
             input=raw,
             text=True,
             capture_output=True,
-            check=False,
         )
 
     def test_captured_payloads_deny_with_zero_exit(self):

@@ -12,6 +12,8 @@ from typing import override
 
 import hermetic  # noqa: F401
 
+from delegate.process import invoke
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -33,8 +35,13 @@ class Launcher(unittest.TestCase):
         self.env = dict(os.environ, PATH=str(self.bin), XDG_CACHE_HOME=str(self.base / "cache"), RECORD=str(self.record))
 
     def run_launcher(self, *args: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            ["/bin/sh", str(self.install / "launch.sh"), *args], env=self.env, capture_output=True, text=True, timeout=5, check=False
+        return invoke(
+            subprocess.run,
+            ["/bin/sh", str(self.install / "launch.sh"), *args],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=5,
         )
 
     def fake_uv(self):
@@ -99,14 +106,14 @@ class CommandHelp(unittest.TestCase):
             )
             for argument, status, output in (("--help", 0, "usage:"), ("--unknown-option", 2, "usage:")):
                 with self.subTest(argument=argument):
-                    result = subprocess.run(
+                    result = invoke(
+                        subprocess.run,
                         [sys.executable, "-B", "-m", "delegate", argument],
                         cwd=base,
                         env=env,
                         capture_output=True,
                         text=True,
                         timeout=5,
-                        check=False,
                     )
                     self.assertEqual(result.returncode, status, result.stderr)
                     self.assertIn(output, result.stdout + result.stderr)

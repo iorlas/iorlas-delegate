@@ -7,6 +7,8 @@ from itertools import islice
 from pathlib import Path
 from typing import TypedDict
 
+from .process import invoke
+
 IGNORED = {".git", "node_modules", "__pycache__", ".venv"}
 FILE_CAP = 20_000
 
@@ -76,7 +78,8 @@ def _cwd_files(cwd: Path):
 
 
 def _git_files(root: Path, cwd: Path):
-    status = subprocess.run(
+    status = invoke(
+        subprocess.run,
         [
             "git",
             "-c",

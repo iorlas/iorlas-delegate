@@ -23,6 +23,7 @@ from process_lock import LockHeldError, ProcessLock
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
 from . import console, upgrade, worker
+from .process import invoke
 from .registry import Registry, identity
 
 PORT = 47853
@@ -282,14 +283,14 @@ class Manage:
             live = bool(url) and reachable(url, self.registry)
         if not live:
             env = dict(os.environ, DELEGATE_DATA_DIR=str(self.registry.root), PYTHONPATH=str(Path(__file__).resolve().parents[1]))
-            subprocess.Popen(
+            invoke(
+                subprocess.Popen,
                 [sys.executable, "-B", "-m", "delegate.web"],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 env=env,
                 start_new_session=True,
-                close_fds=True,
             )
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline:

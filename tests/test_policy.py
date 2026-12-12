@@ -19,6 +19,7 @@ from any_shell_policy import git_write
 
 from delegate import harnesses, policy, routing, worker
 from delegate.policy import secret_hit
+from delegate.process import invoke
 from delegate.registry import Record, Request
 
 
@@ -41,18 +42,18 @@ class Policy(unittest.TestCase):
             ("Bash", {"command": "python3 -c 'print(42)'"}),
             ("Edit", {"file_path": "file"}),
         ]:
-            run = subprocess.run(
+            run = invoke(
+                subprocess.run,
                 [sys.executable, policy.__file__, "--read-only"],
                 input=json.dumps({"tool_name": tool, "tool_input": inputs}),
-                check=False,
                 text=True,
                 capture_output=True,
             )
             self.assertEqual(run.returncode, 2, run.stderr)
-        run = subprocess.run(
+        run = invoke(
+            subprocess.run,
             [sys.executable, policy.__file__],
             input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "touch file"}}),
-            check=False,
             text=True,
             capture_output=True,
         )

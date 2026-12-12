@@ -24,6 +24,7 @@ from stream_proc import OwnedProcess, observe_owned, stop_pid
 
 from . import evidence, git, harnesses, policy, routing
 from .environment import LAUNCHER_ENV, without_launcher_env
+from .process import invoke
 from .records import SavedSummary, Stopped, StoppedProcess, StopReport
 from .registry import _MUTEX, Registry, Request, Session, identity, owner_label, token_counts
 
@@ -38,14 +39,14 @@ def spawn(request: Request) -> str:
     try:
         with _MUTEX, registry.lock(directory):
             with registry.file(directory, "stdout.log").open("ab") as out, registry.file(directory, "stderr.log").open("ab") as err:
-                proc = subprocess.Popen(
+                proc = invoke(
+                    subprocess.Popen,
                     [sys.executable, "-m", "delegate.worker", str(directory)],
                     stdin=subprocess.DEVNULL,
                     stdout=out,
                     stderr=err,
                     env=env,
                     start_new_session=True,
-                    close_fds=True,
                 )
             state = registry.read(directory, "state.json")
             state["supervisor"] = identity(proc.pid)
@@ -408,7 +409,7 @@ def notify(row: Session) -> None:
     title = (row.get("title") or row["session_id"][:8]).replace("\\", "").replace('"', "'")
     try:
         script = f'display notification "{text}" with title "Delegate: {title}"'
-        subprocess.run(["osascript", "-e", script], capture_output=True, timeout=5, check=False)
+        invoke(subprocess.run, ["osascript", "-e", script], capture_output=True, timeout=5)
     except (OSError, subprocess.SubprocessError):
         pass
 
