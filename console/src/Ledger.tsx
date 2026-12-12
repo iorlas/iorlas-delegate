@@ -1,3 +1,4 @@
+import { styles } from './styles';
 import { exact, duration, sessionTitle, share, modelDisplay, plural } from './humanize';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Overview, Session, SessionRow } from './types';
@@ -61,20 +62,22 @@ export function Ledger({ data }: { data: Overview }) {
   const modelEntries = [...models.values()].sort((a, b) => b.total - a.total);
   return <div className="grid gap-3 pt-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <p className="meta">{loaded} / {plural(rows.length, 'session record')} loaded · parallel sessions add together</p>
+      <p className={styles.meta}>{loaded} / {plural(rows.length, 'session record')} loaded · parallel sessions add together</p>
       <button aria-pressed={percent} onClick={() => setPercent(p => !p)}>{percent ? 'Show minutes' : 'Show percent'}</button>
     </div>
-    <p className="legend"><span className="solid-swatch"/> observed commands <span className="hatch-swatch"/> unobserved</p>
-    <div role="status">{error && <p className="notice warn">
+    <p className={styles.legend}>
+      <span className="inline-block h-2.5 w-4 border border-dim bg-success align-middle"/> observed commands
+      <span className={styles.hatch}/> unobserved</p>
+    <div role="status">{error && <p className={`${styles.notice} text-warning`}>
       Disconnected while loading coverage. Retrying; unloaded time remains unobserved.
     </p>}</div>
-    {rows.some(row => details[row.session_id]?.capped) && <p className="notice warn">
+    {rows.some(row => details[row.session_id]?.capped) && <p className={`${styles.notice} text-warning`}>
       Some recordings are capped; observed coverage is a lower bound.
     </p>}
     <LedgerBars title="By model / harness" entries={modelEntries} percent={percent}/>
     <LedgerBars title="By session" entries={sessions.sort((a, b) => b.total - a.total)} percent={percent}/>
-    {!rows.length && <p className="muted">No sessions in the last 7 days.</p>}
-    <p className="meta">
+    {!rows.length && <p className="text-dim">No sessions in the last 7 days.</p>}
+    <p className={styles.meta}>
       A command still running is observed through the current snapshot. Messages have no measured duration.
       Unobserved time does not identify what a worker was doing.
     </p>
@@ -92,11 +95,11 @@ function LedgerBars({ title, entries, percent }: { title: string; entries: Entry
     const label = `${entry.title}: ${exact(entry.observed)} observed minutes, ${exact(entry.unobserved)} unobserved minutes`;
     const observedShare = share(entry.observed, entry.total);
     const unobservedShare = share(entry.unobserved, entry.total);
-    return <div className={"grid grid-cols-[minmax(110px,1fr)_minmax(0,2fr)] items-center gap-3 "
-      + "border-b border-border py-2 compact:py-1"} key={entry.key}>
-      <div className="min-w-0 text-[12px]/4 [overflow-wrap:anywhere] [&_a]:font-medium [&_a]:no-underline">
+    return <div className={"grid grid-cols-[minmax(110px,1fr)_minmax(0,2fr)] items-center gap-3 border-b py-2 "
+      + "compact:py-1"} key={entry.key}>
+      <div className="min-w-0 text-xs wrap-anywhere [&_a]:font-medium [&_a]:no-underline">
         {entry.href ? <a href={entry.href}>{entry.title}</a> : <strong title={entry.key}>{entry.title}</strong>}
-        <small className="block text-muted-foreground">
+        <small className="block text-dim">
           {plural(entry.sessions, 'session')} · {plural(entry.commands, 'command sample')}</small>
       </div>
       <div>
@@ -106,7 +109,7 @@ function LedgerBars({ title, entries, percent }: { title: string; entries: Entry
           <rect className="unobserved-bar" x={observed} y="0" width={unobserved} height="24"/>
           <rect fill="url(#hatch)" x={observed} y="0" width={unobserved} height="24"/>
         </svg>
-        <p className="meta" title={label}>{percent ? `${observedShare} observed / ${unobservedShare} unobserved`
+        <p className={styles.meta} title={label}>{percent ? `${observedShare} observed / ${unobservedShare} unobserved`
           : `${duration(entry.observed * 60, '0 min')} observed / `
             + `${duration(entry.unobserved * 60, '0 min')} unobserved`} ·
           {duration(entry.total * 60, '0 min')} total</p>

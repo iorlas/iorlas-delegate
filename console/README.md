@@ -53,3 +53,7 @@ The ? hint documents the shortcut. Motion marks newly received activity only and
 Browser completion notifications default off; the toggle requests permission and remembers the preference locally.
 Notifications require an observed live-to-terminal transition and are deduplicated per session across tabs
 (using Web Locks when available). The existing macOS notifier is independent.
+
+Session command summaries keep the command, outcome and duration together. Expanded evidence contains offsets, exit codes,
+recorded size and distinct command/output/link copy actions. The brief and secondary metrics stay collapsed while reading.
+The 30-day Spend chart combines consecutive days with confirmed zero usage; its date range retains every server calendar key.

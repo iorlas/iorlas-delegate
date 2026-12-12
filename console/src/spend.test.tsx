@@ -42,7 +42,8 @@ it('renders a labeled daily chart, cached percentages, quota and grouping contro
   expect(screen.getByRole('rowheader', { name: 'Console work' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '30 days' }));
   await waitFor(() => expect(spend).toHaveBeenLastCalledWith(30, expect.any(AbortSignal)));
-  expect(screen.getAllByRole('img')).toHaveLength(30);
+  expect(screen.getAllByRole('img')).toHaveLength(2);
+  expect(screen.getByText(/no usage/)).toHaveAttribute('title', expect.stringContaining('2026-'));
 });
 it('renders empty usage and unavailable quota honestly', async () => {
   vi.spyOn(api, 'spend').mockResolvedValue({ ...fixture, rows: [], totals: {
@@ -157,4 +158,17 @@ it('shows the known total, known shares and partial day bars alongside entirely 
   expect(track.children).toHaveLength(2);
   expect(track).toHaveAccessibleName(/partial.*≥ 300 tokens.*missing.*unknown tokens/);
   expect(screen.getByRole('rowheader', { name: 'missing · Codex' }).closest('tr')).toHaveTextContent('unknown');
+});
+it('combines confirmed zero days across months without concealing unknown recorded usage', async () => {
+  const dates = ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03'];
+  vi.spyOn(api, 'spend').mockResolvedValue({ ...fixture, calendar_days: dates, rows: [
+    { ...fixture.rows[0], day: dates[0], in: 0, out: 0, cached: 0, usage_incomplete: false },
+    { ...fixture.rows[0], day: dates[2], in: null, out: null, cached: null },
+  ] } as SpendData);
+  render(<Spend overview={overview as Overview}/>);
+  await screen.findByText('Tokens by day');
+  fireEvent.click(screen.getByRole('button', { name: '30 days' }));
+  const range = await screen.findByText(/Nov 30–Dec 1: no usage/);
+  expect(range).toHaveAttribute('title', '2026-11-30, 2026-12-01');
+  expect(screen.getByRole('img', { name: /2026-12-02:.*unknown tokens/ })).toBeInTheDocument();
 });

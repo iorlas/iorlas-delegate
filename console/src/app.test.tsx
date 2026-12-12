@@ -104,7 +104,7 @@ it('parses durable command routes independently of the session ID', async () => 
   vi.spyOn(api, 'overview').mockResolvedValue(overview);
   const detail = vi.spyOn(api, 'session').mockResolvedValue(session);
   const { container } = render(<App/>);
-  await waitFor(() => expect(container.querySelector('.selected-command')).toBeInTheDocument());
+  await waitFor(() => expect(container.querySelector('[data-selected="true"]')).toBeInTheDocument());
   expect(detail).toHaveBeenCalledWith(session.session_id, 0, expect.any(AbortSignal));
 });
 
