@@ -100,12 +100,14 @@ def attempt_result(final: agent.AttemptResult, guard: policy.Filter) -> Record:
         why = why._replace(reason=guard.hit.reason)
     ref_value = summary.res.get("ref")
     used = summary.usage() or agent.Usage()
+    has_summary = any((summary.text, summary.tail, summary.rc is not None, ref_value,
+                       used.input is not None, used.cached is not None, used.output is not None))
     return {
         "state": final.outcome.state,
         "outcome": why._asdict() if why else (
             {"reason": final.outcome.reason, "detail": final.outcome.detail} if final.outcome.reason else None
         ),
-        **({"summary": asdict(summary)} if raw is not None or summary.text else {}),
+        **({"summary": asdict(summary)} if has_summary else {}),
         "tokens": token_counts(used),
         "usage_incomplete": used.incomplete,
         "actual_model": summary.model,

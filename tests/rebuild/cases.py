@@ -17,9 +17,9 @@ from any_agent.procs import Worker
 from any_agent.testing import FakeRun
 from stream_proc import ProcessObservation, inspect_process
 
-from delegate import git
+from delegate import git, policy
 from delegate.registry import Registry, Request, identity
-from delegate.worker import ActivitySink, execute, outcome, spawn, stop
+from delegate.worker import ActivitySink, attempt_result, execute, outcome, spawn, stop
 
 ROOT = Path(__file__).resolve().parents[2]
 FAKE = ROOT / "tests/fakes/fake_agent.py"
@@ -169,7 +169,7 @@ class Core(unittest.TestCase):
                 self.assertEqual(result["summary"]["text"], "fake answer")
                 self.assertIn("post-processing failed: vendor unavailable", result["problems"])
                 self.assertEqual(result["attempt_problems"], [{
-                    "stage": "execute" if stage == "summary" else stage,
+                    "stage": stage,
                     "type": "ImportError", "error": "vendor unavailable",
                 }])
                 self.assertNotEqual(result["transcript"]["unavailable"], "run did not finish")
@@ -186,16 +186,36 @@ class Core(unittest.TestCase):
             execute(directory)
         result = self.result(directory)
         self.assertEqual(result["state"], "failed")
-        self.assertNotIn("summary", result)
+        self.assertEqual(result["summary"]["rc"], 0)
         self.assertIn("post-processing failed: vendor unavailable", result["problems"])
         self.assertEqual(len(result["attempts"]), 1)
         attempt = result["attempts"][0]
         persisted = self.registry.read(directory, "attempt-" + attempt["attempt_id"] + ".json")
         for record in (result, attempt, persisted):
-            self.assertNotIn("summary", record)
+            self.assertEqual(record["summary"]["rc"], 0)
+            self.assertEqual(record["summary"]["text"], "")
             self.assertEqual(record["attempt_problems"], [{
-                "stage": "execute", "type": "ImportError", "error": "vendor unavailable",
+                "stage": "summary", "type": "ImportError", "error": "vendor unavailable",
             }])
+
+    def test_attempt_summary_requires_answer_or_execution_evidence(self):
+        for summary, present in (
+            (agent.Summary(), False),
+            (agent.Summary(rc=0), True),
+            (agent.Summary(tail="partial output"), True),
+            (agent.Summary(res={"ref": "vendor-session"}), True),
+            (agent.Summary(res={"tokens": {"in": 0, "out": 7}}), True),
+        ):
+            with self.subTest(summary=summary):
+                final = agent.AttemptResult(
+                    outcome=agent.AttemptOutcome(state="failed", reason="summary"), summary=summary,
+                    raw=agent.RunOutcome(summary=summary),
+                    problems=(agent.AttemptProblem(stage="summary", error=ImportError("vendor unavailable")),),
+                )
+                result = attempt_result(final, policy.Filter(read_only=False))
+                self.assertEqual("summary" in result, present)
+                self.assertEqual(result["state"], "failed")
+                self.assertEqual(result["attempt_problems"][0]["stage"], "summary")
 
     def test_parent_isolation_in_same_cwd(self):
         session, directory = self.launch()
