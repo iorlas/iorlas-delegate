@@ -1,0 +1,1 @@
+{"v":1,"gate":["just","check"],"editable":["src/","tests/","docs/","console/","README.md","AGENTS.md","pyproject.toml","uv.lock",".claude-plugin/"],"timeout_s":900,"acceptance":"review"}
