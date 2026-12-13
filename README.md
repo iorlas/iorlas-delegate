@@ -77,6 +77,8 @@ No token: the page binds 127.0.0.1 only and refuses a foreign Host or Origin (th
 calling it). Anything beyond one local user belongs in a reverse proxy. The MCP app panel was dropped: Claude Desktop gives panels no way to call tools.
 `PYTHONPATH=src uv run --locked python -m delegate sessions --all --json` and `stop SESSION` also work without a server.
 Workers must not run git mutations. Resume retains the last selected harness, model, cwd and vendor reference.
+Workers in owner-selected linked worktrees receive temporary mise trust for config files at the exact requested cwd;
+see the [trust boundary](docs/dev/integrations.md#worker-policy) before selecting an untrusted worktree.
 
 Evidence: command cards show output tails and typed reasons; failures open expanded. See
 [Registry and evidence](docs/dev/integrations.md#registry-and-evidence) for failure classification and token accounting.
