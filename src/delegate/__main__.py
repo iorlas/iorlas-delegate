@@ -15,12 +15,16 @@ def wait(session: str, timeout: float) -> int:
     """Block until the session stops moving, then print its closing answer: run this in the background to be told when a worker ends."""
     scoped, directory = Registry().locate(session)
     began = time.monotonic()
+    reason = None
     while True:
         row = scoped.status(directory.name)
+        if row.get("reason") and row["reason"] != reason:
+            reason = row["reason"]
+            print(reason, flush=True)
         if row["state"] in TERMINAL or row["state"] == "unknown":
             break
         if timeout and time.monotonic() - began >= timeout:
-            print(f"{session} still {row['state']} after {timeout:g}s")
+            print(f"{session} still {row['state']} after {timeout:g}s" + (f" · {row['reason']}" if row.get("reason") else ""))
             return 2
         time.sleep(1)
     print(f"{session} {row['state']} {row['harness']}/{row.get('actual_model') or row['model']} · {owner_label(row)}")
@@ -69,7 +73,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             print("SESSION  PARENT  STATE  HARNESS  MODEL  EFFORT  CWD")
             for row in records:
                 cells = [row[key] for key in ("session_id", "parent_id", "state", "harness", "model", "effort", "cwd")]
-                print("  ".join(json.dumps(cell, ensure_ascii=False)[1:-1] for cell in cells))
+                print(
+                    "  ".join(json.dumps(cell, ensure_ascii=False)[1:-1] for cell in cells)
+                    + ("  " + row["reason"] if row.get("reason") else "")
+                )
         return 0
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"delegate: {exc}", file=sys.stderr)

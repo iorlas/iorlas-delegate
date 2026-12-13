@@ -333,6 +333,7 @@ class Registry:
             state = self.read(directory, "state.json")
             state.update(
                 state=result["state"],
+                reason=None,
                 ended_at=time.time(),
                 updated_at=time.time(),
                 actual_model=result.get("actual_model", ""),

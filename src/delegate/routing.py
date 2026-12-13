@@ -8,7 +8,9 @@ from dataclasses import replace
 from app_dirs import config_dir
 
 from . import harnesses
-from .registry import Request
+from .registry import Request, component
+
+type Providers = dict[tuple[str, str], tuple[str, int]]
 
 LIMITS = {"rate_limited", "credit_exhausted"}
 # One catalog: alias -> (harness, model id). `fable` is the Claude-native name; its full id is not verified.
@@ -40,22 +42,43 @@ TIERS = {
 SANDBOX = {name: "sandboxed" if name in harnesses.PROFILES else "open" for name in harnesses.NAMES}
 
 
-def settings(env: Mapping[str, str] | None = None) -> tuple[dict[str, list[str]], dict[str, str]]:
+def settings(env: Mapping[str, str] | None = None) -> tuple[dict[str, list[str]], dict[str, str], Providers]:
     modes = dict(SANDBOX)
     effective = {name: list(aliases) for name, aliases in TIERS.items()}
     path = config_dir("delegate", env=env) / "models.json"
     try:
         value = json.loads(path.read_text())
     except FileNotFoundError:
-        return effective, modes
-    if not isinstance(value, dict) or set(value) - {"tiers", "sandbox"}:
-        raise ValueError("models.json must contain only tiers and sandbox objects")
-    for key in ("tiers", "sandbox"):
+        return effective, modes, {}
+    if not isinstance(value, dict) or set(value) - {"tiers", "sandbox", "providers"}:
+        raise ValueError("models.json must contain only tiers, sandbox and providers objects")
+    for key in ("tiers", "sandbox", "providers"):
         if not isinstance(value.get(key, {}), dict):
             raise ValueError("models.json must contain a " + key + " object")
     modes.update(sandbox_overrides(value.get("sandbox", {})))
     effective.update(tier_overrides(value.get("tiers", {})))
-    return effective, modes
+    return effective, modes, provider_overrides(value.get("providers", {}))
+
+
+def provider_overrides(value: dict[str, object]) -> Providers:
+    providers: Providers = {}
+    for name, spec in value.items():
+        component(name)  # Provider names become lock-file components.
+        if not isinstance(spec, dict) or set(spec) != {"parallel", "models"}:
+            raise ValueError("provider must contain only parallel and models: " + name)
+        parallel, models = spec["parallel"], spec["models"]
+        if type(parallel) is not int or parallel < 1:
+            raise ValueError("provider parallel must be an integer >=1: " + name)
+        if not isinstance(models, list):
+            raise ValueError("provider models must be a list: " + name)
+        for model in models:
+            if not isinstance(model, str):
+                raise ValueError(f"unknown alias or model id: {model!r}")
+            pair = resolve(model)
+            if pair in providers:
+                raise ValueError("duplicate model in providers: " + model)
+            providers[pair] = (name, parallel)
+    return providers
 
 
 def sandbox_overrides(value: dict[str, object]) -> dict[str, str]:

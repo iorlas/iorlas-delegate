@@ -74,7 +74,7 @@ def validate(name: object, args: object) -> tuple[str, dict[str, str]]:
 def models_text() -> str:
     """The catalog with readiness, for `sessions scope=models`: costs tokens only when asked."""
     env = dict(os.environ)
-    effective, sandbox = routing.settings(env)
+    effective, sandbox, _providers = routing.settings(env)
     lines: list[str] = []
     versions: dict[str, HarnessVersion] = {}
     for alias, (harness, model) in routing.CATALOG.items():
@@ -122,6 +122,7 @@ def describe(row: Session, *, compact: bool = False) -> str:
         return text if len(text) <= 160 else text[:157] + "..."
     asked = f" (asked {row['requested']})" if row.get("requested") else ""
     text = f"{row['session_id']} {row['state']} {row['harness']}/{row['model']}{asked} · {owner_label(row)}"
+    text += " · " + row["reason"] if row.get("reason") else ""
     done = row["state"] in TERMINAL
     text += tokens_text(row.get("tokens", {}))
     text += f" · sandbox: {row['sandbox']}" if row.get("sandbox") else ""
@@ -145,7 +146,7 @@ def session_line(row: Session) -> str:
     outcome = row.get("outcome")
     reason = outcome.get("reason", "") if outcome else ""
     problem = reason or next(iter(row.get("problems") or []), "")
-    problem = " ".join(problem.split())[:60]
+    problem = row.get("reason") or " ".join(problem.split())[:60]
     text = f"{row['session_id'][:8]} {row['state']} {model} · {title} · {usage}"
     text += f" · sandbox: {row['sandbox']}" if row.get("sandbox") else ""
     return text + (" · " + problem if problem else "")

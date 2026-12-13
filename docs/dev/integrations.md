@@ -73,6 +73,20 @@ File edits are observations, not grounds to terminate. Reads may already have ha
 Final file/ref snapshots still apply. Fresh/resumed launches retain the same access and role; native JSONL transcript lookup,
 settlement and usage accounting are owned by shelf.
 
+## Provider concurrency
+
+The machine-local `models.json` provider schema and example live in the [README](../../README.md).
+Before an attempt, its supervisor polls non-blocking exclusive `fcntl.flock` slots at
+`<data dir>/limits/<provider>.<slot>.lock`, sleeping 100 ms between passes. All owners share these slots.
+The supervisor retains its slot through fallback attempts on the same provider, releases it before switching providers,
+and closes it on completion or cancellation. Descriptors are not inherited by harness workers; supervisor death releases
+its lock through the OS. Lock files remain as empty coordination points, without PID records or stale-lock cleanup.
+A surviving worker after supervisor SIGKILL remains subject to the custody limitation below.
+While queued, `state=launching` retains the existing `reason` field; sessions, wait and console expose it.
+The watchdog starts only inside `agent.run`, after acquisition. Waiting never advances the fallback queue.
+Stop marks a queued session for cancellation; its supervisor observes that flag on the next poll and publishes `stopped`.
+No providers configured means no concurrency cap. Ordering is not guaranteed FIFO.
+
 ## Registry and evidence
 
 Registry data lives under `app_dirs.data_dir("delegate")` (`DELEGATE_DATA_DIR` overrides it).

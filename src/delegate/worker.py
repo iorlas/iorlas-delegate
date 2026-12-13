@@ -10,23 +10,24 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Mapping
+from contextlib import closing
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Literal, cast
 
 import any_agent as agent
 from any_agent.activity import Timeline
-from any_agent.classify import UnsupportedModel
 from any_agent.procs import Worker
 from child_env import scrub
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
-from . import evidence, git, harnesses, policy, routing
+from . import evidence, git, harnesses, limits, policy, routing
 from .activity import ActivitySink
+from .attempt import attempt_result
 from .environment import LAUNCHER_ENV, without_launcher_env, worktree_env
 from .process import invoke
-from .records import Outcome, SavedSummary, Stopped, StoppedProcess, StopReport
-from .registry import _MUTEX, Registry, Request, Session, identity, owner_label, token_counts
+from .records import Stopped, StoppedProcess, StopReport
+from .registry import _MUTEX, Registry, Request, Session, identity, owner_label
 
 
 def spawn(request: Request) -> str:
@@ -57,53 +58,6 @@ def spawn(request: Request) -> str:
         registry.update(directory, state="unknown", launch_error=str(exc))
         raise
     return directory.name
-
-
-def attempt_result(final: agent.AttemptResult, guard: policy.Filter, version: str) -> Session:
-    summary, raw = final.summary, final.raw
-    why = final.outcome.classification
-    if why and why.reason == "secrets" and guard.hit:
-        why = why._replace(reason=guard.hit.reason)
-    version = summary.harness_version or version
-    if isinstance(why, UnsupportedModel):
-        why = why._replace(
-            detail=f"model unsupported by {why.harness} {version or 'unknown'}; upgrade: {why.upgrade}; then retry\n{why.detail}"
-        )
-    ref_value = summary.res.get("ref")
-    used = summary.usage() or agent.Usage()
-    has_summary = any(
-        (
-            summary.text,
-            summary.tail,
-            summary.rc is not None,
-            ref_value,
-            used.input is not None,
-            used.cached is not None,
-            used.output is not None,
-        )
-    )
-    result: Session = {
-        "state": final.outcome.state,
-        "outcome": cast(Outcome, why._asdict())
-        if why
-        else ({"reason": final.outcome.reason, "detail": final.outcome.detail} if final.outcome.reason else None),
-        "tokens": token_counts(used),
-        "usage_incomplete": used.incomplete,
-        "actual_model": summary.model,
-        "actual_effort": summary.effort,
-        "harness_version": version,
-        "raw_rc": raw.rc if raw else None,
-        "stop": raw.stop if raw else None,
-        "timed_out": raw.timed_out if raw else False,
-        "vendor_ref": ref_value if isinstance(ref_value, str) else None,
-        "transcript": {"path": final.transcript.path, "unavailable": final.transcript.reason or None},
-        "problems": [f"post-processing failed: {p.error}" for p in final.problems],
-        "attempt_problems": [{"stage": p.stage, "type": type(p.error).__name__, "error": str(p.error)} for p in final.problems],
-    }
-
-    if has_summary:
-        result["summary"] = cast(SavedSummary, asdict(summary))
-    return result
 
 
 def model_effort(harness: agent.Harness, model: str, effort: str) -> str:
@@ -286,7 +240,7 @@ def execute(directory: Path) -> None:
         state: Session = registry.read(directory, "state.json")
         if state["state"] != "launching" or state.get("stop_requested"):
             return
-        state.update(supervisor=identity(os.getpid()), started_at=time.time())
+        state.update(supervisor=identity(os.getpid()))
         registry.put(directory, "state.json", state)
     request = registry.request(directory)
     before = git.snapshot(request.cwd, files=not request.write)
@@ -294,48 +248,57 @@ def execute(directory: Path) -> None:
     sink = ActivitySink(registry, directory, state["attempt_id"], request.activity_cap)
     attempts = []
     pending: list[BaseException] = []
-    while True:
-        if not request.harness_root:
-            request = replace(request, harness_root=str(directory / ("opencode-" + state["attempt_id"])))
-            registry.put(directory, "request.json", asdict(request))
-        result = run_attempt(registry, directory, request, state, sink, brief, pending)
-        attempts.append(result)
-        with _MUTEX, registry.lock(directory):
-            current = registry.read(directory, "state.json")
-            unsafe = result["state"] == "unknown" or any(r["survivors"] or r["error"] for r in result["stops"])
-            if current.get("stop_requested"):
-                result["state"] = "unknown" if unsafe else "stopped"
+    with closing(limits.Slots(registry, directory)) as slots:
+        while True:
+            if not slots.acquire(request):
+                result = Session(state="stopped", stops=[], persistence_errors=[], problems=[])
                 break
-            if unsafe:
-                result["state"] = "unknown"
-                break
-            if pending or result["state"] == "unknown":
-                break
-            if not request.fallback or (result.get("outcome") or {}).get("reason") not in routing.LIMITS | {"unavailable"}:
-                break
-            pair, *remaining = request.fallback
-            request = replace(routing.apply(request, pair), fallback=tuple(remaining))
-            state = Session(
-                current,
-                attempt_id=uuid.uuid4().hex,
-                vendor_ref=None,
-                worker=None,
-                state="launching",
-                sandbox=request.sandbox if request.harness == "codex" else "",
-                requested_model=request.model,
-                requested_effort=request.effort,
+            if not request.harness_root:
+                request = replace(request, harness_root=str(directory / ("opencode-" + state["attempt_id"])))
+                registry.put(directory, "request.json", asdict(request))
+            result = run_attempt(registry, directory, request, state, sink, brief, pending)
+            attempts.append(result)
+            with _MUTEX, registry.lock(directory):
+                current = registry.read(directory, "state.json")
+                unsafe = result["state"] == "unknown" or any(r["survivors"] or r["error"] for r in result["stops"])
+                if current.get("stop_requested"):
+                    result["state"] = "unknown" if unsafe else "stopped"
+                    break
+                if unsafe:
+                    result["state"] = "unknown"
+                    break
+                if pending or result["state"] == "unknown":
+                    break
+                if not request.fallback or (result.get("outcome") or {}).get("reason") not in routing.LIMITS | {"unavailable"}:
+                    break
+                pair, *remaining = request.fallback
+                request = replace(routing.apply(request, pair), fallback=tuple(remaining))
+                state = advance(registry, directory, request, current)
+            sink.timeline = Timeline(scope=state["attempt_id"] + ":", output_cap=1500)
+            sink.final_text = ""
+            brief += (
+                "\nPrevious unavailable or quota-limited attempt (may have changed files): inspect existing work before continuing.\n"
+                + json.dumps(result)
             )
-            registry.put(directory, "request.json", asdict(request))
-            registry.put(directory, "state.json", state)
-        sink.timeline = Timeline(scope=state["attempt_id"] + ":", output_cap=1500)
-        sink.final_text = ""
-        brief += (
-            "\nPrevious unavailable or quota-limited attempt (may have changed files): inspect existing work before continuing.\n"
-            + json.dumps(result)
-        )
     publish(registry, directory, request, before, sink, attempts, result)
     if pending:
         raise pending[0]
+
+
+def advance(registry: Registry, directory: Path, request: Request, current: Session) -> Session:
+    state = Session(
+        current,
+        attempt_id=uuid.uuid4().hex,
+        vendor_ref=None,
+        worker=None,
+        state="launching",
+        sandbox=request.sandbox if request.harness == "codex" else "",
+        requested_model=request.model,
+        requested_effort=request.effort,
+    )
+    registry.put(directory, "request.json", asdict(request))
+    registry.put(directory, "state.json", state)
+    return state
 
 
 def publish(
@@ -396,6 +359,8 @@ def stop(session: str) -> Stopped:
         state = registry.read(directory, "state.json")
         state.update(stop_requested=True, updated_at=time.time())
         registry.put(directory, "state.json", state)
+    if state["state"] == "launching" and state.get("reason"):
+        return {"processes": [], "survivors": [], "uncertain": False}
     reports: list[StoppedProcess] = []
     survivors: set[int] = set()
     keys: tuple[Literal["supervisor", "worker"], ...] = ("supervisor", "worker")
