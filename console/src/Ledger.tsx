@@ -79,10 +79,7 @@ export function Ledger({ data }: { data: Overview }) {
     <LedgerBars title="By model / harness" entries={modelEntries} percent={percent}/>
     <LedgerBars title="By session" entries={sessions.sort((a, b) => b.total - a.total)} percent={percent}/>
     {!rows.length && <p className="text-dim">No sessions in the last 7 days.</p>}
-    <p className={styles.meta}>
-      A command still running is observed through the current snapshot. Messages have no measured duration.
-      Unobserved time does not identify what a worker was doing.
-    </p>
+
   </div>;
 }
 function signature(row: SessionRow) {

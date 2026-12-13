@@ -1,6 +1,5 @@
-import type { Activity, Session, SessionRow } from './types';
+import type { Activity, Issue, Session, SessionRow } from './types';
 export const live = (row: SessionRow) => row.state === 'running' || row.state === 'launching';
-export const troubled = (row: SessionRow) => !!row.problems.length || ['failed', 'interrupted', 'unknown'].includes(row.state);
 export const start = (row: SessionRow) => row.started_at ?? row.created_at;
 export const end = (row: SessionRow, now: number) => row.ended_at ?? (live(row) ? now : row.last_activity_at ?? start(row));
 export const benign = (item: Activity) => ['no_match', 'differs', 'false'].includes(item.reason ?? '');
@@ -24,7 +23,7 @@ export function appendSession(previous: Session | undefined, incoming: Session):
   };
 }
 
-export const launcherId = (row: Pick<SessionRow, 'parent_id'>) => row.parent_id && row.parent_id !== 'unscoped' ? row.parent_id : '';
+const launcherId = (row: Pick<SessionRow, 'parent_id'>) => row.parent_id && row.parent_id !== 'unscoped' ? row.parent_id : '';
 export function shortId(id: string, ids: string[]) {
   let length = 8;
   while (length < id.length && ids.some(other => other !== id && other.startsWith(id.slice(0, length)))) length++;
@@ -46,3 +45,15 @@ export function conversations(rows: SessionRow[]) {
   }).sort((a, b) => Number(b.workers.some(live)) - Number(a.workers.some(live))
     || b.workers[0]!.created_at - a.workers[0]!.created_at || a.id.localeCompare(b.id));
 }
+
+// One worker, one attention decision; command failures alone do not imply a failed worker.
+export function attention(row: SessionRow, now: number, issues: Issue[] = []) {
+  const denied = issues.some(issue => issue.session === row.session_id && issue.kind === 'denied');
+  const silence = live(row) && row.last_activity_at != null && now - row.last_activity_at >= 120
+    ? now - row.last_activity_at : 0;
+  const review = row.state === 'failed' || denied || silence > 0;
+  return { denied, silence, review, tier: review ? live(row) ? 0 : row.state === 'failed' ? 1 : 2 : live(row) ? 3 : 4 };
+}
+export const compactTime = (seconds: number) => seconds < 1 ? '<1s'
+  : seconds < 60 ? `${Math.round(seconds)}s` : seconds < 3600 ? `${Math.round(seconds / 60)}m`
+    : `${Math.round(seconds / 3600)}h`;

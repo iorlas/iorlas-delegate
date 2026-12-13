@@ -1,9 +1,7 @@
 import { plural } from './humanize';
 import { describe, expect, it } from 'vitest';
-import { barLayout, issueEvidence, quietLabel, stripSummary } from './polish';
-import fixture from '../fixtures/session.json';
-import type { Activity, Session } from './types';
-const row = fixture as Session;
+import { barLayout, stripSummary } from './polish';
+import type { Activity } from './types';
 const command = (n: number, at: number, d?: number, extra: Partial<Activity> = {}): Activity => ({
   n, k: 'command', s: 'finished', t: `command ${n}`, at, d, reason: 'ok', ...extra,
 });
@@ -46,20 +44,5 @@ describe('console polish helpers', () => {
     expect(stripSummary([], 0, 0).percent).toBe(0);
     expect(stripSummary([command(1, 5, undefined, { s: 'running' })], 0, 10).percent).toBe(50);
   });
-  it('marks only live sessions with two minutes of silence as quiet', () => {
-    const live = { ...row, state: 'running' as const, started_at: 0, last_activity_at: 60 };
-    expect(quietLabel(live, 179)).toBeNull();
-    expect(quietLabel(live, 180)).toBe('No activity for 2 min');
-    expect(quietLabel({ ...live, last_activity_at: null }, 120)).toBe('No activity for 2 min');
-    expect(quietLabel({ ...live, state: 'done' }, 300)).toBeNull();
-  });
-  it('finds the first matching failure or denial after merging updates', () => {
-    const activity = [
-      command(1, 0, 1, { reason: 'no_match', x: 1 }), command(2, 1, 1, { reason: 'failed', o: 'build error' }),
-      command(3, 2, 1, { reason: 'denied', o: 'sandbox detail' }),
-    ];
-    expect(issueEvidence(activity, 'failing')).toBe('command 2\nbuild error');
-    expect(issueEvidence(activity, 'denied')).toBe('command 3\nsandbox detail');
-    expect(issueEvidence([], 'denied')).toBeNull();
-  });
+
 });

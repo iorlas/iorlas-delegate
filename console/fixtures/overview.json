@@ -436,6 +436,11 @@
       "session": "00000000000000000000000000000001",
       "kind": "spawns",
       "text": "10 workers launched in 10 min"
+    },
+    {
+      "session": "00000000000000000000000000000005",
+      "kind": "denied",
+      "text": "Sandbox denial"
     }
   ],
   "history_truncated": false,

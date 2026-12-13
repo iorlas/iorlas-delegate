@@ -25,10 +25,10 @@ function Answer({ text, recorded = false }: { text: string; recorded?: boolean }
 }
 function Outcome({ session }: { session: Session }) {
   if (live(session)) return null;
-  const reason = session.attempts?.at(-1)?.reason || session.problems[0];
-  return <section className="mb-6 grid gap-3" aria-label="Terminal outcome">
-    <div><h2>{stateLabel(session)} · {duration(end(session, start(session)) - start(session))}</h2>
-      <p title={reason}>{reason ? reasonLabel(reason) : 'No outcome detail was recorded.'}</p></div>
+  const reason = session.problems[0] || session.attempts?.at(-1)?.reason;
+  // biome-ignore lint/a11y/noNoninteractiveTabindex: Deep links focus the terminal evidence.
+  return <section id="terminal-error" tabIndex={-1} className="mb-6 grid gap-3" aria-label="Terminal outcome">
+    {session.state !== 'done' && <p>{reason || 'No outcome detail was recorded.'}</p>}
     {session.answer ? <Answer text={session.answer} recorded={session.state !== 'done'}/>
       : <p className="text-dim">No closing answer was recorded.</p>}
     {session.state !== 'done' && <p>Ask your calling agent to retry or continue.</p>}
@@ -47,11 +47,13 @@ function Info({ session: s, overview, close }: { session: Session; overview: Ove
     Identity: { 'Session ID': <>{s.session_id} <CopyButton text={s.session_id} label="Copy session ID"/></>,
       Conversation: conversation.label,
       'Launcher ID': conversation.id && <>{conversation.id} <CopyButton text={conversation.id} label="Copy launcher ID"/></>,
-      'Recorded name': s.owner, 'Host session ID': s.host_session_id, Host: s.host, Role: groupLabel(s.role, 'role') },
-    Execution: { Harness: `${s.harness} ${s.harness_version || '(version unknown)'}`,
+      'Host session ID': s.host_session_id && <>{s.host_session_id}
+        <CopyButton text={s.host_session_id} label="Copy host session ID"/></>, Host: s.host, Role: groupLabel(s.role, 'role') },
+    Execution: { Harness: `${s.harness} ${s.harness_version || ''}`,
       Advisory: s.harness_update?.upgrade || s.harness_update?.pinned
         || (s.harness_update?.behind ? 'Update available' : null),
-      'Requested model': s.requested, 'Actual model': s.actual_model, Effort: name(s.effort), Sandbox: s.sandbox,
+      'Requested model': s.requested, 'Actual model': s.actual_model || 'Unknown (execution unverified)',
+      Effort: name(s.effort), Sandbox: s.sandbox,
       Started: exactTime(start(s)), Ended: s.ended_at == null ? null : exactTime(s.ended_at) },
     Usage: { Input: exact(s.tokens?.in), Cached: exact(s.tokens?.cached), Output: exact(s.tokens?.out),
       Completeness: s.usage_incomplete === true ? 'Incomplete (lower bound)' : s.usage_incomplete === false ? 'Complete' : 'Unknown' },
@@ -62,8 +64,10 @@ function Info({ session: s, overview, close }: { session: Session; overview: Ove
     <header className="sticky top-0 flex items-center justify-between border-b bg-muted p-4"><h2>Session information</h2>
       <button type="button" onClick={close}>Close</button></header>
     <div className="p-4">
-      {Object.entries(fields).map(([group, values]) => <section key={group} className="my-6"><h2 className="mb-3">{group}</h2>
-        <dl>{Object.entries(values).map(([label, value]) => <div key={label} className="info-field">
+      {Object.entries(fields).filter(([group]) => group !== 'Usage' || s.tokens).map(([group, values]) =>
+        <section key={group} className="my-6"><h2 className="mb-3">{group}</h2>
+        <dl>{Object.entries(values).filter(([, value]) => value != null).map(([label, value]) =>
+          <div key={label} className="info-field">
           <dt className="text-xs text-dim">{label}</dt><dd className="wrap-anywhere">{value || 'Unknown'}</dd></div>)}</dl></section>)}
       <Disclosure title="Raw fields"><pre>{JSON.stringify(s, null, 2)}</pre></Disclosure>
     </div>
@@ -96,6 +100,9 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
     const story = steps(session.activity), lastMessage = story.reduce((last, item, i) => item.k === 'message' ? i : last, -1);
     return story.filter((item, i) => !(i === lastMessage && session.answer && item.t.trim() === session.answer.trim()));
   }, [session.activity, session.answer]);
+  const targetItem = commandTarget === 'latest' ? items.at(-1)
+    : items.find(item => item.k === 'command' && (commandTarget === 'denied' ? item.reason === 'denied'
+      : commandTarget === 'failed' ? failed(item) : String(item.n) === commandTarget));
   const current = items.filter(i => i.k === 'command' && i.s === 'running').at(-1);
   const quiet = now - (session.last_activity_at ?? start(session)), elapsed = duration(end(session, now) - start(session));
   const jumpToLatest = (explicit = false) => {
@@ -130,8 +137,19 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
   useLayoutEffect(() => {
     if (commandTarget === undefined) { resolvedTarget.current = undefined; return; }
     if (resolvedTarget.current === commandTarget) return;
-    const item = items.find(item => item.k === 'command' && String(item.n) === commandTarget);
-    if (item && !info) { onCommand(item); resolvedTarget.current = commandTarget; }
+    if (info) return;
+    const item = targetItem;
+    if (item) {
+      onCommand(item);
+      if (item.k === 'message') document.getElementById(`activity-${activityKey(item)}`)?.focus({ preventScroll: true });
+      resolvedTarget.current = commandTarget;
+    } else if (commandTarget === 'error' || commandTarget === 'policy') {
+      const el = document.getElementById(commandTarget === 'error' ? 'terminal-error' : 'policy-findings');
+      if (el instanceof HTMLDetailsElement) el.open = true;
+      el?.scrollIntoView?.({ block: 'center' });
+      (el?.querySelector('summary') ?? el)?.focus({ preventScroll: true });
+      if (el) resolvedTarget.current = commandTarget;
+    }
   }, [commandTarget, items, info]);
 // biome-ignore lint/correctness/useExhaustiveDependencies: Read current evidence and inspector state.
   useEffect(() => {
@@ -162,8 +180,6 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
     } catch (error) { setStopNotice(`Stop failed: ${error instanceof Error ? error.message : 'unknown error'}`); }
     finally { stopLock.current = false; setStopping(false); }
   }
-  const outcomeReason = session.attempts?.at(-1)?.reason || session.problems[0];
-  const problems = session.problems.filter(problem => live(session) || problem !== outcomeReason);
   return <div className="session flex min-h-0 flex-1 flex-col">
     <header className="shrink-0 border-b px-4 py-3 compact:py-2"><div className="mx-auto max-w-[880px]">
       <div className="flex items-start gap-2"><a href={back} aria-label={back === '#/history' ? 'Back to History' : 'Overview'}
@@ -202,12 +218,11 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
         }
       }}><div className="reading mx-auto w-full max-w-[880px]">
       <Outcome session={session}/>
-      {problems.length > 0 && <Disclosure title="Additional observations" className="mb-4 text-xs text-warning">
-        <ul>{problems.map((problem, i) => <li /* biome-ignore lint/suspicious/noArrayIndexKey: Recorded order. */ key={i}
-          title={problem}>{reasonLabel(problem)}</li>)}</ul></Disclosure>}
-      <Disclosure className="brief mb-4 border-y py-2" title="Brief"><p className="mt-2 whitespace-pre-wrap wrap-anywhere">
+      {commandTarget === 'policy' && <Disclosure id="policy-findings" title="Policy findings" open>
+        <pre>{session.problems.filter(p => p.startsWith('command policy findings:')).join('\n')}</pre></Disclosure>}
+      <Disclosure className="brief mb-4 py-2" title="Brief"><p className="mt-2 whitespace-pre-wrap wrap-anywhere">
         {session.brief || 'No brief was recorded.'}</p></Disclosure>
-      <Disclosure className="metrics mb-6 border-b pb-3 text-xs" title="Timing and metrics">
+      <Disclosure className="metrics mb-6 pb-3 text-xs" title="Timing and metrics">
         <SessionStrip session={session} now={now} onCommand={onCommand}/>
         {!!session.attempts?.length && <Table label="Attempts"><caption>Every attempt</caption><thead><tr>
           {['Harness', 'Model', 'State', 'Reason', 'Tokens'].map(label => <th key={label} scope="col">{label}</th>)}
@@ -226,8 +241,8 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
       <section aria-label="Activity story"><h2 className="mr-3 mb-3 inline-block">Activity</h2>
         <Disclosure className="mb-3 inline-block text-xs" title="Keyboard shortcuts" summaryLabel="Keyboard shortcuts">
           <p><kbd>j</kbd> next command · <kbd>k</kbd> previous · <kbd>f</kbd> next failed · <kbd>End</kbd> latest</p>
-          <p>Shortcuts pause while typing or selecting text.</p></Disclosure>
-        {commandTarget !== undefined && !items.some(item => item.k === 'command' && String(item.n) === commandTarget)
+</Disclosure>
+        {commandTarget !== undefined && !targetItem && !['error', 'policy'].includes(commandTarget)
           && <p className={`${styles.notice} text-warning`} role="status">Linked command is unavailable in the loaded recording.</p>}
         {session.capped && <p className={`${styles.notice} text-warning`}>
           Recording capped. Some activity is unavailable; gaps are unobserved.</p>}

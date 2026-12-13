@@ -23,7 +23,7 @@ it('opens old deep links, remembers only the viewed session, and updates title a
   expect(screen.getByRole('main')).toHaveFocus();
   expect(await screen.findAllByText('v9.8.7-test')).toHaveLength(1);
   act(() => { location.hash = '#/'; fireEvent(window, new HashChangeEvent('hashchange')); });
-  expect(await screen.findByText('4 workers in 1 conversation')).toBeInTheDocument();
+  expect(await screen.findByText('4 live')).toBeInTheDocument();
   expect(screen.getAllByRole('link', { name: 'Overview' })[0]!).toHaveAttribute('aria-current', 'page');
 });
 it('uses hash routes for unknown sessions and rejects malformed IDs without detail fetches', async () => {
@@ -71,30 +71,31 @@ it('shows elapsed stale time in the Disconnected notice and clears it after reco
   const { unmount } = render(<App/>);
   try {
     await act(() => vi.advanceTimersByTimeAsync(2000));
-    expect(screen.getByRole('status')).toHaveTextContent('Connection lost. Last response 2 secs ago');
+    expect(screen.getAllByRole('status')[0]).toHaveTextContent('Connection lost. Last response 2 secs ago');
     await act(() => vi.advanceTimersByTimeAsync(1000));
-    expect(screen.getByRole('status')).toHaveTextContent('Last response 3 secs ago');
+    expect(screen.getAllByRole('status')[0]).toHaveTextContent('Last response 3 secs ago');
     await act(() => vi.advanceTimersByTimeAsync(1000));
-    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    expect(screen.getAllByRole('status')[0]).toBeEmptyDOMElement();
   } finally { unmount(); vi.useRealTimers(); }
 });
 
 it('keeps recent outcomes in their conversations with clear worker counts', () => {
   const running = overview.rows.filter(row => ['running', 'launching'].includes(row.state));
   const { rerender } = render(<OverviewPage data={overview} running={running} now={overview.now + 3} opened={[]}/>);
-  expect(screen.getByText('4 workers in 1 conversation')).toBeInTheDocument();
-  expect(screen.getByText('1 needs review')).toBeInTheDocument();
+  expect(screen.getByText('4 live')).toBeInTheDocument();
+  expect(screen.getByText('3 to review')).toBeInTheDocument();
   const workers = screen.getByRole('region', { name: 'Current workers' });
   expect(within(workers).getAllByLabelText('Elapsed')).toHaveLength(7);
-  expect(within(workers).getAllByRole('link')).toHaveLength(7);
+  expect(workers.querySelectorAll('[data-worker]')).toHaveLength(7);
   const group = screen.getByRole('group', { name: /Conversation Console release 5807c46f-1/ });
-  const links = within(group).getAllByRole('link');
-  expect(links.slice(0, 4).every(a => !a.textContent?.includes('Finished'))).toBe(true);
+  const links = [...group.querySelectorAll('.worker-title')];
+  expect(links.slice(0, 3).map(a => a.textContent)).toEqual(
+    ['Review API boundaries', 'Validate network preflight', 'Check CSP and rendering']);
   expect(links).toHaveLength(7);
   expect(screen.queryByRole('region', { name: 'Recently ended' })).toBeNull();
-  expect(screen.getByText('Compare timing').closest('details')).not.toHaveAttribute('open');
+  expect(screen.queryByText('Compare timing')).toBeNull();
   rerender(<OverviewPage data={{ ...overview, rows: [], issues: [] }} running={[]} now={overview.now} opened={[]}/>);
-  expect(screen.getByText('No active workers')).toBeInTheDocument();
+  expect(screen.getByText('0 live')).toBeInTheDocument();
   expect(screen.getByText('Ask your agent to delegate a task.')).toBeInTheDocument();
 });
 
@@ -119,7 +120,7 @@ it('persists compact density and restores it on remount', async () => {
   first.unmount();
   render(<App/>);
   expect(screen.getByLabelText('Density')).toHaveValue('compact');
-  await screen.findByText('4 workers in 1 conversation');
+  await screen.findByText('4 live');
 });
 
 it('resolves system theme changes and preserves an explicit saved preference', async () => {
@@ -138,7 +139,7 @@ it('resolves system theme changes and preserves an explicit saved preference', a
     expect(localStorage.getItem('delegate.theme')).toBe('light');
     act(() => query.dispatchEvent(new Event('change')));
     expect(document.documentElement).toHaveAttribute('data-theme', 'light');
-    await screen.findByText('4 workers in 1 conversation');
+    await screen.findByText('4 live');
   } finally { unmount(); vi.unstubAllGlobals(); localStorage.removeItem('delegate.theme'); }
 });
 
@@ -181,6 +182,6 @@ it('excludes unidentified launchers from known conversation counts', () => {
   const running = overview.rows.filter(row => ['running', 'launching'].includes(row.state))
     .map(row => ({ ...row, parent_id: 'unscoped' }));
   render(<OverviewPage data={{ ...overview, rows: running }} running={running} now={overview.now} opened={[]}/>);
-  expect(screen.getByText('4 workers in 0 conversations')).toBeInTheDocument();
+  expect(screen.getByText('4 live')).toBeInTheDocument();
   expect(screen.getByText('Unidentified launcher')).toBeInTheDocument();
 });

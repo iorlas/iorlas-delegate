@@ -1,11 +1,11 @@
 import { styles } from './styles';
-import { duration, plural } from './humanize';
-import { end } from './model';
-import { TimeAgo } from './ui/TimeAgo';
+import { duration } from './humanize';
+import { end, attention } from './model';
+import { Meter } from './ui/Meter';
 import { useEffect, useRef, useState } from 'react';
-import { History, QuotaLimits, ConversationGroups, Swimlanes, TimelineDefinitions } from './components';
+import { History, ConversationGroups, TimelineDefinitions } from './components';
 import { api } from './api';
-import { launcherId, live } from './model';
+import { live } from './model';
 import { useClock, useConsoleData } from './polling';
 import { useOpened } from './storage';
 import { SessionView } from './SessionView';
@@ -32,7 +32,7 @@ function route() {
   }
   // Preserve existing links shared by the delegate tools.
   if (/^#[a-f0-9]{32}$/i.test(hash)) return { view: 'session', id: hash.slice(1) };
-  return { view: 'overview' };
+  return { view: 'overview', attention: new URLSearchParams(hash.split('?')[1]).get('attention') === '1' };
 }
 function useSaved(name: string, fallback: string) {
   const [value, set] = useState(() => {
@@ -69,37 +69,33 @@ function Navigation({ view }: { view: string }) {
       aria-current={view === name.toLowerCase() ? 'page' : undefined}>{name}</a>)}
   </nav>;
 }
-export function OverviewPage({ data, running, now, opened }: {
-  data: Overview; running: SessionRow[]; now: number; opened: string[];
+export function OverviewPage({ data, running, now, opened, reviewing = false }: {
+  data: Overview; running: SessionRow[]; now: number; opened: string[]; reviewing?: boolean;
 }) {
-  const review = new Set(data.issues.filter(issue => ['denied', 'crashed', 'failing', 'quiet'].includes(issue.kind)
-    && running.some(row => row.session_id === issue.session)).map(issue => issue.session)).size;
   const recent = data.rows.filter(row => !live(row)).sort((a, b) => end(b, now) - end(a, now)).slice(0, 3);
-  const count = new Set(running.map(launcherId).filter(Boolean)).size;
+  const rows = [...running, ...recent], review = rows.filter(row => attention(row, now, data.issues).review).length;
   const reading = data.quota?.codex;
-  const used = Math.max(...reading?.windows.map(w => w.used) ?? [NaN]);
-  const reset = reading?.windows.map(w => w.resets_at).filter((at): at is number => at != null && at > now).sort((a,b) => a-b)[0];
-  return <div className={`${styles.page} grid grid-cols-1 gap-4 compact:gap-3`}>
-    <header><div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-      <h1 className="text-[32px]/10">Overview</h1><p>{running.length
-        ? `${plural(running.length, 'worker')} in ${plural(count, 'conversation')}` : 'No active workers'}</p>
-      {review > 0 && <span className="font-medium text-warning">{review} needs review</span>}
-      <span className={`ml-auto ${styles.meta}`}>updated <TimeAgo at={data.now} now={now}/></span>
-    </div></header>
+  const window = reading?.windows.filter(w => Number.isFinite(w.used) && w.used >= 80 && w.used <= 100)
+    .sort((a, b) => b.used - a.used)[0];
+  const stale = reading && (now - reading.at >= 300 || window?.resets_at != null && window.resets_at <= now);
+  return <div className={`${styles.page} grid grid-cols-1 gap-6`}>
+    <header><h1 className="text-sm! font-medium!">Overview</h1>
+      <p className="mt-2 flex items-center gap-2 text-base"><strong>{running.length} live</strong> ·
+        {/* biome-ignore lint/a11y/useSemanticElements: Hash link preserves the filter across navigation. */}
+        <a href={reviewing ? '#/' : '#/?attention=1'} role="button" aria-pressed={reviewing}
+          className={review ? 'text-warning' : ''}>{review} to review</a></p>
+      {window && <a href="#/spend" className="mt-2 block max-w-[240px] text-xs text-warning"
+        title={`${window.label}: ${window.used}% used; ${window.resets_at
+          ? `reset ${new Date(window.resets_at * 1000).toLocaleString()}` : 'reset unknown'}`}>
+        {window.label[0]!.toUpperCase() + window.label.slice(1)} {100 - window.used}% left{stale && ' · stale'}
+        <Meter label={`Codex ${window.label} used`} value={window.used}/></a>}
+    </header>
     <section aria-label="Current workers">
-      <ConversationGroups rows={[...running, ...recent]} identities={data.rows} now={now} opened={opened} issues={data.issues}/>
+      <ConversationGroups rows={reviewing ? rows.filter(row => attention(row, now, data.issues).review) : rows}
+        identities={data.rows} now={now} opened={opened} issues={data.issues}/>
       {!data.rows.length && <p className="text-dim">Ask your agent to delegate a task.</p>}
+      {reviewing && !review && <p className="text-dim">No workers need review.</p>}
     </section>
-    {!!data.rows.length && <>
-      <details className={`border-t pt-3 text-xs ${used >= 80 ? 'text-warning' : ''}`}><summary>Codex headroom · {Number.isFinite(used)
-        && used >= 0 && used <= 100 ? `${100 - used}% remaining (observed)` : 'unknown'}
-        {reading && (now - reading.at >= 300 || reading.windows.some(w => w.resets_at != null && w.resets_at <= now)) && ' · stale'}
-        {reading && <> · observed <TimeAgo at={reading.at} now={now}/></>}
-        {reset && <> · next reset in {duration(reset - now)}</>}</summary>
-        <QuotaLimits quota={data.quota} now={now}/><a href="#/spend">View Spend</a></details>
-      <details className="border-t pt-3 text-xs"><summary>Compare timing</summary>
-        <Swimlanes rows={data.rows} now={now}/></details>
-    </>}
   </div>;
 }
 
@@ -125,7 +121,7 @@ function Page({ current, state, now, running, opened, back, search }: {
   return current.view === 'history'
     ? <History rows={state.overview.rows} omitted={state.overview.history_omitted} now={now} opened={opened}
       issues={state.overview.issues} search={search}/> : current.view === 'spend' ? <Spend overview={state.overview}/>
-    : <OverviewPage data={state.overview} running={running} now={now} opened={opened}/>;
+    : <OverviewPage data={state.overview} running={running} now={now} opened={opened} reviewing={current.attention}/>;
 }
 export default function App() {
   const [current, setRoute] = useState(route);
@@ -159,7 +155,7 @@ export default function App() {
   }, [state.session, current.id, opened, mark]);
   const running = state.overview?.rows.filter(live) ?? [];
   useTabState(running.length, current.view === 'watch' ? state.session : undefined, state.disconnected);
-  const settings = <details className="settings relative text-xs"><summary className="py-3">Settings</summary>
+  const settings = <details className="settings relative ml-auto text-xs"><summary className="py-3">Settings</summary>
     <div className="absolute right-0 z-20 w-[240px] border bg-muted p-4 shadow-lg">
       <Preference label="Theme" value={theme.theme} change={theme.setTheme} options={['system', 'light', 'dark']}/>
       <Preference label="Density" value={density} change={setDensity} options={['comfortable', 'compact']}/>
@@ -171,7 +167,9 @@ export default function App() {
     const position = saved.current.get(current.view);
     if (position && main.current) {
       main.current.scrollTop = position.scroll;
-      main.current.querySelector<HTMLAnchorElement>(`a[href="${position.focus}"]`)?.focus({ preventScroll: true });
+      main.current.querySelector<HTMLAnchorElement>(
+        `.worker-title[href="${position.focus}"], a[href="${position.focus}"]:not(.worker-state)`
+      )?.focus({ preventScroll: true });
     }
   }, [current.view, state.loading]);
   return <>
@@ -187,7 +185,6 @@ export default function App() {
         className={`topbar h-[52px] shrink-0 border-b ${current.view === 'overview' ? 'phone-overview' : ''}`}>
         <div className="mx-auto flex h-full max-w-[1200px] items-center gap-6 px-6 lg:px-8">
           <span className="font-semibold">Delegate</span><Navigation view={current.view}/>
-          <a className="ml-auto text-xs" href="#/">{state.overview ? plural(running.length, 'worker') : 'Loading…'}</a>
           {state.disconnected && <span className="text-xs text-warning">Disconnected</span>}{settings}
         </div></header>}
       <main ref={main} id="main" tabIndex={-1}

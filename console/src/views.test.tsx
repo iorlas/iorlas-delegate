@@ -73,7 +73,7 @@ it('opens finished stories at the top, shows the closing answer once, and warns 
   expect(scroll.scrollTop).toBe(0);
   expect(screen.getAllByText('Final unique answer')).toHaveLength(1);
   expect(screen.getByText('Finished with notes', { selector: 'span' })).toBeInTheDocument();
-  expect(screen.getAllByText('Review needed')).toHaveLength(1);
+  expect(screen.queryByText('Review needed')).toBeNull();
   rerender(<SessionView session={{ ...done, next: done.next + 1 }}
     overview={overview} now={overview.now} disconnected={false}/>);
   expect(scroll.scrollTop).toBe(0);
@@ -103,13 +103,10 @@ it('shows failed and successful attempt tokens with explicit unknown usage', () 
   expect(screen.getByText('rate_limited')).toBeInTheDocument();
 });
 
-it('keeps additional observations disclosed and named header controls in reading order', () => {
+it('keeps named header controls in reading order without generic observations', () => {
   const { container } = render(<SessionView session={{ ...session, state: 'running', ended_at: null }}
     overview={overview} now={overview.now} disconnected={false}/>);
-  const observations = screen.getByText('Additional observations').closest('details')!;
-  expect(observations).not.toHaveAttribute('open');
-  observations.open = true;
-  expect(observations).toHaveTextContent(session.problems[4]!);
+  expect(screen.queryByText('Additional observations')).toBeNull();
   (container.querySelector('.shared-detail') as HTMLDetailsElement).open = true;
   const controls = [...container.querySelectorAll<HTMLElement>('button')];
   const info = screen.getByRole('button', { name: 'Info' }), stop = screen.getByRole('button', { name: 'Stop' });
