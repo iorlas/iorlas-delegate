@@ -75,6 +75,7 @@ uv run --locked python -m unittest discover -s tests -p test_fallback.py -v
 ```
 
 Dotted-module test runs fail because `tests/hermetic.py` is an import bootstrap, not an executable.
+Console screenshots: `just console shot [overview|fleet]` from any repo subdirectory; see [console verification](docs/dev/console-api.md#visual-verification).
 
 ## Conventions & Patterns
 
