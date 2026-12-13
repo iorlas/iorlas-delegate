@@ -106,6 +106,22 @@ class Fallback(unittest.TestCase):
                 self.assertEqual(api["harness_version"], version)
                 self.assertTrue((api["harness_update"] or {})["behind"])
 
+    def test_pi_unsupported_model_retains_pinned_advice_and_evidence(self):
+        versions = harness_version("pi", None, "99.0.0")
+        self.real_harness = agent.PiHarness
+        self.request = replace(self.request, harness="pi", model="provider/model", sandbox="", fallback=())
+        probe = Readiness(state="unverified", executable="/fake/pi", version=versions.pinned, harness_version=versions)
+        with patch("any_agent.harnesses.pi.installed_version", return_value=versions.pinned):
+            directory, result, seen = self.execute(
+                [agent.Summary(rc=1, vendor="model_not_found")], readiness=lambda *args: (True, "", probe)
+            )
+        self.assertEqual(len(seen), 1, result)
+        self.assertEqual((result["outcome"] or {})["upgrade"], versions.upgrade)
+        self.assertIn(f"pinned by any-agent {versions.pinned}; a newer pi fails readiness", (result["outcome"] or {})["detail"])
+        for saved in (result, result["attempts"][0], console.Data(self.registry).row(self.registry.status(directory.name))):
+            self.assertEqual((saved["harness_update"] or {})["pinned"], versions.pinned)
+            self.assertFalse((saved["harness_update"] or {})["behind"])
+
     def test_limits_with_partial_work_fall_back_and_preserve_attempts(self):
         first = agent.Summary(rc=1, vendor="rate limit exceeded", work=True, text="edited a file", res={"ref": "old-ref"})
         second = agent.Summary(rc=1, vendor="insufficient credits", res={"ref": "second-ref"})

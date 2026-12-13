@@ -27,7 +27,7 @@ class HarnessVersions(unittest.TestCase):
             return check_version(kind, installed, env, fetch=fetch, now=clock)
 
         with patch("any_agent.readiness.check_version", side_effect=check):
-            for latest, behind, stamp in (("1.9.0", True, 100.0), ("1.8.0", False, 3701.0), (None, False, 7302.0)):
+            for latest, behind, stamp in (("1.9.0", False, 100.0), ("1.8.0", False, 3701.0), (None, False, 7302.0)):
                 clock.return_value, fetch.return_value = stamp, latest
                 for _ in range(2):
                     ok, reason, evidence = harnesses.ready("pi", "", env)
@@ -52,15 +52,18 @@ class HarnessVersions(unittest.TestCase):
             ("codex", "codex update"),
             ("claude", "claude update"),
             ("opencode", "opencode upgrade"),
-            ("pi", "pi update --self"),
         ):
             line = f"{kind}: installed 1.0.0; latest 2.0.0; behind; upgrade: {command}"
             self.assertEqual(text.count(line), 1)
+        pin = harness_version("pi", "1.0.0", "2.0.0")
+        self.assertIn(f"pi: installed 1.0.0; pinned {pin.pinned}; upgrade: {pin.upgrade}", text)
+        self.assertNotIn("pi: installed 1.0.0; latest", text)
         self.assertNotIn("grok: installed", text)
         self.assertIn("grok = grok/xai/grok-4.7", text)
 
     def test_unknown_release_does_not_claim_behind_or_hide_upgrade_command(self):
         with patch("delegate.harnesses.readiness", return_value=Readiness(state="not_ready", reason="absent")):
             text = models_text()
-        self.assertIn("pi: installed unknown; latest unknown; upgrade: pi update --self", text)
+        pin = harness_version("pi", None, None)
+        self.assertIn(f"pi: installed unknown; pinned {pin.pinned}; upgrade: {pin.upgrade}", text)
         self.assertNotIn("; behind", text)

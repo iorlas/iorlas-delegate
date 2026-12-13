@@ -4,7 +4,8 @@ export interface SessionRow {
   session_id: string; parent_id: string | null; owner_label: string; title: string;
   state: State; host: string; harness: string; model: string; actual_model: string | null;
   harness_version?: string;
-  harness_update?: { installed: string | null; latest: string | null; behind: boolean; upgrade: string | null } | null;
+  harness_update?: { installed: string | null; latest: string | null; pinned: string | null;
+    behind: boolean; upgrade: string | null } | null;
   requested: string | null; effort: string; role: string; created_at: number;
   started_at: number | null; ended_at: number | null; stop_requested: boolean;
   last_activity_at: number | null; usage_incomplete?: boolean | null; tokens: Tokens | null;

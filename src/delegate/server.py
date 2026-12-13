@@ -96,8 +96,8 @@ def models_text() -> str:
     lists = "; ".join(f"{name}=[{','.join(aliases)}]" for name, aliases in effective.items())
     modes = "; ".join(f"{name}: {mode}" for name, mode in sandbox.items())
     version_lines = [
-        f"{kind}: installed {v.installed or 'unknown'}; latest {v.latest or 'unknown'}"
-        + ("; behind" if v.behind else "")
+        f"{kind}: installed {v.installed or 'unknown'}"
+        + (f"; pinned {v.pinned}" if v.pinned else f"; latest {v.latest or 'unknown'}" + ("; behind" if v.behind else ""))
         + f"; upgrade: {v.upgrade}"
         for kind, v in versions.items()
     ]
