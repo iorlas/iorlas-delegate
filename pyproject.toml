@@ -3,7 +3,7 @@ name = "iorlas-delegate"
 version = "0"  # not the release version: that is .claude-plugin/plugin.json; a moving value here would change uv.lock on every release
 requires-python = ">=3.12"
 dependencies = [
-    "any-agent==0.33.0",
+    "any-agent==0.34.0",
     "any-shell-policy",
     "app-dirs",
     "atomic-io",
@@ -17,14 +17,14 @@ required-version = ">=0.13.0"
 package = false
 
 [tool.uv.sources]
-blueprint = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/blueprint", tag = "any-agent-v0.33.0" }
-any-agent = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-agent", tag = "any-agent-v0.33.0" }
-app-dirs = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/app-dirs", tag = "any-agent-v0.33.0" }
-atomic-io = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/atomic-io", tag = "any-agent-v0.33.0" }
-child-env = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/child-env", tag = "any-agent-v0.33.0" }
-process-lock = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/process-lock", tag = "any-agent-v0.33.0" }
-stream-proc = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/stream-proc", tag = "any-agent-v0.33.0" }
-any-shell-policy = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-shell-policy", tag = "any-agent-v0.33.0" }
+blueprint = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/blueprint", tag = "any-agent-v0.34.0" }
+any-agent = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-agent", tag = "any-agent-v0.34.0" }
+app-dirs = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/app-dirs", tag = "any-agent-v0.34.0" }
+atomic-io = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/atomic-io", tag = "any-agent-v0.34.0" }
+child-env = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/child-env", tag = "any-agent-v0.34.0" }
+process-lock = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/process-lock", tag = "any-agent-v0.34.0" }
+stream-proc = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/stream-proc", tag = "any-agent-v0.34.0" }
+any-shell-policy = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-shell-policy", tag = "any-agent-v0.34.0" }
 
 [dependency-groups]
 dev = [

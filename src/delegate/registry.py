@@ -52,6 +52,7 @@ def unreported(row: Session, since: float) -> bool:
 
 
 def usage(result: Session) -> Usage | None:
+    """Read persisted invocation counts; cumulative thread totals are never session usage."""
     return Summary(
         res={"tokens": result["tokens"], "usage_incomplete": result.get("usage_incomplete")}
         if "tokens" in result

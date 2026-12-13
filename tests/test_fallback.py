@@ -202,6 +202,7 @@ class Fallback(unittest.TestCase):
             attempt = result["attempts"][0]
             self.assertEqual(self.registry.read(directory, "attempt-" + attempt["attempt_id"] + ".json"), attempt)
             self.assertEqual(len(attempt["attempt_problems"]), int(cleanup_error is not None))
+            self.assertEqual(result["tokens"], {"in": None, "cached": None, "out": None})
 
     def test_uncertain_attempt_write_is_reconciled_before_fallback(self):
         original = Registry.put
@@ -226,7 +227,7 @@ class Fallback(unittest.TestCase):
 
     def test_two_attempt_usage_includes_failed_and_successful_work(self):
         first = agent.Summary(rc=1, vendor="rate limit exceeded", res={"tokens": {"in": 100, "cached": 60, "out": 20}})
-        final = agent.Summary(rc=0, res={"tokens": {"in": 200, "cached": 80, "out": 30}})
+        final = agent.Summary(rc=0, res={"tokens": {"in": 200, "cached": 80, "out": 30}, "cumulative": {"in": 900}})
         directory, result, _ = self.execute([first, final])
         expected = {"in": 300, "cached": 140, "out": 50}
         self.assertEqual(result["tokens"], expected)
@@ -234,6 +235,61 @@ class Fallback(unittest.TestCase):
         self.assertEqual(row["tokens"], expected)
         self.assertEqual([a["tokens"]["in"] for a in row["attempts"]], [100, 200])
         self.assertEqual([a["state"] for a in row["attempts"]], ["failed", "done"])
+
+    def test_fresh_and_two_resumes_count_only_each_invocation(self):
+        rows = []
+        for index, (amount, cumulative) in enumerate(((100, 100), (50, 150), (25, 175))):
+            counts = {"in": amount, "cached": amount // 5, "out": amount // 5}
+            summary = agent.Summary(
+                rc=0,
+                text="answer",
+                res={"tokens": counts, "cumulative": {"in": cumulative, "cached": cumulative // 5, "out": cumulative // 5}},
+            )
+            request = replace(self.request, fallback=(), resume="same-thread" if index else None)
+            directory, result, seen = self.execute([summary], request)
+            self.assertEqual(result["tokens"], counts)
+            row = self.registry.status(directory.name)
+            self.assertEqual(row["tokens"], counts)
+            self.assertEqual(row["attempts"][0]["tokens"], counts)
+            self.assertEqual(console.Data(self.registry).row(row)["tokens"], counts)
+            if index:
+                self.assertIn("same-thread", seen[0][0].argv)
+            rows.append(row)
+        data = console.Data(self.registry)
+        with patch.object(data, "sessions", return_value=rows):
+            spend = data.spend()
+        self.assertEqual(spend["totals"]["in"], 175)
+        self.assertEqual(spend["rows"][0]["in"], 175)
+
+    def test_unknown_invocation_does_not_use_cumulative_or_zero(self):
+        summary = agent.Summary(rc=0, res={"cumulative": {"in": 1000, "cached": 500, "out": 50}})
+        directory, result, _ = self.execute([summary], replace(self.request, resume="same-thread", fallback=()))
+        self.assertEqual(result["tokens"], {"in": None, "cached": None, "out": None})
+        row = self.registry.status(directory.name)
+        self.assertIsNone(console.Data(self.registry).row(row)["tokens"])
+        data = console.Data(self.registry)
+        with patch.object(data, "sessions", return_value=[row]):
+            spend = data.spend()
+        self.assertIsNone(spend["totals"]["in"])
+        self.assertEqual(spend["totals"]["unknown_sessions"], 1)
+
+    def test_interrupted_resume_keeps_invocation_lower_bound(self):
+        directory = self.registry.create(replace(self.request, resume="same-thread", fallback=()))
+        harness = agent.CodexHarness(env=dict(os.environ))
+        summary = agent.Summary(
+            rc=None,
+            res={"tokens": {"in": 30, "cached": 10, "out": 5}, "cumulative": {"in": 130}, "usage_incomplete": True},
+        )
+        with (
+            patch("delegate.harnesses.make", return_value=harness),
+            patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/cli"))),
+            patch("delegate.worker.agent.run", return_value=agent.RunOutcome(rc=None, stop="interrupt", summary=summary)),
+        ):
+            worker.execute(directory)
+        result = self.registry.read(directory, "result.json")
+        self.assertEqual(result["state"], "interrupted")
+        self.assertEqual(result["tokens"], {"in": 30, "cached": 10, "out": 5})
+        self.assertTrue(result["usage_incomplete"])
 
     def test_incomplete_usage_is_persisted_and_missing_attempt_poison_totals(self):
         first = agent.Summary(rc=1, vendor="rate limit exceeded", res={"tokens": {"in": 100, "out": 20}, "usage_incomplete": True})

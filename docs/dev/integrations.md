@@ -39,8 +39,8 @@ result and is instructed to inspect any partial work before continuing. Resume p
 it does not reroute. Generic OpenCode has an empty model suggestion (native default); named providers retain fixed IDs.
 
 All shelf sources share the immutable
-`any-agent-v0.33.0` tag: it contains app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
-process-lock 0.6.0, stream-proc 0.20.0 and any-shell-policy 0.2.2, keeping workspace dependency sources coherent.
+`any-agent-v0.34.0` tag: it contains app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
+process-lock 0.6.0, stream-proc 0.20.1 and any-shell-policy 0.2.2, keeping workspace dependency sources coherent.
 Any-agent's `run` uses `harness.limits` from `Limits.for_harness`; results, wait and console retain the hung detail, while sessions lists `hung`.
 
 ## Project instructions
@@ -91,8 +91,7 @@ Any-agent's `command_exit` computes typed command meanings from full command/out
 its `Timeline` persists `CommandReason` values, including benign `no_match`, `differs` and `false`.
 Delegate decodes activities and uses `fold_commands` to retain the latest finished record per scoped attempt id;
 id-less records remain distinct. `Activity.exit_meaning.kind` determines failures without reinterpreting stored tails.
-The console exposes the recorded reason unchanged. Delegate owns diagnostic prose, persistence and retention. Import failures with `No module named` or
-`ModuleNotFoundError` render as `Python module unavailable: X`; absent executables retain `missing tool`.
+The console exposes the recorded reason unchanged. Delegate owns diagnostic prose, persistence and retention. Typed `missing_module` failures render as `Python module unavailable: X` from `Activity.module`; absent executables retain `missing tool`.
 Activity strings are redacted through `activity.redact` before truncation/persistence and at the shared JSONL read boundary,
 covering console display and JSON export of older records. See [manual stored-activity scrub](activity-redaction.md).
 At finish, recorded command evidence produces up to five diagnostic `problems` strings in `result.json`,
@@ -144,7 +143,9 @@ Speed uses the seven-day median of output tokens divided by each report’s posi
 this includes tool/idle time. Missing durations or output supply no sample; shared resumed transcripts contribute once.
 Quota discovery and labels stay in delegate; `quota_windows` validates each window independently and delegate selects the newest
 event timestamp across discovered tails. Invalid/nonfinite windows disappear; unreadable rollouts are skipped.
-Workers project `Summary.usage()` into per-attempt tokens and `usage_incomplete`. Registry session totals use `sum_usage`: any missing count makes that aggregate field null.
+Any-agent 0.34.0 supplies per-invocation `Summary.usage()` counts; `.cumulative` is thread history and is never summed.
+Workers project those counts into per-attempt tokens and `usage_incomplete`.
+Results stored before this pin bump retain their original numbers: resumed Codex totals can be overcounted. No migration is performed. Registry session totals use `sum_usage`: any missing count makes that aggregate field null.
 Spend groups sum known counts as lower bounds, marking missing counts incomplete; an entirely unknown field remains null.
 Explicit incomplete usage keeps measured lower bounds and its marker; unknown completeness remains null. The console displays unknown counts/shares and labels incomplete lower bounds.
 Issues use the [console API contract](console-api.md) thresholds; global quota issues carry an empty `session` id.
@@ -230,5 +231,6 @@ and read-only recovery guidance. That guidance warns that commands may already h
 new build run, offers final text for analysis, and states that plain resume keeps the restriction. Resume cannot change roles.
 
 The launcher environment and hot-upgrade behavior are described in the [README](../../README.md).
+This pin bump changes the lock bytes, so running sessions must restart to load it.
 Workers and the page server inherit `sys.executable`; Notify commands quote it for the shell.
 Shell parsing/classification lives in `any_shell_policy`; there are no local `shell.py` or `matchers.py` modules.

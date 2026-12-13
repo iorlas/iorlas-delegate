@@ -61,8 +61,9 @@ The React console (console/, built to console/dist, committed) is the only clien
   POST stop is sent once and never automatically retried.
 
 ## Activity item (existing keys plus)
-`k` (message|command), `s` (running|finished), `t`, `at` (start), `d` (ms, finished command), `x` (exit code|null), `id`, `o` (output tail, <=1500 chars, optional), `cut` (bool), `reason` (ok|failed|denied|crashed|missing_tool|missing_file|network|no_match|differs|false), `w` (any-agent's gap field, optional), `n` (line index, added by the server).
+`k` (message|command), `s` (running|finished), `t`, `at` (start), `d` (ms, finished command), `x` (exit code|null), `id`, `o` (output tail, <=1500 chars, optional), `cut` (bool), `reason` (ok|failed|denied|crashed|missing_tool|missing_module|missing_file|network|no_match|differs|false), `w` (any-agent's gap field, optional), `n` (line index, added by the server).
 
+`module` is an optional Python module name carried with typed `missing_module` failures.
 Command reasons are recorded by any-agent before display truncation and returned unchanged; absent reasons remain unknown.
 
 ## Turns
