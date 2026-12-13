@@ -246,7 +246,7 @@ class HotUpgradeTests(unittest.TestCase):
         (target / ".claude-plugin").mkdir()
         (target / ".claude-plugin/plugin.json").write_text(json.dumps({"version": version}))
         server = target / "src/delegate/server.py"
-        server.write_text(server.read_text().replace("Snapshot delegate sessions;", marker + " Snapshot delegate sessions;"))
+        server.write_text(server.read_text().replace('"sessions": "', '"sessions": "' + marker + " "))
         server.write_text(server.read_text().replace("self.web.start()", "self.web.url = 'http://fixture/'"))
         if broken:
             server.write_text("raise RuntimeError('broken release')\n")

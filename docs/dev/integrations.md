@@ -77,7 +77,7 @@ The JSON console API and Host/Origin-protected loopback page read the same regis
 MCP EOF or termination leaves the detached page listener and each finite supervisor running.
 Stop validates native PID/start/boot identity through stream-proc; unknown identity is never permission to signal.
 A missing result never means success. Strong custody after supervisor SIGKILL remains a shelf limitation.
-Gone workers get up to 60 seconds for a matching supervisor to finalize; when the supervisor is gone too, the registry grace is two seconds. Resume waits until the supervisor no longer matches.
+Gone workers get up to 60 seconds for a matching supervisor to finalize; when the supervisor is gone too, the registry grace is two seconds. `server.Server.resume` also rejects a matching supervisor or a surviving/unknown harness worker.
 
 Evidence uses any-agent's `Timeline(output_cap=1500)`: finished command records carry `out` (tail), `out_cut`, and
 `reason`, classified from the full reported output before truncation. Codex supplies combined stdout/stderr as seen by the AI;
@@ -153,12 +153,16 @@ The threat model assumes the owner chose this cwd in a repository whose code the
 A linked worktree is not proof of safe contents. Do not select a worktree containing untrusted changes, including downloaded code.
 Ordinary downloaded checkouts, non-Git directories and bare repositories receive no automatic grant; inspect their config and
 run `mise trust <config-file>` yourself when appropriate. The repository cannot grant trust from its own never-trusted config.
+
+### Current access guarantees
+
 `routing.SANDBOX` defaults Codex and Claude to `open`; every OpenCode profile (opencode, deepseek, grok, zai) to `sandboxed`.
 `models.json` overrides supplied harnesses; unknown names or values other than `open`/`sandboxed` fail with the offending harness key.
 Codex open maps to `danger-full-access` regardless of role; sandboxed maps build to `workspace-write` (network disabled),
 scout/think to `read-only`. Approvals remain `never`. The typed access policy carries the request's sandbox on launch and resume.
-Claude retains `auto` permission mode and its private PreToolUse filter: the adapter exposes no equivalent safe sandbox switch.
-OpenCode profiles require any-agent's macOS `sandbox-exec` command sandbox; named providers retain pinned profiles.
+Claude retains `auto` permission mode; `policy.inputs` installs its private PreToolUse filter with the strict
+read-only command whitelist for scout/think. The adapter exposes no equivalent safe sandbox switch.
+`harnesses.make` configures OpenCode profiles with any-agent's macOS `sandbox-exec` command sandbox; named providers retain pinned profiles.
 The shell sandbox denies outbound IP network access and configured credential paths. Build shells may write in cwd,
 temporary directories, caches and launcher-managed roots. Scout/think shells restrict cwd writes to `.scratch`,
 while still allowing temporary, cache and launcher-root writes outside cwd. Device paths are exempt from the write restriction.
@@ -168,7 +172,7 @@ There is no strict `read_only_check` pre-execution whitelist for OpenCode shell 
 completed commands (`CmdEnd`), not a synchronous authorization hook.
 Unsupported mode changes for Claude/OpenCode fail by name. The AI tool schema has no sandbox option.
 
-Any-agent 0.30.0's `CodexAccess.policy_hook` supplies delegate's absolute Python interpreter and policy script with
+`policy.inputs` configures `CodexAccess.policy_hook` to call delegate's absolute Python interpreter and policy script with
 `--codex` (plus `--read-only` for scout/think), using `PolicyHook(on_failure="block")`. Verified with Codex CLI 0.177.3,
 fresh and resumed exec install the same synchronous PreToolUse filter without changing the requested sandbox.
 `hook_input` normalizes shell/patch payloads; delegate reuses its secret-path, foreign-process and Git-mutation rules
@@ -179,9 +183,10 @@ Shelf isolates hook configuration from user/project hooks and disables plugins; 
 The hook is an accident filter: hosted/specialized tools and later `write_stdin` input lack full hook coverage.
 The interpreter and script must remain available. Re-run `tests/live/codex_hook.py` when upgrading the CLI.
 
-Role semantics remain independent of mode. Claude PreToolUse applies the strict read-only command whitelist;
-Codex PreToolUse denies proven mutations and allows unclassified commands. OpenCode blocks through the sandbox
-and permission table described above. Pre-execution denials let the worker adapt. Codex's stream callback runs
+### Observations after execution
+
+Role semantics remain independent of sandbox mode. Pre-execution denials let the worker adapt.
+`policy.stream_policy`, selected by `worker.run_attempt` for Codex and Pi, runs
 after the command has already run: every read-only-filter finding, including redirection, substitution, unknown commands and write verbs,
 only records a problem and never ends the run. Git-write text findings likewise only record after execution, including for build.
 After-the-fact stops require an actual secret-path argument or a foreign-process kill. Verified file changes record problems and leave state

@@ -16,15 +16,16 @@ from io import StringIO
 from pathlib import Path
 from typing import override
 from unittest.mock import patch
+from uuid import UUID
 
 import any_agent as agent
 from any_agent.readiness import Readiness
 from stream_proc import ProcessObservation
 
 from delegate import __main__ as cli
-from delegate import console, routing, worker
+from delegate import console, routing, upgrade, worker
 from delegate.process import invoke
-from delegate.records import Session
+from delegate.records import ProcessIdentity, Session
 from delegate.registry import Record, Registry, Request, owner_label
 from delegate.server import DESCRIPTIONS, Server, ToolResult, describe
 
@@ -111,6 +112,9 @@ class MCP(unittest.TestCase):
     def test_listing_and_result_shape(self):
         init = self.server.handle({"method": "initialize", "params": {"protocolVersion": "2025-11-25"}})
         self.assertEqual(init["capabilities"], {"tools": {"listChanged": True}})
+        self.assertEqual(init["serverInfo"]["version"], json.loads((ROOT / ".claude-plugin/plugin.json").read_text())["version"])
+        with patch.object(upgrade, "version", return_value=(9, 8, 7)):
+            self.assertEqual(self.server.handle({"method": "initialize"})["serverInfo"]["version"], "9.8.7")
         tools = self.server.handle({"method": "tools/list"})["tools"]
         self.assertEqual({t["name"] for t in tools}, {"run", "sessions", "stop", "resume"})
         self.create()
@@ -508,6 +512,69 @@ class MCP(unittest.TestCase):
             result = self.server.call("resume", {"session": directory.name})
         self.assertTrue(result["isError"])
         self.assertIn("supervisor still finalizing", result["content"][0]["text"])
+        launch.assert_not_called()
+
+    def test_short_ids_work_for_inspect_stop_and_resume_across_parents(self):
+        _, directory = self.create("parent_b")
+        for session in (directory.name[:8], directory.name[:12], directory.name):
+            with self.subTest(session=session):
+                inspected = self.server.call("sessions", {"session": session})
+                self.assertFalse(inspected["isError"], inspected)
+                self.assertIn(directory.name, inspected["content"][0]["text"])
+                self.assertEqual([r["session"] for r in inspected["_meta"]["delegate/files"]], [directory.name])
+                with patch("delegate.worker.stop", return_value={"survivors": [], "uncertain": False}) as stop:
+                    stopped = self.server.call("stop", {"session": session})
+                self.assertFalse(stopped["isError"], stopped)
+                stop.assert_called_once_with(directory.name)
+
+        def launch_fixture(request: Request, text: str) -> str:
+            return self.spawn_fixture(request)
+
+        with patch.object(self.server, "launch", side_effect=launch_fixture) as launch:
+            resumed = self.server.call("resume", {"session": directory.name[:8]})
+        self.assertFalse(resumed["isError"], resumed)
+        self.assertEqual(launch.call_args.args[0].resume, "vendor-1")
+
+    def test_short_ids_reject_ambiguity_unknown_and_too_short(self):
+        ids = ["12345678" + "a" * 24, "12345678" + "b" * 24]
+        for parent, session in zip(("parent_a", "parent_b"), ids, strict=True):
+            with patch("delegate.registry.uuid.uuid4", return_value=UUID(session)):
+                self.create(parent)
+        with patch.object(self.server, "launch") as launch, patch("delegate.worker.stop") as stop:
+            for tool in ("sessions", "stop", "resume"):
+                for session in ("12345678", "87654321", "1234567"):
+                    with self.subTest(tool=tool, session=session):
+                        result = self.server.call(tool, {"session": session})
+                        self.assertTrue(result["isError"], result)
+                        text = result["content"][0]["text"]
+                        if session == "12345678":
+                            self.assertIn("ambiguous session id", text)
+                            for full in ids:
+                                self.assertIn(full, text)
+                        else:
+                            self.assertIn("session not found", text)
+            launch.assert_not_called()
+            stop.assert_not_called()
+        for full in ids:
+            self.assertEqual(self.registry.locate(full)[1].name, full)
+
+    def test_resume_refuses_surviving_worker_after_supervisor_dies(self):
+        registry, directory = self.create(state="running")
+        survivor: ProcessIdentity = {**NATIVE, "pid": NATIVE["pid"] + 1}
+        registry.update(directory, supervisor=NATIVE, worker=survivor, dead_since=0)
+
+        def observe(raw: ProcessIdentity | None) -> str:
+            return "matching" if raw == survivor else "gone"
+
+        with (
+            patch("delegate.registry.observation", side_effect=observe),
+            patch("delegate.server.observation", side_effect=observe),
+            patch.object(self.server, "launch") as launch,
+        ):
+            self.assertEqual(registry.status(directory.name)["state"], "interrupted")
+            result = self.server.call("resume", {"session": directory.name})
+        self.assertTrue(result["isError"])
+        self.assertIn("worker still active or identity unknown", result["content"][0]["text"])
         launch.assert_not_called()
 
     def test_resume_retains_reference_and_rejects_active_duplicate(self):
