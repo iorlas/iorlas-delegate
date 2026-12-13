@@ -11,7 +11,7 @@ Vendor-only levels are never selected for roles; a known list with no role level
 Installed, supported, login-ready models qualify; Pi instead admits an exact CLI pin with provider login unverified.
 DeepSeek also requires the exact zero-price model check. Release evidence uses any-agent’s bounded public lookup
 and one-hour cache (including offline misses); it never changes admission.
-`sessions scope=models` groups installed/latest/behind/upgrade advice by CLI, sharing OpenCode profiles.
+`sessions scope=models` groups installed/latest/behind/upgrade advice by CLI, sharing OpenCode profiles. Pinned harnesses show their pin and pinned install command instead of latest/behind advice.
 Attempts and results retain `harness_version` (stream evidence first, readiness fallback) and typed `harness_update` evidence.
 Unsupported-model failures retain the vendor error and report the installed CLI, exact upgrade command and retry advice.
 Readiness is checked again before each launch;
@@ -34,9 +34,9 @@ result and is instructed to inspect any partial work before continuing. Resume p
 it does not reroute. Generic OpenCode has an empty model suggestion (native default); named providers retain fixed IDs.
 
 All shelf sources share the immutable
-`any-agent-v0.32.0` tag: it contains app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
+`any-agent-v0.33.0` tag: it contains app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
 process-lock 0.6.0, stream-proc 0.20.0 and any-shell-policy 0.2.2, keeping workspace dependency sources coherent.
-Any-agent 0.32.0's `run` uses `harness.limits` from `Limits.for_harness`; results, wait and console retain the hung detail, while sessions lists `hung`.
+Any-agent's `run` uses `harness.limits` from `Limits.for_harness`; results, wait and console retain the hung detail, while sessions lists `hung`.
 
 ## Project instructions
 

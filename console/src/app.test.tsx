@@ -13,7 +13,7 @@ it('opens old deep links, remembers only the viewed session, and updates title a
   vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: '9.8.7-test' });
   vi.spyOn(api, 'overview').mockResolvedValue(overview);
   vi.spyOn(api, 'session').mockResolvedValue({ ...session, harness_version: '0.1.0',
-    harness_update: { installed: '0.1.0', latest: '0.2.0', behind: true, upgrade: 'codex update' } });
+    harness_update: { installed: '0.1.0', latest: '0.2.0', pinned: null, behind: true, upgrade: 'codex update' } });
   render(<App/>);
   expect(await screen.findByRole('heading', { level: 1, name: session.title })).toBeInTheDocument();
   expect(await screen.findByText(`${session.harness} 0.1.0 · behind`)).toHaveAttribute('title', 'codex update');
@@ -139,4 +139,16 @@ it('resolves system theme changes and preserves an explicit saved preference', a
     expect(document.documentElement).toHaveAttribute('data-theme', 'light');
     await screen.findByRole('heading', { name: 'Now' });
   } finally { unmount(); vi.unstubAllGlobals(); localStorage.removeItem('delegate.theme'); }
+});
+
+it('shows a harness pin and install command without a behind mark', async () => {
+  location.hash = `#/session/${session.session_id}`;
+  vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: 'test' });
+  vi.spyOn(api, 'overview').mockResolvedValue(overview);
+  const command = 'mise install --force npm:example@1.2.3';
+  vi.spyOn(api, 'session').mockResolvedValue({ ...session, harness: 'pi', harness_version: '1.2.3',
+    harness_update: { installed: '1.2.3', latest: '2.0.0', pinned: '1.2.3', behind: true, upgrade: command } });
+  render(<App/>);
+  expect(await screen.findByText('pi 1.2.3 · pinned 1.2.3')).toHaveAttribute('title', command);
+  expect(screen.queryByText(/· behind/)).not.toBeInTheDocument();
 });
