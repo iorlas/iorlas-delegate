@@ -1,8 +1,7 @@
 import { Range } from './ui/Range';
 import { styles } from './styles';
-import { duration, modelLabel, stateLabel, sessionTitle, ownerLabel, roleLabel, reasonLabel, percentage, share,
+import { duration, modelLabel, stateLabel, sessionTitle, ownerLabel, reasonLabel, percentage, share,
   speedLabel, modelDisplay, exact, exactTime, clockTime, plural } from './humanize';
-import { Row } from './ui/Row';
 import { Meter } from './ui/Meter';
 import { Disclosure } from './ui/Disclosure';
 import { Empty } from './ui/Empty';
@@ -13,10 +12,10 @@ import { CopyButton } from './ui/CopyButton';
 import { memo, useEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import type { Activity, Overview, Session, SessionRow } from './types';
+import type { Activity, Overview, Session, SessionRow as Worker } from './types';
 import { activityKey, benign, end, failed, live, start, steps, troubled } from './model';
 import { api } from './api';
-import { Icon, issueIcon } from './icons';
+import { Icon } from './icons';
 import { RecordedOutput } from './RecordedOutput';
 import { barLayout, groupIssues, issueEvidence, quietLabel, stripSummary } from './polish';
 import { box, commandIntervals, gaps, position, turnSpeeds } from './geometry';
@@ -27,7 +26,7 @@ export const SafeMarkdown = memo(function SafeMarkdown({ text }: { text: string 
     a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}<Icon name="external"/></a>,
   }}>{text}</Markdown></div>;
 });
-export function Tokens({ row }: { row: SessionRow }) {
+export function Tokens({ row }: { row: Worker }) {
   if (!row.tokens) return <span>unknown token usage</span>;
   const { in: input, cached, out } = row.tokens;
 
@@ -47,41 +46,18 @@ function IssueDetail({ issue }: { issue: Overview['issues'][number] }) {
     }).catch(() => { if (!controller.signal.aborted) setEvidence('Could not load command detail. Close and reopen to retry.'); });
     return () => controller.abort();
   }, [open, issue.session, issue.kind]);
-  return <Disclosure className={`min-w-0 flex-1 ${styles.meta}`} title={<span title={issue.text}>
+  return <Disclosure className="min-w-0 flex-1 text-xs" title={<span title={issue.text}>
       {reasonLabel(issue.kind)}</span>}
     onToggle={event => setOpen(event.currentTarget.open)}>{open && <pre className="max-h-[200px] text-ink">
       {evidence ?? 'Loading command detail…'}</pre>}
   </Disclosure>;
 }
-export function Issues({ issues, rows = [] }: { issues: Overview['issues']; rows?: SessionRow[] }) {
-  const [expanded, setExpanded] = useState(false);
-  const groups = groupIssues(issues, rows);
-  return <section className="min-w-0 border-t pt-3" aria-label="Issues">
-    <h2 className="text-base/6">Attention</h2>
-    {issues.length ? <>
-      <ul className="m-0 list-none divide-y divide-line p-0">
-      {(expanded ? groups : groups.slice(0, 5)).map(({ session, row, reasons }) => <li key={session}
-        className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 py-2 compact:py-1">
-        {session ? <a className="text-base font-medium no-underline wrap-anywhere"
-          href={`#/session/${session}`}>{row ? sessionTitle(row) : 'Worker details'}</a> : <strong>Codex limits</strong>}
-        {row && <span className="sr-only">{live(row) ? 'Current worker' : 'Historical session'}</span>}
-        <div className="grid min-w-0 flex-1 basis-[220px] gap-1">
-          {reasons.map((issue, i) => <div className="flex items-baseline gap-1"
-            /* biome-ignore lint/suspicious/noArrayIndexKey: Keep positional identity. */ key={`${issue.kind}:${i}`}>
-            <span className="text-warning " title={issue.kind}>
-              <Icon name={issueIcon(issue.kind)} label={issue.kind}/></span>
-            {['denied', 'crashed', 'failing'].includes(issue.kind) && session
-              ? <IssueDetail issue={issue}/> : <span className={styles.meta} title={issue.text}>
-                {reasonLabel(issue.kind)}</span>}
-          </div>)}
-        </div>
-      </li>)}</ul>
-      {groups.length > 5 && /* biome-ignore lint/a11y/useButtonType: Existing control is outside a form. */ <button className="mt-3 text-xs"
-        aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
-        {expanded ? 'Show less' : `+${groups.length - 5} more`}
-      </button>}
-    </> : <p className={styles.meta}>No issues have been recorded.</p>}
-  </section>;
+export function Issues({ issues }: { issues: Overview['issues'] }) {
+  return <div className="text-xs text-warning">{groupIssues(issues, []).flatMap(g => g.reasons).map(issue => <div
+    key={`${issue.session}:${issue.kind}:${issue.text}`}>
+    {['denied', 'crashed', 'failing'].includes(issue.kind) ? <IssueDetail issue={issue}/>
+      : <span title={issue.text}>{reasonLabel(issue.kind)}</span>}
+  </div>)}</div>;
 }
 
 export function QuotaLimits({ quota, now, heading = 'Codex limits' }: {
@@ -121,7 +97,7 @@ export function QuotaLimits({ quota, now, heading = 'Codex limits' }: {
     </div>) : <Empty>Limit data is unavailable.</Empty>}
   </section>;
 }
-export function Metrics({ data, now }: { data: Overview; now: number }) {
+export function Metrics({ data }: { data: Overview; now?: number }) {
   const models = [...new Map(data.rows.map(row => [
     `${row.harness}:${row.actual_model || row.model}`, { model: row.actual_model || row.model, harness: row.harness },
   ])).values()];
@@ -131,10 +107,7 @@ export function Metrics({ data, now }: { data: Overview; now: number }) {
   const sampled = data.speed.filter(speed => speed.tokens_per_s != null && Number.isFinite(speed.tokens_per_s)
     && speed.tokens_per_s >= 0 && speed.turns > 0);
   const missing = models.filter(model => !sampled.some(speed => speed.model === model.model && speed.harness === model.harness));
-  return <section className="grid min-w-0 gap-4 border-t pt-3 compact:gap-3 md:grid-cols-2 lg:grid-cols-1"
-    aria-label="Limits and real-work speed">
-    <QuotaLimits quota={data.quota} now={now}/>
-    <section
+  return <section
       className="grid min-w-0 content-start gap-2 text-xs tabular"
       aria-label="Measured speed">
       <h2 className="font-sans text-xs font-semibold text-dim">Measured speed</h2>
@@ -152,74 +125,73 @@ export function Metrics({ data, now }: { data: Overview; now: number }) {
           <span title={`${model.harness} / ${model.model}`}>{modelDisplay(model.model, model.harness)}</span> · no data
         </p>)}
       </details>}
-    </section>
   </section>;
 }
 interface TreeProps {
-  rows: SessionRow[]; parents?: SessionRow[]; now: number; opened: string[]; selected?: string; compact?: boolean; active?: boolean;
+  rows: Worker[]; parents?: Worker[]; now: number; opened: string[]; issues?: Overview['issues'];
 }
-function SessionLink({ row, now, opened, selected, compact }: Omit<TreeProps, 'rows'> & { row: SessionRow }) {
-  const seconds = end(row, now) - start(row);
+export function SessionRow({ row, now, opened, parents = [], issues = [], context = false }: {
+  row: Worker; now: number; opened: string[]; parents?: Worker[]; issues?: Overview['issues'];
+  context?: boolean;
+}) {
+  const seconds = end(row, now) - start(row), terminal = !live(row);
   const tokens = row.tokens && (row.tokens.in != null || row.tokens.out != null)
     ? (row.tokens.in ?? 0) + (row.tokens.out ?? 0) : null;
   const partial = row.usage_incomplete || row.tokens?.in == null || row.tokens?.out == null;
-  return <a className={"@container block min-h-14 px-2 py-2 compact:min-h-11 no-underline wrap-anywhere compact:py-1 "
-      + "hover:bg-muted focus-visible:outline-offset-2 aria-[current=page]:bg-canvas "
-      + "border-l-2 border-transparent aria-[current=page]:border-primary"} href={`#/session/${row.session_id}`}
-    aria-current={selected === row.session_id ? 'page' : undefined}>
-    <Row title={<>{troubled(row) && !opened.includes(row.session_id) && <span
-      className="mr-1 inline-block size-[7px] rounded-full bg-warning"
-      role="img" aria-label="Unopened problem" title="Unopened problem"/>}{sessionTitle(row)}</>}
-      meta={compact ? <StatusPill row={row}/> : <span
-        title={`${row.harness} / ${row.actual_model || row.model}; ${roleLabel(row.role)}; ${row.effort} effort`}>
-        {modelLabel(row)}</span>}
-      trailing={<>
-        <span className={`col-start-2 row-start-1 row-span-2 text-right ${styles.meta} tabular
-          @min-[520px]:col-auto @min-[520px]:row-auto @min-[520px]:row-span-1`}>
-          {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: Keep existing accessible markup. */}<span aria-label="Elapsed"
-            title={`${seconds} seconds`}>{duration(seconds)}</span>
-          {!compact && <span className="block" title="Last activity">{live(row)
-            ? quietLabel(row, now) || <>activity {row.last_activity_at
-              ? <TimeAgo at={row.last_activity_at} now={now}/> : 'unrecorded'}</>
-            : <>finished <TimeAgo at={row.ended_at ?? row.last_activity_at ?? row.created_at} now={now}/></>}</span>}
-        </span>
-        {!compact && <span className={"col-span-2 flex flex-wrap items-center gap-x-3 text-xs tabular "
-      + "@min-[520px]:col-span-1 @min-[520px]:max-w-[140px]"}>
-          <StatusPill row={row}/><span title={row.tokens
-            ? `Input: ${exact(row.tokens.in)}; cached: ${exact(row.tokens.cached)}; output: ${exact(row.tokens.out)}`
-            : 'unknown token usage'}>{tokens != null
-              ? <>{partial && <abbr title="Incomplete usage; lower bound">≥</abbr>}<Num value={tokens}/> tokens</>
-              : 'unknown token usage'}</span>
-          {row.commands.failed > 0 && <span className="text-warning">{row.commands.failed} failed / {row.commands.total}</span>}
-        </span>}
-      </>}/>
-  </a>;
+  const reasons = issues.filter(issue => issue.session === row.session_id && !['limit', 'spawns', 'expensive'].includes(issue.kind));
+  return <div className="border-b py-2 compact:py-1">
+    <a className="worker-row min-h-10 compact:min-h-9 no-underline wrap-anywhere" href={`#/session/${row.session_id}`}>
+      <span className="worker-state"><StatusPill row={row}/></span>
+      <span className="worker-title min-w-0 font-medium">{troubled(row) && !opened.includes(row.session_id) && <span
+        className="mr-1 inline-block size-[7px] rounded-full bg-warning" role="img" aria-label="Unopened problem"/>}
+        {sessionTitle(row)}
+        {context && <small className="font-normal text-dim">{ownerLabel(row.owner_label)}
+          {row.parent_id && <> · Started by {sessionTitle(parents.find(p => p.session_id === row.parent_id)
+            ?? { title: 'another worker' })}</>}</small>}
+        {terminal && (row.problems.length > 0 || row.state === 'failed') && <small className="text-warning">
+          {row.problems[0] || 'Worker failed'}{row.problems.length > 1 && ` · ${plural(row.problems.length, 'note')}`}</small>}
+      </span>
+      <span className="worker-model text-xs text-dim" title={modelLabel(row)}>
+        {modelDisplay(row.actual_model || row.model, row.harness)}</span>
+      <span className="worker-elapsed text-xs tabular" role="img" aria-label="Elapsed" title={`${seconds} seconds`}>
+        {duration(seconds)}</span>
+      <span className="worker-age text-xs text-dim">{terminal ? <>
+        {!row.ended_at && 'Last observed '}{context && <span className="hidden md:inline">{clockTime(end(row, now))} · </span>}
+        <TimeAgo at={end(row, now)} now={now}/></> : quietLabel(row, now) || <>
+        activity {row.last_activity_at ? <TimeAgo at={row.last_activity_at} now={now}/> : 'unrecorded'}</>}</span>
+      <span className="worker-tokens text-xs tabular" title={row.tokens
+        ? `Input: ${exact(row.tokens.in)}; cached: ${exact(row.tokens.cached)}; output: ${exact(row.tokens.out)}`
+        : 'unknown token usage'}>{tokens == null ? 'unknown token usage' : <>{partial && '≥'}<Num value={tokens}/> tokens</>}
+        {issues.some(i => i.session === row.session_id && i.kind === 'expensive') &&
+          <small className="text-warning" title={reasonLabel('expensive')}>High input usage</small>}</span>
+    </a>
+    {!!reasons.length && <Issues issues={reasons}/>}
+  </div>;
 }
-export function SessionTree({ rows, parents = rows, active = true, ...props }: TreeProps) {
+export function SessionTree({ rows, parents = rows, issues = [], ...props }: TreeProps) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  if (!active) return null;
   const sorted = [...rows].sort((a, b) => Number(live(b)) - Number(live(a))
     || b.created_at - a.created_at || a.session_id.localeCompare(b.session_id));
   const byId = new Map(rows.map(row => [row.session_id, row]));
   const parentById = new Map(parents.map(row => [row.session_id, row]));
-  const childrenById = new Map<string, SessionRow[]>();
+  const childrenById = new Map<string, Worker[]>();
   for (const row of sorted) if (row.parent_id) {
     childrenById.set(row.parent_id, [...childrenById.get(row.parent_id) ?? [], row]);
   }
   const roots = sorted.filter(row => !row.parent_id || !byId.has(row.parent_id));
-  const groups = new Map<string, SessionRow[]>();
+  const groups = new Map<string, Worker[]>();
   for (const row of roots) groups.set(row.owner_label || 'Unknown owner', [...groups.get(row.owner_label || 'Unknown owner') ?? [], row]);
-  const descendants = (roots: SessionRow[], seen = new Set<string>()): SessionRow[] => roots.flatMap(row => {
+  const descendants = (roots: Worker[], seen = new Set<string>()): Worker[] => roots.flatMap(row => {
     if (seen.has(row.session_id)) return [];
     seen.add(row.session_id);
     return [row, ...descendants(childrenById.get(row.session_id) ?? [], seen)];
   });
-  const render = (row: SessionRow, ancestors: Set<string>): React.ReactNode => <li key={row.session_id}>
-    <SessionLink row={row} {...props}/>
+  const render = (row: Worker, ancestors: Set<string>): React.ReactNode => <li key={row.session_id}>
+    <SessionRow row={row} issues={issues} {...props}/>
     {row.parent_id && !byId.has(row.parent_id) && <small className="px-2" title={row.parent_id}>
       Started by {sessionTitle(parentById.get(row.parent_id) ?? { title: 'another worker' })}</small>}
     {!ancestors.has(row.session_id) && childrenById.has(row.session_id) && <ul
-      aria-label={`Children of ${sessionTitle(row)}`} className="list-none border-l pl-3 [&_ul]:pl-0 md:[&_ul]:pl-3">
+      aria-label={`Children of ${sessionTitle(row)}`} className="worker-children list-none border-l pl-3">
       {childrenById.get(row.session_id)!.map(child => render(child, new Set([...ancestors, row.session_id])))}
     </ul>}
   </li>;
@@ -233,32 +205,43 @@ export function SessionTree({ rows, parents = rows, active = true, ...props }: T
       }}>
       <summary className={`px-2 py-1 ${styles.meta} wrap-anywhere`}
       title={owner}>Started by {ownerLabel(owner)} <span className="text-dim">({workers.length})</span>
-        {!props.compact && <>
-          {!!workers.filter(live).length && <span> · {workers.filter(live).length} running</span>}
-          {!!workers.filter(troubled).length && <span> · {workers.filter(troubled).length} with problems</span>}
-        </>}
+        <Issues issues={issues.filter(issue => issue.kind === 'spawns' && workers.some(row => row.session_id === issue.session))}/>
       </summary>
       {(expanded[owner] ?? true) && <ul className="list-none p-0">{children.map(row => render(row, new Set()))}</ul>}
     </details>;
   })}</div>;
 }
-export function History({ rows, omitted = 0, ...props }: TreeProps & { omitted?: number }) {
-  const [query, setQuery] = useState('');
-  const [open, setOpen] = useState(false);
+export function History({ rows, omitted = 0, search, ...props }: TreeProps & {
+  omitted?: number; search?: [string, string, (query: string, filter: string) => void];
+}) {
+  const [local, setLocal] = useState(['', 'All']);
+  const [query = '', filter = 'All'] = search ?? local;
+  const change = (q: string, f: string) => search ? search[2](q, f) : setLocal([q, f]);
   const history = rows.filter(row => !live(row));
-  const matches = !open ? [] : history.filter(row =>
-    `${row.title} ${row.owner_label} ${row.session_id}`.toLowerCase().includes(query.toLowerCase()));
-  return <details className="mb-2 border-t pt-3 lg:col-span-2"
-    onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary className="px-3 py-2 text-sm">History · 30 days <span className="text-dim">({history.length})</span></summary>
-    {omitted > 0 && <p className="px-3 py-1 text-sm text-dim">{plural(omitted, 'older session')} not shown</p>}
-    <label className={`block px-3 py-2 ${styles.meta}`}>Search history
-      <input className="mt-1 block w-full p-2 text-sm" type="search" placeholder="Title, owner, or session ID"
-      value={query} onChange={event => setQuery(event.target.value)}/>
+  const matches = history.filter(row => `${row.title} ${row.owner_label} ${row.session_id}`.toLowerCase()
+    .includes(query.toLowerCase()) && (filter === 'All' || (filter === 'Problems' ? troubled(row)
+      : filter === 'Finished' ? row.state === 'done' : row.state === 'stopped')))
+    .sort((a, b) => end(b, props.now) - end(a, props.now));
+  const groups = new Map<string, Worker[]>();
+  for (const row of matches) {
+    const day = new Date(end(row, props.now) * 1000).toLocaleDateString();
+    groups.set(day, [...groups.get(day) ?? [], row]);
+  }
+  return <section className={styles.page} aria-label="History">
+    <h1>History · 30 days</h1><p className={styles.meta}>{plural(history.length, 'loaded session')} · retained by creation date</p>
+    {omitted > 0 && <p className="text-xs text-warning">{plural(omitted, 'older session')} not shown</p>}
+    <label className={`my-3 block ${styles.meta}`}>Search history
+      <input className="mt-1 block w-full p-2" type="search" placeholder="Title, owner, or session ID"
+        value={query} onChange={event => change(event.target.value, filter)}/>
     </label>
-    <SessionTree rows={open ? matches : []} parents={rows} active={open} {...props}/>
-    {open && !matches.length && <Empty>{history.length ? 'No sessions match your search.' : 'No history in the last 30 days.'}</Empty>}
-  </details>;
+    <fieldset className="mb-4 flex flex-wrap gap-2" aria-label="History filters">{['All', 'Problems', 'Finished', 'Stopped'].map(value =>
+      <button type="button" key={value} aria-pressed={filter === value} onClick={() => change(query, value)}>{value}</button>)}</fieldset>
+    {[...groups].map(([day, items]) => <section key={day} aria-label={day}><h2 className="mt-4 text-sm text-dim">{day}</h2>
+      {items.map(row => <SessionRow key={row.session_id} row={row} parents={rows} context {...props}/>)}</section>)}
+    {!matches.length && <Empty>{history.length ? 'No sessions match your search.' : 'No history in the last 30 days.'}</Empty>}
+    {(query || filter !== 'All') && <button type="button" className="mt-3"
+      onClick={() => { change('', 'All'); }}>Clear filters</button>}
+  </section>;
 }
 export const CommandCard = memo(function CommandCard({ item, offset, sessionId, selected = false, now }: {
   item: Activity; offset: number; sessionId?: string; selected?: boolean; now?: number;
@@ -310,7 +293,7 @@ function Axis({ from, to, elapsed = false }: { from: number; to: number; elapsed
   </span>)}</div>;
 }
 export function Timeline({ row, activity = [], from, to, detail = false, onCommand }: {
-  row: SessionRow; activity?: Activity[]; from: number; to: number; detail?: boolean; onCommand?: (item: Activity) => void;
+  row: Worker; activity?: Activity[]; from: number; to: number; detail?: boolean; onCommand?: (item: Activity) => void;
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const [viewport, setViewport] = useState(1000);
@@ -386,7 +369,7 @@ export function TimelineDefinitions() {
   </defs></svg>;
 }
 export function Swimlanes({ rows, now, session, onCommand }: {
-  rows: SessionRow[]; now: number; session?: Session; onCommand?: (item: Activity) => void;
+  rows: Worker[]; now: number; session?: Session; onCommand?: (item: Activity) => void;
 }) {
   const [range, setRange] = useState(1800);
   const from = now - range;

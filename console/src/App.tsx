@@ -1,11 +1,11 @@
 import { styles } from './styles';
-import { duration, plural } from './humanize';
-import { Empty } from './ui/Empty';
+import { duration } from './humanize';
+import { Num } from './ui/Num';
+import { end } from './model';
 import { TimeAgo } from './ui/TimeAgo';
-import { useEffect, useState } from 'react';
-import { History, Issues, Metrics, SessionTree, Swimlanes, TimelineDefinitions } from './components';
+import { useEffect, useRef, useState } from 'react';
+import { History, QuotaLimits, SessionTree, SessionRow as WorkerRow, Swimlanes, TimelineDefinitions } from './components';
 import { api } from './api';
-import { Icon } from './icons';
 import { live } from './model';
 import { useClock, useConsoleData } from './polling';
 import { useOpened } from './storage';
@@ -21,6 +21,7 @@ function route() {
     location.replace('#/spend');
     return { view: 'spend' };
   }
+  if (hash === '#/history') return { view: 'history' };
   if (hash === '#/spend') return { view: 'spend' };
   if (hash.startsWith('#/session/') || hash.startsWith('#/watch/')) {
     const view = hash.startsWith('#/watch/') ? 'watch' : 'session';
@@ -34,106 +35,85 @@ function route() {
   if (/^#[a-f0-9]{32}$/i.test(hash)) return { view: 'session', id: hash.slice(1) };
   return { view: 'overview' };
 }
-function useTheme() {
-  const [theme, setTheme] = useState(() => {
-    try { return localStorage.getItem('delegate.theme') ?? 'system'; }
-    catch { return 'system'; }
+function useSaved(name: string, fallback: string) {
+  const [value, set] = useState(() => {
+    try { return localStorage.getItem(`delegate.${name}`) ?? fallback; } catch { return fallback; }
   });
+  useEffect(() => {
+    try { localStorage.setItem(`delegate.${name}`, value); } catch { /* optional preference */ }
+  }, [name, value]);
+  return [value, set] as const;
+}
+function useTheme() {
+  const [theme, setTheme] = useSaved('theme', 'system');
   useEffect(() => {
     const media = window.matchMedia?.('(prefers-color-scheme: dark)');
     const apply = () => { document.documentElement.dataset.theme =
       theme === 'system' ? (media?.matches ? 'dark' : 'light') : theme; };
     apply();
     media?.addEventListener('change', apply);
-    try { localStorage.setItem('delegate.theme', theme); }
-    catch { /* optional preference */ }
     return () => media?.removeEventListener('change', apply);
   }, [theme]);
   return { theme, setTheme };
 }
-function useDensity() {
-  const [density, setDensity] = useState(() => {
-    try { return localStorage.getItem('delegate.density') === 'compact' ? 'compact' : 'comfortable'; }
-    catch { return 'comfortable'; }
-  });
-  useEffect(() => {
-    document.documentElement.dataset.density = density;
-    try { localStorage.setItem('delegate.density', density); } catch { /* optional preference */ }
-  }, [density]);
-  return { density, setDensity };
-}
-function Density({ density, setDensity }: ReturnType<typeof useDensity>) {
-  return <label className="mb-2 flex items-center justify-between gap-2 text-xs [&_select]:text-xs">Density
-    <select value={density} onChange={event => setDensity(event.target.value)}>
-      <option value="comfortable">Comfortable</option><option value="compact">Compact</option>
-    </select>
-  </label>;
-}
-function Theme({ theme, setTheme }: ReturnType<typeof useTheme>) {
-  return <label className="mb-2 flex items-center justify-between gap-2 text-xs [&_select]:text-xs">Theme
-    <select value={theme} onChange={e => setTheme(e.target.value)}>
-      <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
-    </select>
-  </label>;
-}
-function Sidebar({ current, running, rows, now, opened, loading, theme, density, version, omitted }: {
-  current: ReturnType<typeof route>; running: SessionRow[]; rows: SessionRow[]; now: number;
-  opened: string[]; loading: boolean; theme: ReturnType<typeof useTheme>;
-  density: ReturnType<typeof useDensity>; version?: string; omitted: number;
+function Preference({ label, value, options, change }: {
+  label: string; value: string; options: string[]; change: (value: string) => void;
 }) {
-  return <aside className="flex h-full min-h-0 flex-col max-[721px]:h-auto">
-    <div className={"flex items-center gap-2 px-6 pt-4 pb-2 text-base font-semibold "
-      + "max-[721px]:hidden"}>
-      Delegate
-    </div>
-    <nav aria-label="Console" className={"flex flex-col gap-1 px-3 pb-4 max-[721px]:pt-3 "
-      + "[&_a]:rounded-lg [&_a]:px-3 [&_a]:py-2 [&_a]:text-base [&_a]:no-underline "
-      + "[&_[aria-current]]:bg-canvas [&_[aria-current]]:text-primary"}>
-      <a href="#/" aria-current={current.view === 'overview' ? 'page' : undefined}><Icon name="overview"/>Overview</a>
-      <a href="#/spend" aria-current={current.view === 'spend' ? 'page' : undefined}><Icon name="spend"/>Spend</a>
-    </nav>
-    <div className={"min-h-0 flex-1 overflow-auto px-3 pb-4 [scrollbar-gutter:stable] "
-      + "max-[721px]:overflow-visible"}>
-      <h2 className="flex justify-between px-3 py-2 font-sans! text-xs! font-semibold!">
-        Running <span className="text-dim">{running.length}</span>
-      </h2>
-      {running.length
-        ? <SessionTree rows={running} parents={rows} now={now} opened={opened} selected={current.id} compact/>
-        : <Empty>{loading ? 'Loading your sessions…' : 'Nothing is running right now.'}</Empty>}
-      <History omitted={omitted} rows={rows} now={now} opened={opened} selected={current.id} compact/>
-    </div>
-    <div className="border-t px-6 py-4 max-[721px]:py-3">
-      <Theme {...theme}/><Density {...density}/><small>{version ? `v${version}` : 'Version unknown'}</small>
-    </div>
-  </aside>;
+  return <label className="mb-2 flex items-center justify-between gap-2 text-xs">{label}
+    <select value={value} onChange={event => change(event.target.value)}>{options.map(option =>
+      <option key={option} value={option}>{option[0]!.toUpperCase() + option.slice(1)}</option>)}</select>
+  </label>;
+}
+function Navigation({ view }: { view: string }) {
+  return <nav aria-label="Console" className="destinations flex h-full items-stretch gap-6">
+    {['Overview', 'History', 'Spend'].map(name => <a key={name} href={name === 'Overview' ? '#/' : `#/${name.toLowerCase()}`}
+      aria-current={view === name.toLowerCase() ? 'page' : undefined}>{name}</a>)}
+  </nav>;
 }
 export function OverviewPage({ data, running, now, opened }: {
   data: Overview; running: SessionRow[]; now: number; opened: string[];
 }) {
-  return <div className={`${styles.page} grid grid-cols-1 gap-4 compact:gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(280px,2fr)]`}>
-    <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1 lg:col-span-2">
-      <h1 className="text-[22px]/7">Now</h1>
-      <p className={`${styles.meta} tabular`}>
-        {running.length ? <><Icon name="running"/>{plural(running.length, 'worker')} working or starting</>
-          : 'Nothing is running right now.'}
-      </p>
-      <p className={`ml-auto ${styles.meta}`}>updated <TimeAgo at={data.now} now={now}/></p>
-    </header>
-    <section className="empty:hidden lg:col-span-2" aria-label="Current workers">
-      {running.length ? <SessionTree rows={running} parents={data.rows} now={now} opened={opened}/> :
-        !data.rows.length && <p className="text-dim">No sessions yet. Ask your agent to delegate something.</p>}
+  const review = new Set(data.issues.filter(issue => ['denied', 'crashed', 'failing', 'quiet'].includes(issue.kind)
+    && running.some(row => row.session_id === issue.session)).map(issue => issue.session)).size;
+  const total = running.reduce((sum, row) => sum + (row.tokens?.in ?? 0) + (row.tokens?.out ?? 0), 0);
+  const unknown = running.filter(row => row.tokens?.in == null || row.tokens?.out == null).length;
+  const partial = unknown > 0 || running.some(row => row.usage_incomplete);
+  const recent = data.rows.filter(row => !live(row)).sort((a, b) => end(b, now) - end(a, now)).slice(0, 3);
+  const reading = data.quota?.codex;
+  const used = Math.max(...reading?.windows.map(w => w.used) ?? [NaN]);
+  const reset = reading?.windows.map(w => w.resets_at).filter((at): at is number => at != null && at > now).sort((a,b) => a-b)[0];
+  return <div className={`${styles.page} grid grid-cols-1 gap-4 compact:gap-3`}>
+    <header><div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+      <h1 className="text-[32px]/10">{running.length ? `${running.length} active` : 'Nothing running'}</h1>
+      {review > 0 && <span className="font-medium text-warning">{review} needs review</span>}
+      <span className={`ml-auto ${styles.meta}`}>updated <TimeAgo at={data.now} now={now}/></span>
+    </div>{!!running.length && <p className={styles.meta}>{partial && '≥'}<Num value={total}/> active tokens
+      {unknown > 0 && ` · ${unknown} unknown`}</p>}</header>
+    <section aria-label="Current workers">
+      <SessionTree rows={running} parents={data.rows} now={now} opened={opened} issues={data.issues}/>
+      {!data.rows.length && <p className="text-dim">Ask your agent to delegate a task.</p>}
     </section>
-    <Issues issues={data.issues} rows={data.rows}/><Metrics data={data} now={now}/>
-    <Swimlanes rows={data.rows} now={now}/>
-    <History omitted={data.history_omitted} rows={data.rows} now={now} opened={opened}/>
+    {!!recent.length && <section aria-label="Recently ended"><div className="flex items-baseline justify-between">
+      <h2>Recently ended</h2><a className="text-xs text-primary" href="#/history">All History →</a></div>
+      {recent.map(row => <WorkerRow key={row.session_id} row={row} now={now} opened={opened} issues={data.issues}/>)}</section>}
+    {!!data.rows.length && <>
+      <details className={`border-t pt-3 text-xs ${used >= 80 ? 'text-warning' : ''}`}><summary>Codex headroom · {Number.isFinite(used)
+        && used >= 0 && used <= 100 ? `${100 - used}% remaining (observed)` : 'unknown'}
+        {reading && (now - reading.at >= 300 || reading.windows.some(w => w.resets_at != null && w.resets_at <= now)) && ' · stale'}
+        {reading && <> · observed <TimeAgo at={reading.at} now={now}/></>}
+        {reset && <> · next reset in {duration(reset - now)}</>}</summary>
+        <QuotaLimits quota={data.quota} now={now}/><a href="#/spend">View Spend</a></details>
+      <details className="border-t pt-3 text-xs"><summary>Compare timing</summary>
+        <Swimlanes rows={data.rows} now={now}/></details>
+    </>}
   </div>;
 }
 
-function Page({ current, state, now, running, opened }: {
+function Page({ current, state, now, running, opened, back, search }: {
   current: ReturnType<typeof route>; state: ReturnType<typeof useConsoleData>; now: number;
-  running: SessionRow[]; opened: string[];
+  running: SessionRow[]; opened: string[]; back: string; search: [string, string, (q: string, f: string) => void];
 }) {
-  if (state.loading && !state.session) return <div className={styles.center}><h1>Loading your sessions…</h1></div>;
+  if (state.loading && !state.session) return <div className={styles.center}><p>Loading your sessions…</p></div>;
   if (current.view === 'session' || current.view === 'watch') {
     if (state.invalid || state.unknown) return <div className={styles.center}>
       <h1>{state.invalid ? 'Invalid session link' : 'Unknown session'}</h1>
@@ -142,24 +122,30 @@ function Page({ current, state, now, running, opened }: {
     if (state.session?.session_id === current.id && state.session && state.overview) return current.view === 'watch'
       ? <WatchView key={current.id} session={state.session} now={now} disconnected={state.disconnected}/> : <SessionView
       key={current.id} session={state.session} overview={state.overview} now={now}
-      disconnected={state.disconnected} commandTarget={current.cmd}/>;
+      disconnected={state.disconnected} commandTarget={current.cmd} back={back}/>;
     return <div className={styles.center}><h1>Session unavailable</h1><p>Waiting for the server to reconnect.</p></div>;
   }
   if (!state.overview) return <div className={styles.center}>
     <h1>Waiting for delegate</h1><p>The console will reconnect automatically.</p>
   </div>;
-  return current.view === 'spend' ? <Spend overview={state.overview}/>
+  return current.view === 'history'
+    ? <History rows={state.overview.rows} omitted={state.overview.history_omitted} now={now} opened={opened}
+      issues={state.overview.issues} search={search}/> : current.view === 'spend' ? <Spend overview={state.overview}/>
     : <OverviewPage data={state.overview} running={running} now={now} opened={opened}/>;
 }
 export default function App() {
   const [current, setRoute] = useState(route);
+  const [search, setSearch] = useState(['', 'All']);
   const theme = useTheme();
-  const density = useDensity();
+  const [density, setDensity] = useSaved('density', 'comfortable');
+  useEffect(() => { document.documentElement.dataset.density = density; }, [density]);
   const state = useConsoleData(current.id);
   const now = useClock(state.overview?.now, state.disconnected);
   const wallNow = useClock();
   const { opened, mark } = useOpened();
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const origin = useRef('#/');
+  const main = useRef<HTMLElement>(null);
+  const saved = useRef(new Map<string, { scroll: number; focus: string }>());
   const [version, setVersion] = useState<string>();
 // biome-ignore lint/correctness/useExhaustiveDependencies: Keep current effect scheduling.
   useEffect(() => {
@@ -170,7 +156,7 @@ export default function App() {
     return () => controller.abort();
   }, [state.disconnected]);
   useEffect(() => {
-    const onHash = () => { setRoute(route()); setMobileOpen(false); };
+    const onHash = () => { setRoute(route()); };
     addEventListener('hashchange', onHash);
     return () => removeEventListener('hashchange', onHash);
   }, []);
@@ -179,36 +165,54 @@ export default function App() {
   }, [state.session, current.id, opened, mark]);
   const running = state.overview?.rows.filter(live) ?? [];
   useTabState(running.length, current.view === 'watch' ? state.session : undefined, state.disconnected);
-  const navigation = <Sidebar current={current} running={running} rows={state.overview?.rows ?? []} now={now}
-    opened={opened} loading={state.loading && !state.overview} theme={theme} density={density}
-    version={version} omitted={state.overview?.history_omitted ?? 0}/>;
+  const settings = <details className="settings relative text-xs"><summary className="py-3">Settings</summary>
+    <div className="absolute right-0 z-20 w-[240px] border bg-muted p-4 shadow-lg">
+      <Preference label="Theme" value={theme.theme} change={theme.setTheme} options={['system', 'light', 'dark']}/>
+      <Preference label="Density" value={density} change={setDensity} options={['comfortable', 'compact']}/>
+      <small>{version ? `v${version}` : 'Version unknown'}</small>
+    </div></details>;
+  const list = ['overview', 'history', 'spend'].includes(current.view);
+  useEffect(() => {
+    if (state.loading) return;
+    const position = saved.current.get(current.view);
+    if (position && main.current) {
+      main.current.scrollTop = position.scroll;
+      main.current.querySelector<HTMLAnchorElement>(`a[href="${position.focus}"]`)?.focus({ preventScroll: true });
+    }
+  }, [current.view, state.loading]);
   return <>
     {/* biome-ignore lint/a11y/useValidAnchor: Existing hash navigation. */}<a className="fixed -top-25 left-4 z-10 bg-card p-3 focus:top-2"
       href="#main"
       onClick={e => { e.preventDefault(); document.getElementById('main')?.focus(); }}>
       Skip to content
     </a>
+    <span className="sr-only" aria-live="polite">{state.disconnected ? 'Connection lost.' : 'Connected.'}</span>
     <TimelineDefinitions/>
-    <div className={current.view === 'watch' ? 'grid h-dvh grid-cols-1' :
-      'grid h-dvh min-h-[400px] grid-cols-[216px_minmax(0,1fr)] lg:grid-cols-[248px_minmax(0,1fr)] '
-      + 'max-[721px]:flex max-[721px]:flex-col'}>
-      {current.view !== 'watch' && <div className="min-h-0 border-r bg-sidebar max-[721px]:hidden">
-        {navigation}
-      </div>}
-      {current.view !== 'watch' && <details className={"hidden max-h-[55dvh] flex-none overflow-auto border-b "
-        + "border-line bg-sidebar max-[721px]:block [&>summary]:px-4 [&>summary]:py-3 [&>summary]:text-base"}
-        open={mobileOpen}
-        onToggle={e => setMobileOpen(e.currentTarget.open)}>
-        <summary>Sessions · {running.length} running</summary>{mobileOpen && navigation}
-      </details>}
-      <main id="main" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
+    <div className="flex h-dvh min-h-[400px] flex-col">
+      {current.view !== 'watch' && <header
+        className={`topbar h-[52px] shrink-0 border-b ${current.view === 'overview' ? 'phone-overview' : ''}`}>
+        <div className="mx-auto flex h-full max-w-[1200px] items-center gap-6 px-6 lg:px-8">
+          <span className="font-semibold">Delegate</span><Navigation view={current.view}/>
+          <a className="ml-auto text-xs" href="#/">{running.length} active</a>
+          {state.disconnected && <span className="text-xs text-warning">Disconnected</span>}{settings}
+        </div></header>}
+      <main ref={main} id="main" tabIndex={-1}
+        onClickCapture={event => {
+          const link = (event.target as Element).closest('a');
+          if (list && link?.hash.startsWith('#/session/')) {
+            origin.current = location.hash || '#/';
+            saved.current.set(current.view, { scroll: main.current?.scrollTop ?? 0, focus: link.hash });
+          }
+        }} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
         <div className="empty:hidden" role="status"
-          aria-live="polite">{state.disconnected && <p className="border-b bg-muted px-4 py-3 text-sm text-warning">
+          aria-live="off">{state.disconnected && <p className="border-b bg-muted px-4 py-3 text-sm text-warning">
           Connection lost. Last response {duration(Math.max(.001, wallNow - state.lastResponseAt / 1000))} ago.
           Showing the last known data. Retrying every 2 seconds while this tab is visible.
         </p>}</div>
-        <Page current={current} state={state} now={now} running={running} opened={opened}/>
+        <Page current={current} state={state} now={now} running={running} opened={opened} back={origin.current}
+          search={[search[0]!, search[1]!, (q, f) => setSearch([q, f])]}/>
       </main>
+      {list && <div className="bottomnav shrink-0 border-t px-4"><Navigation view={current.view}/></div>}
     </div>
   </>;
 }

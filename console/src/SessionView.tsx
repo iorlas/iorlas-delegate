@@ -40,8 +40,8 @@ export function Outcome({ session }: { session: Session }) {
     {session.answer ? <Answer text={session.answer}/> : <p className="text-dim">No closing answer was recorded.</p>}
   </section>;
 }
-export function SessionView({ session, overview, now, disconnected, commandTarget }: {
-  session: Session; overview: Overview; now: number; disconnected: boolean; commandTarget?: string;
+export function SessionView({ session, overview, now, disconnected, commandTarget, back = '#/' }: {
+  session: Session; overview: Overview; now: number; disconnected: boolean; commandTarget?: string; back?: string;
 }) {
   const [info, setInfo] = useState(false);
   const [comparison, setComparison] = useState(false);
@@ -146,9 +146,9 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
   const problems = session.problems.filter(problem => live(session) || session.state === 'done' || problem !== outcomeReason);
   return <div className="relative flex min-h-0 flex-1 flex-col">
     <header className="border-b px-4 py-3 compact:py-2">
-      <div className="mx-auto grid max-w-[960px] gap-2">
+      <div className="mx-auto grid max-w-[880px] gap-2">
         <div className="flex items-center gap-2">
-          <a href="#/" aria-label="Overview" title="Overview" className="shrink-0 p-1">←</a>
+          <a href={back} aria-label={back === '#/history' ? 'Back to History' : 'Overview'} title="Back" className="shrink-0 p-1">←</a>
           <h1 className="min-w-0 flex-1 text-[22px]/7">{sessionTitle(session)}</h1>
           <div className="flex shrink-0 items-center gap-1 text-xs [&_button]:px-2">
             {live(session) && <a className="rounded-lg border p-2" title="Watch" aria-label="Watch"
@@ -178,7 +178,7 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
       {completion && <p className={`px-4 py-2 ${styles.meta}`}>{completion}</p>}
     </div>
     {live(session) && <div className="border-b px-4 py-2 text-xs">
-      <div className="mx-auto flex max-w-[960px] items-center justify-between gap-3">
+      <div className="mx-auto flex max-w-[880px] items-center justify-between gap-3">
         <code className="min-w-0 truncate" title={current?.t}>{current?.t || (session.state === 'launching'
           ? 'Starting worker' : 'Waiting for activity')}</code>
         <span className={quiet >= 120 ? 'shrink-0 text-warning' : 'shrink-0 text-dim'}>
@@ -196,7 +196,7 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
         rememberPosition();
       }
     }}>
-      <div className="reading mx-auto w-full max-w-[960px]">
+      <div className="reading mx-auto w-full max-w-[880px]">
         <Outcome session={session}/>
         {problems.length > 0 && <Disclosure title="Additional observations" className="mb-4 text-xs text-warning">
           <ul>{problems.map((problem, i) => <li /* biome-ignore lint/suspicious/noArrayIndexKey: Keep positional identity. */ key={i}
