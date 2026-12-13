@@ -1,5 +1,6 @@
 """Quota fallback persists every attempt; transport and native custody use separate tests."""
 
+import json
 import os
 import unittest
 from collections.abc import Callable
@@ -11,10 +12,11 @@ from unittest.mock import patch
 import hermetic  # noqa: F401
 from any_agent.readiness import Readiness
 from any_agent.version import harness_version
+from app_dirs import config_dir
 
 from delegate import console, evidence, routing, worker
 from delegate.registry import Record, Registry, Request
-from delegate.server import run_request
+from delegate.server import describe, run_request, session_line
 from delegate.worker import agent
 
 NATIVE = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "fixture"}
@@ -97,6 +99,39 @@ class Fallback(unittest.TestCase):
             row = self.registry.status(directory.name)
             self.assertTrue(all(a["sandbox"] == "read-only" for a in row["attempts"]))
             self.assertEqual(console.Data(self.registry).session(directory.name)["sandbox"], "read-only")
+
+    def test_codex_build_modes_survive_fallback_receipts_and_resume(self):
+        for mode, sandbox in (("open", "danger-full-access"), ("sandboxed", "workspace-write")):
+            with self.subTest(mode=mode):
+                path = config_dir("delegate") / "models.json"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps({"sandbox": {"codex": mode}}))
+                request = replace(routing.apply(self.request, routing.CATALOG["sol"]), fallback=(routing.CATALOG["astra"],))
+                directory, result, seen = self.execute(
+                    [agent.Summary(rc=1, vendor="rate_limit_exceeded"), agent.Summary(rc=0, text="answer")], request
+                )
+                self.assertEqual(len(seen), 2, result)
+                for spec, _kwargs in seen:
+                    self.assertEqual(spec.argv[spec.argv.index("-s") + 1], sandbox)
+                    self.assertIn('approval_policy="never"', spec.argv)
+                self.assertEqual(result["sandbox"], sandbox)
+                self.assertEqual(self.registry.read(directory, "state.json")["sandbox"], sandbox)
+                for attempt in result["attempts"]:
+                    self.assertEqual(attempt["sandbox"], sandbox)
+                    saved = self.registry.read(directory, "attempt-" + attempt["attempt_id"] + ".json")
+                    self.assertEqual(saved["sandbox"], sandbox)
+                row = self.registry.status(directory.name)
+                self.assertTrue(all(a["sandbox"] == sandbox for a in row["attempts"]))
+                self.assertEqual(console.Data(self.registry).session(directory.name)["sandbox"], sandbox)
+                self.assertIn("sandbox: " + sandbox, describe(row))
+                self.assertIn("sandbox: " + sandbox, session_line(row))
+                saved_request = self.registry.request(directory)
+                self.assertEqual(saved_request.sandbox, sandbox)
+                path.write_text(json.dumps({"sandbox": {"codex": "sandboxed" if mode == "open" else "open"}}))
+                resumed = replace(saved_request, resume="saved", fallback=())
+                _, resumed_result, resumed_seen = self.execute([agent.Summary(rc=0, text="answer")], resumed)
+                self.assertIn(f'sandbox_mode="{sandbox}"', resumed_seen[0][0].argv)
+                self.assertEqual(resumed_result["sandbox"], sandbox)
 
     def test_codex_resume_clamps_saved_open_request_and_launch_failure_stops(self):
         request = replace(self.request, role="scout", write=False, resume="saved", sandbox="danger-full-access")

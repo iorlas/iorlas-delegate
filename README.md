@@ -35,7 +35,9 @@ Busy providers keep the session `launching` with `queued: provider local-m5 busy
 Queue time does not count toward worker inactivity limits; stop cancels a queued session. Admission is not FIFO.
 Default tier lists live in `routing.TIERS`; no configuration is required.
 Sandbox modes and enforcement differ by harness; see [Worker policy](docs/dev/integrations.md#worker-policy).
-Codex scout/think always use the read-only sandbox, including fallback and resume; build uses workspace-write (network disabled), including fallback and resume.
+Codex build uses danger-full-access by default (`sandbox.codex = open`); `sandboxed` selects workspace-write with network disabled.
+Scout/think always use read-only. Fallback applies the same mode; resume retains the saved sandbox.
+The policy hook applies to every role, including read-only roles.
 Sessions and console Info expose the Codex sandbox; per-attempt receipts remain in Info’s Raw fields. Read-only roles are not a general isolation guarantee.
 
 Runs survive the MCP session. Tool results include the owner, transcript location or a reason it is missing,
