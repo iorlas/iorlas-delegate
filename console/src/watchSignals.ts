@@ -1,25 +1,33 @@
 import { useEffect, useRef, useState } from 'react';
 import { live } from './model';
-import { sessionTitle, stateWord } from './humanize';
+import { sessionTitle, stateLabel, stateTone } from './humanize';
 import type { Session } from './types';
 
-export function favicon(state: 'idle' | 'working' | 'done' | 'failed') {
-  const colors = { idle: '#64748b', working: '#2563eb', done: '#15803d', failed: '#b91c1c' };
-  const paths = { idle: 'M8 12h8', working: 'M12 6v6l4 2', done: 'm6 12 4 4 8-8', failed: 'm8 8 8 8m0-8-8 8' };
+export function favicon(state: Session['state'] | 'idle' | 'notes' | 'disconnected') {
+  const row = { state: state === 'idle' ? 'stopped' : state === 'notes' ? 'done' : state === 'disconnected' ? 'unknown' : state,
+    problems: state === 'notes' ? ['notes'] : [] } as Session;
+  const css = getComputedStyle(document.documentElement);
+  const marks = { idle: '−', running: '◷', launching: '◷', done: '✓', failed: '×', stopped: '■',
+    interrupted: 'Ⅱ', unknown: '?', notes: '!', disconnected: '≠' };
   return 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">`
-    + `<circle cx="12" cy="12" r="11" fill="${colors[state]}"/>`
-    + `<path d="${paths[state]}" fill="none" stroke="white" stroke-width="2"/></svg>`);
+    + `<text x="12" y="19" text-anchor="middle" font-size="22" fill="${css.getPropertyValue(`--${stateTone(row)}`).trim()}">`
+    + `${marks[state]}</text></svg>`);
 }
 export function useTabState(running: number, session?: Session, disconnected = false) {
-// biome-ignore lint/correctness/useExhaustiveDependencies: Keep current effect scheduling.
   useEffect(() => {
-    document.title = session ? `${disconnected ? 'Disconnected · ' : ''}${stateWord(session.state)} · ${sessionTitle(session)}`
-      : `${running ? `(${running} running) ` : ''}Delegate`;
-    const state = disconnected ? 'idle' : session ? (live(session) ? 'working' : session.state === 'done' ? 'done' : 'failed')
-      : running ? 'working' : 'idle';
-    const icon = document.getElementById('favicon') as HTMLLinkElement | null;
-    if (icon) icon.href = favicon(state);
-  }, [running, session?.state, session?.title, disconnected]);
+    const update = () => {
+      document.title = session ? `${disconnected ? 'Disconnected · ' : ''}${stateLabel(session)} · ${sessionTitle(session)}`
+        : `${running ? `(${running} running) ` : ''}Delegate`;
+      const state = disconnected ? 'disconnected' : session ? session.state === 'done' && session.problems.length ? 'notes'
+        : session.state : running ? 'running' : 'idle';
+      const icon = document.getElementById('favicon') as HTMLLinkElement | null;
+      if (icon) icon.href = favicon(state);
+    };
+    update();
+    const observer = new MutationObserver(update);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => observer.disconnect();
+  }, [running, session, disconnected]);
 }
 const preference = 'delegate.watch.notify';
 const sent = new Set<string>();
@@ -33,7 +41,7 @@ export async function notifyCompletion(session: Session) {
       localStorage.setItem(key, '1');
     } catch { /* tab-local deduplication when storage is unavailable */ }
     sent.add(key);
-    try { new Notification(`${stateWord(session.state)} · ${sessionTitle(session)}`, { tag: key }); }
+    try { new Notification(`${stateLabel(session)} · ${sessionTitle(session)}`, { tag: key }); }
     catch { /* some browsers expose the API without supporting desktop delivery */ }
   };
   if (navigator.locks) await navigator.locks.request('delegate.watch.notify', deliver);

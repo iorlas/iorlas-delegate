@@ -358,9 +358,8 @@ export function Timeline({ row, activity = [], from, to, detail = false, onComma
       x2={position(item.at, from, to) * scale} y1="3" y2="46">
       <title>Message · +{duration(item.at - start(row))}</title>
     </line>)}
-    {!detail && row.commands.failed > 0 && <text className="failure-pin"
-      x={Math.min(viewport - 12, position(row.last_activity_at ?? rowTo, from, to) * scale)} y="11">
-      ▼<title>{plural(row.commands.failed, 'failed command')}; exact times unavailable in overview</title>
+    {!detail && row.commands.failed > 0 && <text className="failure-pin" x="4" y="11">
+      {plural(row.commands.failed, 'failed command')}<title>Exact failure times unavailable in overview</title>
     </text>}
   </svg>;
 }
@@ -399,10 +398,10 @@ export function Swimlanes({ rows, now, session, onCommand }: {
     </div>
     {!visible.length && <p className="text-dim">No workers in this range.</p>}
     <p className={styles.legend}><span className={styles.hatch}/> unobserved <span>▰ command (opened session only)</span>
-      {' '}<span>│ message</span> <span className="text-destructive">▼ failure</span>
+      {' '}<span>│ message</span> <span className="text-destructive">failed command count</span>
     </p>
     <p className={styles.meta}>
-      Overview pins mark the last recorded activity, not exact failure times. Open a session for command detail.</p>
+      Overview counts have no recorded failure times. Open a session for command detail.</p>
   </section>;
 }
 export function SessionStrip({ session, now, onCommand }: { session: Session; now: number; onCommand: (item: Activity) => void }) {

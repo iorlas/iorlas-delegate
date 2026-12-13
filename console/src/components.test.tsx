@@ -419,3 +419,12 @@ it('keeps contiguous command rows and requires a typed reason for a success chec
   rerender(<CommandRow item={{ ...base, o: 'updated evidence' }} offset={90}/>);
   expect(row).not.toHaveAttribute('open');
 });
+
+it('labels overview failures as counts without suggesting a failure timestamp', () => {
+  const { container } = render(<Timeline row={{ ...session, commands: { total: 6, failed: 2 } }}
+    from={session.started_at!} to={data.now}/>);
+  const count = container.querySelector('.failure-pin');
+  expect(count).toHaveTextContent('2 failed commands');
+  expect(count).toHaveTextContent('Exact failure times unavailable in overview');
+  expect(count).not.toHaveTextContent('▼');
+});

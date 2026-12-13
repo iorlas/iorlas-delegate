@@ -49,6 +49,9 @@ const states: Record<SessionRow['state'], string> = {
 export const stateWord = (state: SessionRow['state']) => states[state]!;
 export const stateLabel = (row: Pick<SessionRow, 'state' | 'problems'>) =>
   row.state === 'done' && row.problems.length ? 'Finished with notes' : stateWord(row.state);
+export const stateTone = (row: Pick<SessionRow, 'state' | 'problems'>) =>
+  row.state === 'running' || row.state === 'launching' ? 'accent' : row.state === 'failed' ? 'bad'
+    : row.state === 'done' && !row.problems.length ? 'ok' : row.state === 'stopped' ? 'dim' : 'warn';
 export const sessionTitle = (row: Pick<SessionRow, 'title'>) => row.title || 'Untitled session';
 export const name = (raw: string) => raw ? raw[0]!.toUpperCase() + raw.slice(1) : 'Unknown';
 const models: Record<string, string> = {
