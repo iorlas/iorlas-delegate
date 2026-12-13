@@ -127,7 +127,8 @@ class Evidence(unittest.TestCase):
             {"k": "message", "t": "permission denied"},
         ]
         self.assertEqual(
-            evidence.problems(items), ["6 of 8 commands failed", "sandbox denial", "crash", "missing tool: playwright", "missing file"]
+            evidence.problems(items),
+            ["6 of 8 commands failed", "sandbox denial", "crash", "Python module unavailable: playwright", "missing file"],
         )
         self.assertEqual(
             evidence.problems([command("playwright test", reason="missing_tool")]), ["1 of 1 commands failed", "missing tool: playwright"]

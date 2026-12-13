@@ -15,6 +15,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import override
 from unittest.mock import patch
+from uuid import UUID
 
 import any_agent as agent
 from any_agent import events
@@ -315,7 +316,7 @@ class MachineRegistry(unittest.TestCase):
                 raise AssertionError
             hooks.started(Worker(pid=IDENTITY["pid"], pgid=IDENTITY["pgid"], start=IDENTITY["start"], boot=IDENTITY["boot"]))
             registered = self.registry.read(directory, "state.json")
-            self.assertEqual(registered["vendor_ref"], registered["attempt_id"])
+            self.assertEqual(registered["vendor_ref"], str(UUID(registered["attempt_id"])))
             for message in (fixtures["TOOL"], fixtures["RESULT"]):
                 parsed = harness.parse_line(json.dumps(message))
                 self.assertFalse(any(isinstance(event, events.Started) for event in parsed))

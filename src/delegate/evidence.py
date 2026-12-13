@@ -75,10 +75,13 @@ def problems(activity: Sequence[Mapping[str, object]], policy_findings: list[str
         reason = item.reason
         label = DIAGNOSTICS.get(reason) if reason is not None else None
         if reason is CommandReason.MISSING_TOOL:
-            pattern = r"(?:No module named ['\"]?|command not found:\s*)([\w.-]+)|([\w./-]+): command not found(?!:)"
+            pattern = r"(?:command not found:\s*)([\w.-]+)|([\w./-]+): command not found(?!:)"
             match = re.search(pattern, item.output or "", re.IGNORECASE)
             tool = (match[1] or match[2]) if match else command_word(item.text)
             label = "missing tool" + (": " + tool if tool else "")
+            module = re.search(r"No module named ['\"]?([\w.-]+)", item.output or "", re.IGNORECASE)
+            if module or "ModuleNotFoundError" in (item.output or ""):
+                label = "Python module unavailable: " + (module[1] if module else "unknown")
         if label and label not in found:
             found.append(label)
     return found[:5] + extra

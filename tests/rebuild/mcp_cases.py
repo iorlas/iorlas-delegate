@@ -592,7 +592,7 @@ class MCP(unittest.TestCase):
             result = self.server.call("resume", {"session": directory.name, "brief": "continue here"})
         self.assertFalse(result["isError"])
         request, text = launch.call_args.args
-        self.assertEqual((request.resume, text), ("vendor-1", "continue here"))
+        self.assertEqual((request.resume, text), ("vendor-1", f"Original brief: {directory / 'brief.txt'}\ncontinue here"))
         self.assertEqual((request.harness, request.model, request.effort), ("claude", "model", "high"))
         self.assertEqual((request.role, request.fallback), ("think", ()))
         self.assertEqual(request.owner, "")
