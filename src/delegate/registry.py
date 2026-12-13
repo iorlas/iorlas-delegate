@@ -100,7 +100,7 @@ class Request:
     timeout: float = 0
     activity_cap: int = 1 << 20
     write: bool = False
-    sandbox: str = "workspace-write"
+    sandbox: str = "danger-full-access"
     resume: str | None = None
     title: str = ""
     owner: str = ""
@@ -111,8 +111,8 @@ class Request:
     previous_session: str = ""
 
     def __post_init__(self) -> None:
-        if self.harness == "codex":
-            object.__setattr__(self, "sandbox", "workspace-write" if self.write and self.role not in ("scout", "think") else "read-only")
+        if self.harness == "codex" and (not self.write or self.role in ("scout", "think")):
+            object.__setattr__(self, "sandbox", "read-only")
 
 
 def identity(pid: int) -> ProcessIdentity:

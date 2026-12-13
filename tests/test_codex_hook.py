@@ -89,7 +89,7 @@ class CodexHook(unittest.TestCase):
                 self.assertEqual(hook.on_failure, "block")
                 self.assertEqual(hook.command[:3], (sys.executable, str(Path(policy.__file__).resolve()), "--codex"))
                 self.assertEqual("--read-only" in hook.command, role != "build")
-                self.assertEqual(access.sandbox, "workspace-write" if role == "build" else "read-only")
+                self.assertEqual(access.sandbox, "danger-full-access" if role == "build" else "read-only")
                 harness = agent.CodexHarness(env={})
                 try:
                     spec = harness.launch_spec(
