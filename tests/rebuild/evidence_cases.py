@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,7 +15,8 @@ from unittest.mock import patch
 import any_agent as agent
 from any_agent import events
 
-from delegate import console, evidence
+from delegate import console, evidence, policy, policy_blocks
+from delegate.process import invoke
 from delegate.records import Outcome, Session
 from delegate.registry import Record, Registry, Request
 from delegate.server import Server, describe, recent, session_line
@@ -210,6 +214,62 @@ class Evidence(unittest.TestCase):
             self.assertEqual(evidence.tokens_text(tokens), expected)
         self.registry.finish(self.directory, {"state": "failed", "summary": {"res": {"tokens": None}}})
         self.assertEqual(self.registry.status(self.directory.name)["tokens"], {"in": None, "cached": None, "out": None})
+
+    def test_hook_receipts_reach_sessions_and_wait_with_fake_agent(self):
+        cases: list[tuple[bool, bool, bool, list[str]]] = [
+            (True, False, True, ["1 blocked by policy (rm file)"]),
+            (False, True, True, ["1 of 2 commands failed"]),
+            (True, True, True, ["1 blocked by policy (rm file)", "1 of 2 commands failed"]),
+            (False, False, True, []),
+            (True, False, False, ["1 blocked by policy (rm file)", "1 of 2 commands failed"]),
+        ]
+        for blocked, failed, matched, expected in cases:
+            with self.subTest(blocked=blocked, failed=failed, matched=matched):
+                request = self.registry.request(self.directory)
+                directory = self.registry.create(request)
+
+                def run(
+                    harness: agent.Harness,
+                    spec: agent.LaunchSpec,
+                    timeout: float,
+                    hooks: agent.RunHooks,
+                    *,
+                    live: ActivitySink,
+                    blocked: bool = blocked,
+                    matched: bool = matched,
+                    failed: bool = failed,
+                    **kwargs: object,
+                ):
+                    if blocked:
+                        payload = {"tool_name": "Bash", "tool_input": {"command": "rm file"}}
+                        if matched:
+                            payload["tool_use_id"] = "refused"
+                        result = invoke(
+                            subprocess.run,
+                            [sys.executable, policy.__file__, "--read-only"],
+                            input=json.dumps(payload),
+                            text=True,
+                            capture_output=True,
+                            env=spec.env,
+                            check=False,
+                        )
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        live.feed(events.CmdEnd(id="refused", text="rm file", exit=1, out=result.stderr))
+                    live.feed(events.CmdEnd(id="ok", text="true", exit=0))
+                    if failed:
+                        live.feed(events.CmdEnd(id="check", text="make", exit=2))
+                    return agent.RunOutcome(summary=agent.Summary(rc=0, text="complete"))
+
+                with patch("delegate.worker.identity", return_value=NATIVE.copy()), patch("delegate.worker.agent.run", side_effect=run):
+                    execute(directory)
+                row = self.registry.status(directory.name)
+                self.assertEqual(row["problems"], expected)
+                self.assertIn(evidence.problems_text(row), describe(row))
+                self.assertIn(evidence.problems_text(row), evidence.result_text(row))
+                receipts = directory / "policy-blocks.jsonl"
+                if blocked:
+                    self.assertEqual(receipts.stat().st_mode & 0o777, 0o600)
+                    self.assertEqual(len(policy_blocks.read(receipts)), 1)
 
     def test_policy_failure_detail_reaches_sessions_and_console(self):
         detail = "output redirection or command substitution"

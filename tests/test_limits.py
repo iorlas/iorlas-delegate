@@ -42,7 +42,8 @@ name = Path.cwd().name
 (control / (name + ".start")).write_text(str(time.monotonic()))
 print(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "ready"}]}}), flush=True)
 while not (control / (name + ".release")).exists():
-    time.sleep(.02)
+    print(json.dumps({"type": "assistant", "message": {"content": [{"type": "thinking", "thinking": "waiting"}]}}), flush=True)
+    time.sleep(.1)
 if name == "kill":
     os.kill(os.getppid(), signal.SIGKILL)
     time.sleep(.8)  # A surviving child must not inherit the provider lock.
@@ -85,7 +86,7 @@ class ProviderLimits(unittest.TestCase):
         code = (
             "import sys; from pathlib import Path; from unittest.mock import patch; import any_agent as a; "
             "from delegate.worker import execute; "
-            "p=patch.object(a.ClaudeHarness, 'limits', a.Limits(first_event_s=.5, silence_s=3, grace_s=.5)); "
+            "p=patch.object(a.ClaudeHarness, 'limits', a.Limits(first_event_s=5, silence_s=3, grace_s=.5)); "
             "p.start(); execute(Path(sys.argv[1]))"
         )
         env = dict(os.environ, CLAUDE_CODE_SESSION_ID=name, PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))

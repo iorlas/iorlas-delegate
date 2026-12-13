@@ -206,6 +206,10 @@ fresh and resumed exec install the same synchronous PreToolUse filter without ch
 for every role. Scout/think deny every patch and shell checks classified `fatal`; `unclassified` commands such as Python
 remain allowed and the stream/snapshot paths still record observations. Patch paths include additions, updates, deletions and moves.
 Denials write `deny(reason)` JSON with exit zero; invalid input/internal failures exit nonzero so the harness blocks.
+Codex and Claude hooks append bounded, redacted refusal receipts to the session's `policy-blocks.jsonl` (0600),
+using per-attempt launch environment paths. Closing diagnostics count these as `blocked by policy`.
+Only exact attempt-scoped tool-use IDs exclude refused commands from execution failure counts; missing IDs leave those counts unchanged.
+Command heads are display data, never matching evidence. Stream policy findings and snapshot observations remain separate diagnostics.
 Shelf isolates hook configuration from user/project hooks and disables plugins; managed hooks remain authoritative.
 The hook is an accident filter: hosted/specialized tools and later `write_stdin` input lack full hook coverage.
 The interpreter and script must remain available. Re-run `tests/live/codex_hook.py` when upgrading the CLI.
