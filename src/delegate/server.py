@@ -20,8 +20,8 @@ if __package__ in (None, ""):
 
 from any_agent.version import HarnessVersion, harness_version
 
-from delegate import harnesses, routing, upgrade, worker
-from delegate.evidence import compact, problems_text, result_text, tokens_text
+from delegate import harnesses, routing, upgrade, verification, worker
+from delegate.evidence import compact, problems_text, result_text, tokens_text, verification_text
 from delegate.records import FileInfo, Reply, ToolResult
 from delegate.registry import _MUTEX, TERMINAL, Record, Registry, Request, Session, observation, owner_label
 from delegate.web import Manage
@@ -123,11 +123,15 @@ def describe(row: Session, *, compact: bool = False) -> str:
     asked = f" (asked {row['requested']})" if row.get("requested") else ""
     text = f"{row['session_id']} {row['state']} {row['harness']}/{row['model']}{asked} · {owner_label(row)}"
     text += " · " + row["reason"] if row.get("reason") else ""
+    text += " · verification scheduled" if row.get("role") == "build" and row["state"] not in TERMINAL else ""
     done = row["state"] in TERMINAL
     text += tokens_text(row.get("tokens", {}))
     text += f" · sandbox: {row['sandbox']}" if row.get("sandbox") else ""
+    if verdict := verification_text(row) if done else "":
+        text += "\n" + verdict
     if done and (closing := result_text(row)):
         text += " · " + closing
+    text += f" · receipt: {row['session_dir']}/result.json" if done and row.get("role") == "build" else ""
     return text + (f" · transcript: {row['transcript'].get('path') or row['transcript'].get('unavailable')}" if done else "")
 
 
@@ -149,6 +153,7 @@ def session_line(row: Session) -> str:
     problem = row.get("reason") or " ".join(problem.split())[:60]
     text = f"{row['session_id'][:8]} {row['state']} {model} · {title} · {usage}"
     text += f" · sandbox: {row['sandbox']}" if row.get("sandbox") else ""
+    text += " · " + verification_text(row, short=True) if row.get("role") == "build" else ""
     return text + (" · " + problem if problem else "")
 
 
@@ -190,14 +195,18 @@ class Server:
             supervisor = current.get("supervisor") or current.get("launcher")
             if supervisor and observation(supervisor) == "matching":
                 raise ValueError("supervisor still finalizing; wait before resume")
-            if current.get("worker") and observation(current["worker"]) not in ("gone", "different_process"):
+            if current.get("verifier_survivors") or any(
+                current.get(k) and observation(current[k]) not in ("gone", "different_process") for k in ("worker", "verifier")
+            ):
                 raise ValueError("worker still active or identity unknown; inspect or stop first")
             if current.get("resumed_by"):
                 previous = next((r for r in rows if r["session_id"] == current["resumed_by"]), None)
                 if previous is None or previous["state"] not in TERMINAL:
                     raise ValueError("a previous resume is still active or unknown")
             owner = request.owner if row["parent_id"] == self.registry.parent else ""
-            selected = self.launch(replace(request, owner=owner, resume=row["vendor_ref"], fallback=()), brief)
+            selected = self.launch(
+                replace(request, owner=owner, resume=row["vendor_ref"], fallback=(), previous_session=directory.name), brief
+            )
             current["resumed_by"] = selected
             scoped.put(directory, "state.json", current)
         return selected
@@ -250,6 +259,7 @@ class Server:
                 row = scoped.status(directory.name)
                 rows = [*rows, row]
             if row:
+                row = verification.current(row)
                 message += " " + describe(row)
         except (OSError, ValueError, RuntimeError, TypeError) as exc:
             error, message = True, "Delegate failed: " + str(exc)

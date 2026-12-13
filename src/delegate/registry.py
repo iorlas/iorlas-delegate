@@ -21,7 +21,7 @@ from stream_proc import OwnedProcess, inspect_process, observe_owned
 
 from . import harnesses
 from .jsonl import complete_records
-from .records import ProcessIdentity, Record, Session, Tokens
+from .records import ProcessIdentity, Record, Session, Tokens, verification_record
 
 State = Literal["launching", "running", "done", "failed", "stopped", "interrupted", "unknown"]
 TERMINAL = ("done", "failed", "stopped", "interrupted")  # nothing more will happen; `unknown` is neither terminal nor active
@@ -108,10 +108,11 @@ class Request:
     requested: str = ""  # the model name the caller asked for, as typed
     fallback: tuple[tuple[str, str], ...] = ()
     harness_root: str = ""
+    previous_session: str = ""
 
     def __post_init__(self) -> None:
-        if self.harness == "codex" and (self.role in ("scout", "think") or not self.write):
-            object.__setattr__(self, "sandbox", "read-only")
+        if self.harness == "codex":
+            object.__setattr__(self, "sandbox", "workspace-write" if self.write and self.role not in ("scout", "think") else "read-only")
 
 
 def identity(pid: int) -> ProcessIdentity:
@@ -223,6 +224,7 @@ class Registry:
                     "session_dir": str(directory),
                     "transcript": result.get("transcript", {"path": None, "unavailable": "no result recorded"}),
                     "problems": result.get("problems", []),
+                    "verification": verification_record(result.get("verification")),
                     "reported": self.file(directory, "reported").exists(),
                     "answer_preview": (result.get("summary", {}).get("text") or "")[:300],
                     "outcome": result.get("outcome"),
@@ -241,8 +243,8 @@ class Registry:
         if state["state"] == "interrupted":
             return
         identities = [state.get("supervisor") or state.get("launcher")]
-        if state.get("worker"):
-            identities.append(state["worker"])
+        if state.get("verifier") or state.get("worker"):
+            identities.append(state.get("verifier") or state["worker"])
         seen = [observation(raw) for raw in identities]
         now = time.time()
         dead = any(kind in ("gone", "different_process") for kind in seen)
@@ -255,6 +257,18 @@ class Registry:
             state.pop("dead_since", None)
         state["updated_at"] = now
         self.put(directory, "state.json", state)
+
+    def verification_phase(self, directory: Path) -> str:
+        with _MUTEX, self.lock(directory):
+            state = self.read(directory, "state.json")
+            if state.get("stop_requested"):
+                return "verification cancelled"
+            if state.get("worker") and observation(state["worker"]) not in ("gone", "different_process"):
+                return "worker custody uncertain"
+            state.update(worker=None, phase="verifying", state="running", updated_at=time.time())
+            state.pop("dead_since", None)
+            self.put(directory, "state.json", state)
+            return ""
 
     def directories(self, root: Path) -> list[Path]:
         root = self.safe(root)
@@ -331,8 +345,11 @@ class Registry:
         result = result | {"tokens": token_counts(used), "usage_incomplete": used.incomplete}
         with _MUTEX, self.lock(directory):
             state = self.read(directory, "state.json")
+            if state.get("stop_requested") and (receipt := result.get("verification")):
+                result["verification"] = receipt | {"disposition": "unverified", "reason": "verification cancelled"}
             state.update(
                 state=result["state"],
+                phase="",
                 reason=None,
                 ended_at=time.time(),
                 updated_at=time.time(),

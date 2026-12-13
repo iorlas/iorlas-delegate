@@ -327,6 +327,8 @@ class Console(unittest.TestCase):
         row = self.overview()["rows"][0]
         expected = set(console.FIELDS) | {
             "owner_label",
+            "verification",
+            "verification_text",
             "owner",
             "stop_requested",
             "last_activity_at",

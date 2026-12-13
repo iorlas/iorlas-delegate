@@ -18,16 +18,15 @@ from typing import Literal, cast
 import any_agent as agent
 from any_agent.activity import Timeline
 from any_agent.procs import Worker
-from child_env import scrub
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
-from . import evidence, git, harnesses, limits, policy, routing
+from . import evidence, git, harnesses, limits, policy, routing, verification
 from .activity import ActivitySink
-from .attempt import attempt_result
-from .environment import LAUNCHER_ENV, without_launcher_env, worktree_env
+from .attempt import attempt_result, model_effort
+from .environment import without_launcher_env, worker_env
 from .process import invoke
-from .records import Stopped, StoppedProcess, StopReport
-from .registry import _MUTEX, Registry, Request, Session, identity, owner_label
+from .records import ProcessIdentity, Stopped, StoppedProcess, StopReport, Verification
+from .registry import _MUTEX, Registry, Request, Session, identity, observation, owner_label
 
 
 def spawn(request: Request) -> str:
@@ -58,18 +57,6 @@ def spawn(request: Request) -> str:
         registry.update(directory, state="unknown", launch_error=str(exc))
         raise
     return directory.name
-
-
-def model_effort(harness: agent.Harness, model: str, effort: str) -> str:
-    levels = harness.effort_levels(model)
-    if levels is None or not effort:
-        return effort
-    order = ("low", "medium", "high")
-    offered = [level for level in order if level in levels]
-    if not offered:
-        raise ValueError(f"model {model!r} offers no role effort level")
-    # Nearest low/medium/high level wins; ties prefer lower effort, never vendor-only levels.
-    return min(offered, key=lambda level: abs(order.index(level) - order.index(effort)))
 
 
 def launch_spec(harness: agent.Harness, request: Request, state: Session, env: dict[str, str], exe: str, brief: str) -> agent.LaunchSpec:
@@ -116,7 +103,7 @@ def run_attempt(
     brief: str,
     pending: list[BaseException] | None = None,
 ) -> Session:
-    env = worktree_env(scrub(dict(os.environ), drop=LAUNCHER_ENV), request.cwd)
+    env = worker_env(request.cwd)
     harness = harnesses.make(request.harness, env, registry.safe(Path(request.harness_root)))
     errors: list[str] = []
     hooks = agent.RunHooks(unattended=False)
@@ -244,6 +231,7 @@ def execute(directory: Path) -> None:
         registry.put(directory, "state.json", state)
     request = registry.request(directory)
     before = git.snapshot(request.cwd, files=not request.write)
+    receipt = verification.freeze(request, directory, registry) if request.role == "build" else None
     brief = registry.safe(Path(request.brief)).read_text()
     sink = ActivitySink(registry, directory, state["attempt_id"], request.activity_cap)
     attempts = []
@@ -280,7 +268,7 @@ def execute(directory: Path) -> None:
                 "\nPrevious unavailable or quota-limited attempt (may have changed files): inspect existing work before continuing.\n"
                 + json.dumps(result)
             )
-    publish(registry, directory, request, before, sink, attempts, result)
+    publish(registry, directory, request, before, sink, attempts, result, receipt)
     if pending:
         raise pending[0]
 
@@ -309,6 +297,7 @@ def publish(
     sink: ActivitySink,
     attempts: list[Session],
     result: Session,
+    receipt: Verification | None,
 ) -> None:
     after = git.snapshot(request.cwd, files=not request.write)
     git_violation = git.refs_changed(before, after)
@@ -336,6 +325,8 @@ def publish(
         policy_findings=list(dict.fromkeys(policy_findings)),
         problems=problems,
     )
+    if receipt:
+        result["verification"] = verification.complete(receipt, result, request, registry, directory)
     registry.finish(directory, result)
     notify(registry.status(directory.name))
 
@@ -359,15 +350,16 @@ def stop(session: str) -> Stopped:
         state = registry.read(directory, "state.json")
         state.update(stop_requested=True, updated_at=time.time())
         registry.put(directory, "state.json", state)
-    if state["state"] == "launching" and state.get("reason"):
-        return {"processes": [], "survivors": [], "uncertain": False}
+    cooperative = state.get("phase") == "verifying" and observation(state.get("supervisor")) == "matching"
+    if cooperative or (state["state"] == "launching" and state.get("reason")):
+        return verification.cancelled_tree(registry, directory)
     reports: list[StoppedProcess] = []
-    survivors: set[int] = set()
-    keys: tuple[Literal["supervisor", "worker"], ...] = ("supervisor", "worker")
+    survivors: set[int] = set(state.get("verifier_survivors", []))
+    keys: tuple[Literal["supervisor", "worker", "verifier"], ...] = ("supervisor", "worker", "verifier")
     for key in keys:
         # Re-read: registration may have committed immediately before stop acquired the lock.
         current = registry.read(directory, "state.json")
-        raw = current.get("supervisor") if key == "supervisor" else current.get("worker")
+        raw = cast(ProcessIdentity | None, current.get(key))
         if not raw:
             continue
         owned = OwnedProcess(raw["pid"], raw["pgid"], raw["start"], raw["boot"])
@@ -375,7 +367,7 @@ def stop(session: str) -> Stopped:
         left = stop_pid(owned.pid, owned.start) if seen.kind == "matching" else ()
         survivors.update(left)
         reports.append({"kind": key, "identity": raw, "observation": seen.kind, "survivors": list(left)})
-    unknown = any(r["observation"] == "unknown" for r in reports)
+    unknown = any(r["observation"] == "unknown" for r in reports) or bool(state.get("verifier_survivors"))
     report: Stopped = {"processes": reports, "survivors": sorted(survivors), "uncertain": unknown}
     registry.update(directory, stop_report=report)
     return report

@@ -6,8 +6,9 @@ import sys
 import time
 from collections.abc import Sequence
 
-from .evidence import result_text
+from .evidence import result_text, verification_text
 from .registry import ANSWER, TERMINAL, Registry, owner_label
+from .verification import current
 from .worker import stop
 
 
@@ -27,7 +28,10 @@ def wait(session: str, timeout: float) -> int:
             print(f"{session} still {row['state']} after {timeout:g}s" + (f" · {row['reason']}" if row.get("reason") else ""))
             return 2
         time.sleep(1)
+    row = current(row)
     print(f"{session} {row['state']} {row['harness']}/{row.get('actual_model') or row['model']} · {owner_label(row)}")
+    if verdict := verification_text(row):
+        print(verdict)
     if closing := result_text(row):
         print(closing)
     try:
@@ -76,6 +80,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(
                     "  ".join(json.dumps(cell, ensure_ascii=False)[1:-1] for cell in cells)
                     + ("  " + row["reason"] if row.get("reason") else "")
+                    + ("  " + verification_text(row, short=True) if row.get("role") == "build" else "")
                 )
         return 0
     except (OSError, ValueError, RuntimeError) as exc:

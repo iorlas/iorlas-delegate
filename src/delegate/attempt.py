@@ -56,3 +56,15 @@ def attempt_result(final: agent.AttemptResult, guard: policy.Filter, version: st
     if has_summary:
         result["summary"] = cast(SavedSummary, asdict(summary))
     return result
+
+
+def model_effort(harness: agent.Harness, model: str, effort: str) -> str:
+    levels = harness.effort_levels(model)
+    if levels is None or not effort:
+        return effort
+    order = ("low", "medium", "high")
+    offered = [level for level in order if level in levels]
+    if not offered:
+        raise ValueError(f"model {model!r} offers no role effort level")
+    # Nearest low/medium/high level wins; ties prefer lower effort, never vendor-only levels.
+    return min(offered, key=lambda level: abs(order.index(level) - order.index(effort)))

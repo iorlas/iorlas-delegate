@@ -43,6 +43,7 @@ def install_fake_claude(home: Path, scenario: str = "stall"):
     binary.write_text(
         f"#!{sys.executable}\n"
         "import json,runpy,sys\n"
+        f"sys.path.insert(0, {str(ROOT / 'src')!r})\n"
         'if sys.argv[1:] == ["auth", "status"]:\n'
         '    print(json.dumps({"loggedIn": True}))\n'
         "    sys.exit(0)\n"

@@ -167,10 +167,8 @@ def select(role: str, env: dict[str, str] | None = None, selector: str = "") -> 
 
 def apply(request: Request, pair: tuple[str, str], env: Mapping[str, str] | None = None) -> Request:
     harness, model = pair
-    mode = sandbox(env)[harness]
+    sandbox(env)  # Validate machine-local choices even when the effective policy is stricter.
     access_sandbox = "workspace-write" if request.role == "build" else "read-only"
-    if harness == "codex" and mode == "open":
-        access_sandbox = "danger-full-access"
     if harness == "pi":
         access_sandbox = ""  # PiAccess explicitly accepts an unsandboxed process; PI rejects sandbox flags.
     return replace(
