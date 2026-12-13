@@ -145,6 +145,14 @@ The HTML snapshot endpoint and Python HTML renderer are removed.
 ## Worker policy
 
 Workers receive script-selected sandbox choices, a scrubbed environment, repository instructions, and git/secret rules.
+For a linked worktree of an existing non-bare checkout, `environment.worktree_env` adds only existing, non-symlink
+`mise.toml`, `.mise.toml` and `.config/mise.toml` files at the exact requested cwd to the child's `MISE_TRUSTED_CONFIG_PATHS`.
+Git's common-directory layout and backlink must agree. No parent, worktree root above cwd, sibling, or directory-wide
+trust is added; inherited owner grants remain. This is per attempt (including fallback and resume), never persistent `mise trust`.
+The threat model assumes the owner chose this cwd in a repository whose code they already trust: mise config can execute code.
+A linked worktree is not proof of safe contents. Do not select a worktree containing untrusted changes, including downloaded code.
+Ordinary downloaded checkouts, non-Git directories and bare repositories receive no automatic grant; inspect their config and
+run `mise trust <config-file>` yourself when appropriate. The repository cannot grant trust from its own never-trusted config.
 `routing.SANDBOX` defaults Codex and Claude to `open`; every OpenCode profile (opencode, deepseek, grok, zai) to `sandboxed`.
 `models.json` overrides supplied harnesses; unknown names or values other than `open`/`sandboxed` fail with the offending harness key.
 Codex open maps to `danger-full-access` regardless of role; sandboxed maps build to `workspace-write` (network disabled),

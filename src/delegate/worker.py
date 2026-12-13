@@ -23,7 +23,7 @@ from child_env import scrub
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
 from . import evidence, git, harnesses, policy, routing
-from .environment import LAUNCHER_ENV, without_launcher_env
+from .environment import LAUNCHER_ENV, without_launcher_env, worktree_env
 from .process import invoke
 from .records import Outcome, SavedSummary, Stopped, StoppedProcess, StopReport
 from .registry import _MUTEX, Registry, Request, Session, identity, owner_label, token_counts
@@ -188,7 +188,7 @@ def run_attempt(
     pending: list[BaseException] | None = None,
 ) -> Session:
     """Run exactly one candidate; preserve its outcome before any fallback."""
-    env = scrub(dict(os.environ), drop=LAUNCHER_ENV)
+    env = worktree_env(scrub(dict(os.environ), drop=LAUNCHER_ENV), request.cwd)
     harness = harnesses.make(request.harness, env, registry.safe(Path(request.harness_root)))
     errors: list[str] = []
     hooks = agent.RunHooks(unattended=False)

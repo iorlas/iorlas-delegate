@@ -163,6 +163,24 @@ class Core(unittest.TestCase):
         self.assertNotIn("VIRTUAL_ENV", launch.call_args.args[0].env)
         self.assertEqual(self.result(directory)["state"], "done")
 
+    def test_mise_trust_reaches_fake_agent_only_at_selected_cwd(self):
+        root = self.home / "selected"
+        root.mkdir()
+        dot = self.home / "main/.git/worktrees/selected"
+        dot.mkdir(parents=True)
+        (root / ".git").write_text(f"gitdir: {dot}\n")
+        (dot / "commondir").write_text("../..\n")
+        (dot / "gitdir").write_text(str(root / ".git"))
+        config = root / ".config/mise.toml"
+        config.parent.mkdir()
+        config.write_text("[tools]\n")
+        script = self.exe.read_text().splitlines()
+        script.insert(1, f"import os; assert os.environ['MISE_TRUSTED_CONFIG_PATHS'] == {str(config.resolve())!r}")
+        self.exe.write_text("\n".join(script) + "\n")
+        _, directory = self.launch(replace(self.request, cwd=str(root)))
+        self.assertEqual(self.result(directory)["state"], "done")
+        self.assertNotIn("MISE_TRUSTED_CONFIG_PATHS", os.environ)
+
     def test_post_processing_failure_keeps_finished_answer(self):
         message = json.dumps(
             {
