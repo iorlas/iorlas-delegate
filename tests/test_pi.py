@@ -10,6 +10,7 @@ from unittest.mock import patch
 import any_agent as agent
 import hermetic  # noqa: F401
 from any_agent.readiness import Readiness
+from any_agent.version import PI_PIN
 from app_dirs import config_dir
 
 from delegate import harnesses, routing, worker
@@ -19,7 +20,7 @@ from delegate.server import Server, run_request
 
 
 class Pi(unittest.TestCase):
-    def executable(self, version: str = "1.8.0", code: int = 0):
+    def executable(self, version: str = PI_PIN, code: int = 0):
         path = Path.home() / "bin" / "pi"
         path.parent.mkdir(exist_ok=True)
         path.write_text(f"#!/bin/sh\n[ \"$1\" = --version ] || exit 9\nprintf '%s\\n' '{version}'\nexit {code}\n")
@@ -31,13 +32,13 @@ class Pi(unittest.TestCase):
         for version, code, detail in (
             ("1.8.1", 0, "found 1.8.1"),
             ("unknown", 0, "no version reported"),
-            ("1.8.0", 1, "no version reported"),
+            (PI_PIN, 1, "no version reported"),
         ):
             with self.subTest(version=version, code=code):
                 _exe, env = self.executable(version, code)
                 ok, why, found = harnesses.ready("pi", "", env)
                 self.assertFalse(ok)
-                self.assertIn("pinned 1.8.0", why)
+                self.assertIn(f"pinned {PI_PIN}", why)
                 self.assertIn(detail, why)
                 self.assertEqual(found.executable, str(_exe))
 

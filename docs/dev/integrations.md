@@ -39,8 +39,8 @@ result and is instructed to inspect any partial work before continuing. Resume p
 it does not reroute. Generic OpenCode has an empty model suggestion (native default); named providers retain fixed IDs.
 
 All shelf sources share the immutable
-`any-agent-v0.34.0` tag: it contains app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
-process-lock 0.6.0, stream-proc 0.20.1 and any-shell-policy 0.2.2, keeping workspace dependency sources coherent.
+`any-agent-v0.35.0` tag: it contains app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
+process-lock 0.7.0, stream-proc 0.20.1 and any-shell-policy 0.2.2, keeping workspace dependency sources coherent.
 Any-agent's `run` uses `harness.limits` from `Limits.for_harness`; results, wait and console retain the hung detail, while sessions lists `hung`.
 
 ## Project instructions
@@ -56,8 +56,9 @@ and `qwen-open` selects `m5/qwen4-uncensored`. The latter's models line warns ag
 this is usage advice, not a verified claim about refusal behavior. Both share Pi's readiness and open access below.
 
 Pi uses `PiHarness` and `PiAccess(trust_project=False)`.
-Shared `any_agent.readiness.readiness` finds the executable through the injected PATH and enforces the Pi 1.8.0 pin,
-the exact version documented by shelf. Missing executables, unknown versions and version drift fail before launch.
+Shared `any_agent.readiness.readiness` finds the executable through the injected PATH and enforces the Pi pin from any-agent (currently 1.10.0),
+the exact version documented by shelf. Upgrade Pi with `pi update`.
+Missing executables, unknown versions and version drift fail before launch.
 Pi's provider-independent login probe returns `None`; this means ready with a visible `provider login unverified` warning,
 not a failed login. A definite negative probe still fails. The first request surfaces provider authentication errors as an attempt
 failure, without credential inspection or a setup prompt. No authenticated canary is implied by readiness.
