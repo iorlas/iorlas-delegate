@@ -44,7 +44,7 @@ Output previews show a bounded tail; “Show full tail” reveals up to 1,500 re
 Recognizable unified diffs retain their `+`/`-` signs and offer a plain-text view.
 
 Density (comfortable/compact) and theme are persisted locally. Density reduces spacing while retaining type and control sizes.
-Spend colours follow category identity across polls and sorting. The top-three-session token share uses server-computed known session sums over the whole period,
+Spend bars use one accent and a lighter cache texture across all groupings. The top-three-session token share uses server-computed known session sums over the whole period,
 including partial observations. Unknown counts are reported separately and do not erase measured usage.
 Table speed uses overview’s model median over seven days; owner/role speeds have no measurement and remain unknown.
 

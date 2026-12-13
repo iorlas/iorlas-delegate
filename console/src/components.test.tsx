@@ -87,10 +87,10 @@ describe('overview navigation', () => {
     rerender(<SessionTree rows={[row]} now={data.now} opened={[row.session_id]}/>);
     expect(screen.queryByLabelText('Unopened problem')).toBeNull();
   });
-  it('uses observed quota and keeps unsampled models behind disclosure', () => {
+  it('keeps measured speed and unavailable models together', () => {
     const { rerender } = render(<Metrics data={data} now={data.now}/>);
     expect(screen.getByText('48 tokens/s median')).toBeInTheDocument();
-    expect(screen.getByText(/without speed samples/).closest('details')).not.toHaveAttribute('open');
+    expect(screen.getAllByText(/no data/).length).toBeGreaterThan(0);
 
   });
 });
@@ -271,7 +271,7 @@ it('shows measured median speed with its sample count and actual observation win
   expect(screen.getAllByText(/tokens\/s median/)).toHaveLength(1);
   expect(screen.queryByText('0.0 tokens/s median')).toBeNull();
   rerender(<Metrics data={{ ...data, speed: [] }} now={data.now}/>);
-  expect(screen.getByText('No measured speed yet.')).toBeInTheDocument();
+  expect(screen.getAllByText(/no data/).length).toBeGreaterThan(0);
 });
 
 it('counts nested workers, preserves owner collapse and keeps group order across polls', () => {

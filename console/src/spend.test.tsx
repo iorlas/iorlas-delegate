@@ -3,7 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { Spend } from './Spend';
 import { api } from './api';
 import { aggregateVolume, calendarDays, groupSpend, percent, volume } from './spendModel';
-import fixture from '../fixtures/spend.json';
+import rawFixture from '../fixtures/spend.json';
+const fixture = { ...rawFixture, days: 7 };
 import overview from '../fixtures/overview.json';
 import type { Overview, SpendData } from './types';
 afterEach(() => vi.restoreAllMocks());
@@ -27,9 +28,10 @@ it('renders a labeled daily chart, cached percentages, quota and grouping contro
   render(<Spend overview={overview as Overview}/>);
   expect(await screen.findByRole('rowheader', { name: 'GPT-6.1 Sol · Codex' })).toBeInTheDocument();
   expect(screen.getByText((_, el) =>
-    el?.tagName === 'TD' && el.textContent === '1k (60% cached)')).toBeInTheDocument();
+    el?.tagName === 'TD' && el.textContent === '1k (60% cached) · output 200')).toBeInTheDocument();
   expect(screen.getAllByText('unknown').length).toBeGreaterThan(0);
-  expect(screen.getByText(/4 sessions · ≥ 1,700 tokens · 1 session with unknown usage/)).toBeInTheDocument();
+  expect(screen.getByText('≥ 1,700 tokens')).toBeInTheDocument();
+  expect(screen.getByText('4 sessions · 1 session with unknown usage')).toBeInTheDocument();
   expect(screen.getByText('observed limit use, not cost')).toBeInTheDocument();
   expect(screen.getAllByRole('progressbar')[0]!).toHaveAttribute('value', '38');
   expect(screen.getByText('62% remaining')).toBeInTheDocument();
@@ -75,8 +77,8 @@ it('labels reported counts from incomplete attempts as lower bounds', async () =
   });
   render(<Spend overview={overview as Overview}/>);
   expect(await screen.findByText((_, el) =>
-    el?.tagName === 'TD' && el.textContent === '200 · incomplete (lower bound)')).toBeInTheDocument();
-  expect(screen.getByText(/≥ 1,200 tokens.*lower bound/)).toBeInTheDocument();
+    el?.tagName === 'TD' && el.textContent === '≥ 1.2k')).toBeInTheDocument();
+  expect(screen.getByText('≥ 1,200 tokens')).toBeInTheDocument();
 });
 
 it('uses server day keys even when now falls on another browser calendar day', async () => {
@@ -99,7 +101,7 @@ it('sorts comparable tokens, sessions and measured model speed, keeping unknown 
     { harness: 'codex', model: 'large', tokens_per_s: 20, turns: 5, window_days: 7 },
   ] } as Overview}/>);
   await screen.findByRole('rowheader', { name: 'large · Codex' });
-  const order = () => screen.getAllByRole('rowheader').map(el => el.textContent);
+  const order = () => screen.getAllByRole('rowheader').map(el => el.getAttribute('aria-label'));
   expect(order()).toEqual(['large · Codex', 'small · Codex', 'missing · Codex']);
   fireEvent.click(screen.getByRole('button', { name: 'Sessions' }));
   expect(order()[0]!).toBe('small · Codex');
@@ -143,18 +145,19 @@ it('shows the known total, known shares and partial day bars alongside entirely 
   } });
   render(<Spend overview={{ ...overview, rows: [], history_truncated: true } as Overview}/>);
   await screen.findByRole('rowheader', { name: 'partial · Codex' });
-  expect(screen.getByText(/≥ 1,500 tokens · 2 sessions with unknown usage/)).toBeInTheDocument();
-  expect(screen.getByText('Top 3 sessions = 100% of known usage.')).toBeInTheDocument();
+  expect(screen.getByText('≥ 1,500 tokens')).toBeInTheDocument();
+  expect(screen.getByText('4 sessions · 2 sessions with unknown usage')).toBeInTheDocument();
+  expect(screen.getByText(/Top 3 sessions = 100% of known usage/)).toBeInTheDocument();
   expect(screen.getByText('80%')).toBeInTheDocument();
   expect(screen.getByText('20%')).toBeInTheDocument();
   const track = screen.getAllByRole('img').find(el => el.getAttribute('aria-label')?.startsWith(day))!;
-  expect(track.children).toHaveLength(2);
+  expect(track.children).toHaveLength(1);
   expect(track).toHaveAccessibleName(/partial.*≥ 300 tokens.*missing.*unknown tokens/);
   expect(screen.getByRole('rowheader', { name: 'missing · Codex' }).closest('tr')).toHaveTextContent('unknown');
 });
 it('combines confirmed zero days across months without concealing unknown recorded usage', async () => {
   const dates = ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03'];
-  vi.spyOn(api, 'spend').mockResolvedValue({ ...fixture, calendar_days: dates, rows: [
+  vi.spyOn(api, 'spend').mockResolvedValue({ ...fixture, days: 30, calendar_days: dates, rows: [
     { ...fixture.rows[0]!, day: dates[0]!, in: 0, out: 0, cached: 0, usage_incomplete: false },
     { ...fixture.rows[0]!, day: dates[2]!, in: null, out: null, cached: null },
   ] } as SpendData);
@@ -164,4 +167,46 @@ it('combines confirmed zero days across months without concealing unknown record
   const range = await screen.findByText(/Nov 30–Dec 1: no usage/);
   expect(range).toHaveAttribute('title', '2026-11-30, 2026-12-01');
   expect(screen.getByRole('img', { name: /2026-12-02:.*unknown tokens/ })).toBeInTheDocument();
+});
+it('expands phone row evidence and sorts through a native select', async () => {
+  vi.spyOn(api, 'spend').mockResolvedValue(fixture);
+  render(<Spend overview={overview as Overview}/>);
+  const row = await screen.findByRole('rowheader', { name: 'GPT-6.1 Sol · Codex' });
+  const detail = row.querySelector('details')!;
+  expect(detail.open).toBe(false);
+  fireEvent.click(detail.querySelector('summary')!);
+  expect(detail.open).toBe(true);
+  expect(detail).toHaveTextContent('Input: 1,000 · cached: 600 (60%) · output: 200');
+  fireEvent.change(screen.getByLabelText('Sort usage'), { target: { value: 'Sessions:true' } });
+  expect(screen.getByRole('columnheader', { name: 'Sessions ↑' })).toHaveAttribute('aria-sort', 'ascending');
+  fireEvent.change(screen.getByLabelText('Sort usage'), { target: { value: 'Speed:true' } });
+  fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'role' } });
+  expect(screen.getByLabelText('Sort usage')).toHaveValue('Tokens:true');
+});
+it('retains valid prior-period evidence on Spend failure while quota updates independently', async () => {
+  const poll = vi.spyOn(api, 'spend').mockResolvedValueOnce(fixture).mockRejectedValue(new Error('offline'));
+  const view = render(<Spend overview={overview as Overview}/>);
+  await screen.findByText('≥ 1,700 tokens');
+  fireEvent.click(screen.getByRole('button', { name: '30 days' }));
+  expect(await screen.findByText(/Spend disconnected.*Showing last known 7-day data; retrying/)).toBeInTheDocument();
+  expect(screen.getByText('≥ 1,700 tokens')).toBeInTheDocument();
+  view.rerender(<Spend overview={{ ...overview, quota: null } as Overview}/>);
+  expect(screen.getByText('Limit data is unavailable.')).toBeInTheDocument();
+  poll.mockResolvedValue({ ...fixture, days: 30 });
+  fireEvent(document, new Event('visibilitychange'));
+  await waitFor(() => expect(screen.queryByText(/Spend disconnected/)).not.toBeInTheDocument());
+});
+it('distinguishes measured zero from unknown usage and suppresses empty comparison tables', async () => {
+  const poll = vi.spyOn(api, 'spend').mockResolvedValue({ ...fixture, rows: [], totals: {
+    ...fixture.totals, in: 0, out: 0, cached: 0, sessions: 0, unknown_sessions: 0, usage_incomplete: false,
+  } });
+  render(<Spend overview={overview as Overview}/>);
+  expect(await screen.findByText('No measured usage.')).toBeInTheDocument();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  poll.mockResolvedValue({ ...fixture, rows: [{ ...fixture.rows[2]! }], totals: {
+    ...fixture.totals, in: null, out: null, cached: null,
+  } });
+  fireEvent.click(screen.getByRole('button', { name: '30 days' }));
+  expect(await screen.findByText('Token usage is unknown.')).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: /2026-12-12:.*unknown tokens/ })).toBeInTheDocument();
 });
