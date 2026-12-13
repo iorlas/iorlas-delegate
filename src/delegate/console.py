@@ -259,18 +259,23 @@ class Data:
     def row(self, raw: Session) -> ConsoleRow:
         summary = self.summary(raw)
         tokens = raw.get("tokens") or {}
+        title = raw.get("title") or self.brief(raw, 60)
+        if raw.get("reason"):
+            title = raw["reason"] + " · " + title
         return {
             **cast(ConsoleRow, {key: raw.get(key) for key in FIELDS}),
             "owner_label": owner_label(raw),
             "owner": raw.get("owner") or None,
-            "title": raw.get("title") or self.brief(raw, 60),
+            "title": title,
             "stop_requested": bool(raw.get("stop_requested")),
             "last_activity_at": summary["last_activity_at"] or raw.get("started_at") or raw["created_at"],
             "usage_incomplete": raw.get("usage_incomplete"),
             "tokens": {key: tokens.get(key) for key in ("in", "cached", "out")} if any(v is not None for v in tokens.values()) else None,
             "commands": summary["commands"],
             "problems": (
-                ([evidence.failure_text(raw["outcome"])] if raw.get("outcome") else []) + (raw.get("problems") or summary["problems"])
+                ([raw["reason"]] if raw.get("reason") else [])
+                + ([evidence.failure_text(raw["outcome"])] if raw.get("outcome") else [])
+                + (raw.get("problems") or summary["problems"])
             )[:5],
         }
 

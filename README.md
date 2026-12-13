@@ -18,10 +18,21 @@ Use `build` for every authorized file write, including reports.
 Never choose a model in the orchestration prompt unless the user names one.
 
 Optional machine-local `app_dirs.config_dir("delegate")/models.json` (XDG_CONFIG_HOME supported):
-`{"tiers":{"high":["astra","sol"]},"sandbox":{"codex":"open"}}`.
+```json
+{
+  "tiers": {"high": ["astra", "sol"]},
+  "sandbox": {"codex": "open"},
+  "providers": {"local-m5": {"parallel": 1, "models": ["qwen", "qwen-open"]}}
+}
+```
 Only supplied tiers override defaults; an empty list disables a tier.
 Unknown tier names or aliases fail; aliases must occur at most once per tier. Models outside all effective tiers are unavailable,
 except explicitly requested Pi models.
+Provider caps apply across all Delegate sessions sharing the data directory. Models accept aliases, cataloged IDs or
+`harness:model-id`; each model belongs to at most one provider. Provider names use letters, digits, `_` or `-` (1–160 characters).
+`parallel` must be an integer >=1; unknown config keys and models fail at load. Unconfigured models run without a cap.
+Busy providers keep the session `launching` with `queued: provider local-m5 busy (1 of 1)` visible in sessions, wait and console.
+Queue time does not count toward worker inactivity limits; stop cancels a queued session. Admission is not FIFO.
 Default tier lists live in `routing.TIERS`; no configuration is required.
 Sandbox modes and enforcement differ by harness; see [Worker policy](docs/dev/integrations.md#worker-policy).
 Codex scout/think always use the read-only sandbox, including fallback and resume; build keeps the open default.

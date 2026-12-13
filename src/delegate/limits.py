@@ -1,0 +1,62 @@
+"""Machine-wide provider slots, held by the supervisor, never inherited by workers."""
+
+import fcntl
+import time
+from pathlib import Path
+from typing import IO
+
+from . import routing
+from .registry import _MUTEX, Registry, Request
+
+
+class Slots:
+    def __init__(self, registry: Registry, directory: Path) -> None:
+        self.registry, self.directory = registry, directory
+        self.providers = routing.settings()[2]
+        self.provider: tuple[str, int] | None = None
+        self.stream: IO[bytes] | None = None
+
+    def close(self) -> None:
+        if self.stream is not None:
+            self.stream.close()
+            self.stream = None
+        self.provider = None
+
+    def acquire(self, request: Request) -> bool:
+        provider = self.providers.get((request.harness, request.model))
+        if provider != self.provider:
+            self.close()
+        queued = False
+        while True:
+            with _MUTEX, self.registry.lock(self.directory):
+                state = self.registry.read(self.directory, "state.json")
+                if state.get("stop_requested"):
+                    return False
+                if provider is None or self.stream is not None or self.try_slots(*provider):
+                    self.provider = provider
+                    state.update(reason=None, started_at=state.get("started_at") or time.time())
+                    self.registry.put(self.directory, "state.json", state)
+                    return True
+                if not queued:
+                    name, count = provider
+                    state.update(reason=f"queued: provider {name} busy ({count} of {count})", updated_at=time.time())
+                    self.registry.put(self.directory, "state.json", state)
+                    queued = True
+            time.sleep(0.1)
+
+    def try_slots(self, name: str, count: int) -> bool:
+        base = self.registry.safe(self.registry.root / "limits")
+        base.mkdir(parents=True, exist_ok=True, mode=0o700)
+        for slot in range(count):
+            stream = self.registry.safe(base / f"{name}.{slot}.lock").open("ab")
+            try:
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                stream.close()
+                continue
+            except BaseException:
+                stream.close()
+                raise
+            self.stream = stream
+            return True
+        return False
