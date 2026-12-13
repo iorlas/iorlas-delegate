@@ -323,6 +323,8 @@ def activity_item(raw: Record) -> Record:
     decoded = decode(json.dumps(raw))
     if decoded and (meaning := decoded.exit_meaning):
         item["reason"] = meaning.reason
+        if meaning.module is not None:
+            item["module"] = meaning.module
     output = raw.get("out", raw.get("o"))
     if isinstance(output, str):
         item["o"] = output[-1500:]
