@@ -1,5 +1,17 @@
 # Console API contract (0.66.0)
 
+## Visual verification
+
+Run `just console shot` (overview) or `just console shot fleet` from any directory inside the repo.
+Prerequisites: `just tools`, `pnpm --dir console install --frozen-lockfile` from the repo root,
+and the browser-lanes `ab` launcher on PATH or at `~/.local/bin/ab`.
+The recipe runs Vite with fixtures on a chosen free loopback port, prints the URL, polls readiness
+for at most 100 attempts (one-second requests, 0.2-second pauses), then uses `ab scratch --mode desktop`
+with a unique recipe-owned identity. It waits for the worker list and prints the full-page PNG path
+under a retained temporary directory alongside `vite.log`. On exit or interruption it stops its own
+Vite PID and closes its own scratch tab. A port claimed during startup fails rather than switching ports.
+No live backend or browser login is needed.
+
 The React console (console/, built to console/dist, committed) is the only client. JSON, loopback only, same Host/Origin guard as today. All times are epoch seconds (float). Rows never contain HTML. The old HTML snapshot (`/api/sessions` returning `{"html"}`), `panel.html` and the HTML rendering in `panel.py` are removed when the console ships: no compatibility.
 
 ## Routes
