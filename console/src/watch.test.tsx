@@ -32,12 +32,12 @@ it('updates selected tab title and all inline favicon states, including disconne
   }
   const { rerender } = render(<Tab/>);
   expect(icon.href).toBe(favicon('idle'));
-  rerender(<Tab data={session}/>); expect(icon.href).toBe(favicon('working'));
-  rerender(<Tab data={{ ...session, state: 'done' }}/>);
+  rerender(<Tab data={session}/>); expect(icon.href).toBe(favicon('running'));
+  rerender(<Tab data={{ ...session, state: 'done', problems: [] }}/>);
   expect(icon.href).toBe(favicon('done')); expect(document.title).toBe(`Finished · ${session.title}`);
   rerender(<Tab data={{ ...session, state: 'failed' }}/>); expect(icon.href).toBe(favicon('failed'));
   rerender(<Tab data={session} disconnected/>);
-  expect(icon.href).toBe(favicon('idle')); expect(document.title).toContain('Disconnected');
+  expect(icon.href).toBe(favicon('disconnected')); expect(document.title).toContain('Disconnected');
   icon.remove();
 });
 it('pulses only for appended activity, stops in silence and on finish, and respects reduced motion', () => {
@@ -47,7 +47,7 @@ it('pulses only for appended activity, stops in silence and on finish, and respe
   vi.stubGlobal('matchMedia', () => ({ get matches() { return reduced; },
     addEventListener: (_: string, listener: () => void) => listeners.push(listener), removeEventListener: vi.fn() }));
   const { container, rerender, unmount } = render(<WatchView session={session} now={overview.now} disconnected={false}/>);
-  const pulse = () => container.querySelector('.watch-pulse');
+  const pulse = () => container.querySelector('.watch-arrived');
   const next = (n: number) => ({ ...session, next: session.next + n, activity: [...session.activity,
     { n: session.next + n - 1, k: 'message' as const, s: 'finished' as const, t: 'New evidence', at: overview.now }] });
   try {
@@ -57,7 +57,7 @@ it('pulses only for appended activity, stops in silence and on finish, and respe
     rerender(<WatchView session={session} now={overview.now} disconnected={false}/>);
     rerender(<WatchView session={next(1)} now={overview.now} disconnected={false}/>);
     expect(pulse()).toBeInTheDocument(); expect(container.querySelector('.watch-arrived')).toBeInTheDocument();
-    expect(screen.getByLabelText('Latest activity').children).toHaveLength(3);
+    expect(screen.getByLabelText('Latest activity').children).toHaveLength(2);
     act(() => vi.advanceTimersByTime(1000)); expect(pulse()).toBeNull();
     rerender(<WatchView session={next(2)} now={overview.now} disconnected={false}/>); expect(pulse()).not.toBeNull();
     rerender(<WatchView session={{ ...next(2), state: 'done' }} now={overview.now} disconnected={false}/>);
@@ -114,14 +114,14 @@ it('folds command starts and finishes into one wrapping preview with an outcome 
   ] };
   render(<WatchView session={data} now={overview.now} disconnected={false}/>);
   const latest = screen.getByLabelText('Latest activity');
-  expect(latest.children).toHaveLength(3);
-  expect(latest.querySelectorAll('[title]')).toHaveLength(3);
+  expect(latest.children).toHaveLength(2);
+  expect(latest.querySelectorAll('[title]')).toHaveLength(2);
   const link = latest.querySelector('a[href$="?cmd=0"]')!;
   expect(link).toHaveAttribute('title', text);
   expect(link).toHaveAttribute('href', `#/session/${session.session_id}?cmd=0`);
   expect(link).toHaveTextContent(text.trim());
   expect(latest.querySelector('[aria-label="ok"]')).toHaveTextContent('✓');
-  expect(latest.querySelector('[aria-label="failed"]')).toHaveTextContent('×');
+  expect(screen.getByTitle('Other command')).toBeVisible();
 });
 
 it('keeps a late completion among the latest entries even after intervening messages', () => {
@@ -132,7 +132,53 @@ it('keeps a late completion among the latest entries even after intervening mess
   ] };
   render(<WatchView session={data} now={overview.now} disconnected={false}/>);
   const latest = screen.getByLabelText('Latest activity');
-  expect(latest.children).toHaveLength(3);
-  expect(latest.lastElementChild).toHaveTextContent('Long command');
-  expect(latest.lastElementChild?.querySelector('a')).toHaveAttribute('href', `#/session/${session.session_id}?cmd=0`);
+  expect(latest.children).toHaveLength(2);
+  expect(screen.getByTitle('Long command')).toHaveAttribute('href', `#/session/${session.session_id}?cmd=0`);
+  expect([...latest.children].map(item => item.textContent)).toEqual(['· Message 4', '· Message 3']);
+});
+
+it('prioritizes observed silence over a stale command and explains waiting without evidence', () => {
+  const now = overview.now;
+  const { rerender } = render(<WatchView session={{ ...session, last_activity_at: now - 180 }} now={now} disconnected={false}/>);
+  expect(screen.getByRole('status')).toHaveTextContent('No activity for 3 min');
+  expect(screen.queryByText(/Last activity/)).toBeNull();
+  rerender(<WatchView session={{ ...session, state: 'launching', activity: [], last_activity_at: null }}
+    now={now} disconnected={false}/>);
+  expect(screen.getByText('Waiting for first activity.')).toBeVisible();
+});
+it.each(['done', 'failed', 'stopped', 'interrupted', 'unknown'] as const)
+('summarizes %s once without embedding the recorded answer', state => {
+  render(<WatchView session={{ ...session, state, answer: 'PRIVATE RECORDED ANSWER',
+    problems: ['Recorded reason'], attempts: [] }} now={overview.now} disconnected={false}/>);
+  expect(screen.getAllByText('Recorded reason')).toHaveLength(1);
+  expect(screen.queryByText('PRIVATE RECORDED ANSWER')).toBeNull();
+  expect(screen.getByRole('link', { name: /Read result/ })).toHaveAttribute('href', `#/session/${session.session_id}`);
+  expect(screen.getByLabelText('Terminal outcome')).toHaveTextContent('tokens');
+  expect(screen.queryByLabelText('Latest activity')).toBeNull();
+});
+it('freezes all evidence and clocks while disconnected and catches up on reconnect', () => {
+  const { rerender } = render(<WatchView session={session} now={overview.now} disconnected={false}/>);
+  const status = screen.getByRole('status').textContent;
+  const changed: Session = { ...session, next: session.next + 1, activity: [...session.activity,
+    { n: session.next, k: 'message', s: 'finished', t: 'New observation', at: overview.now + 60 }] };
+  rerender(<WatchView session={changed} now={overview.now + 60} disconnected/>);
+  expect(screen.getByText(/Disconnected · Last known state/)).toBeVisible();
+  expect(screen.getByRole('status').textContent).toBe(status);
+  expect(screen.queryByText('New observation')).toBeNull();
+  rerender(<WatchView session={changed} now={overview.now + 60} disconnected={false}/>);
+  expect(screen.getByText('New observation')).toBeVisible();
+});
+it('uses shared theme colors and distinct terminal semantics in favicons', () => {
+  const root = document.documentElement;
+  for (const [token, color] of Object.entries({ ok: '#17683d', warn: '#895500', bad: '#b32938', dim: '#555f6d' })) {
+    root.style.setProperty(`--${token}`, color);
+  }
+  expect(decodeURIComponent(favicon('done'))).toContain('#17683d');
+  for (const state of ['notes', 'interrupted', 'unknown', 'disconnected'] as const) {
+    expect(decodeURIComponent(favicon(state))).toContain('#895500');
+    expect(favicon(state)).not.toBe(favicon('failed'));
+  }
+  expect(decodeURIComponent(favicon('failed'))).toContain('#b32938');
+  expect(decodeURIComponent(favicon('stopped'))).toContain('#555f6d');
+  root.removeAttribute('style');
 });

@@ -1,16 +1,18 @@
-import { useEffect } from 'react';
-import { duration, sessionTitle, stateLabel } from './humanize';
-import { activityKey, end, failed, live, start, steps } from './model';
-import { Icon } from './icons';
-import { Outcome } from './SessionView';
+import { useEffect, useRef } from 'react';
+import { duration, reasonLabel, sessionTitle, stateLabel } from './humanize';
+import { activityKey, benign, end, failed, live, start, steps } from './model';
+import { Usage } from './components';
 import { Disclosure } from './ui/Disclosure';
 import { TimeAgo } from './ui/TimeAgo';
 import { useActivityArrival, useCompletionNotification } from './watchSignals';
 import type { Activity, Session } from './types';
 
-const outcomeMark = (item: Activity) => item.s === 'running' ? '…' : failed(item) ? '×' : item.reason === 'ok' ? '✓' : '−';
-
+const outcomeMark = (item: Activity) => item.s === 'running' ? '…' : failed(item) ? '×'
+  : item.reason === 'ok' ? '✓' : benign(item) ? '−' : '?';
 export function WatchView({ session, now, disconnected }: { session: Session; now: number; disconnected: boolean }) {
+  const snapshot = useRef({ session, now });
+  if (!disconnected) snapshot.current = { session, now };
+  ({ session, now } = snapshot.current);
   const arrival = useActivityArrival(session, disconnected);
   const notification = useCompletionNotification(session);
   const href = `#/session/${session.session_id}`;
@@ -21,73 +23,59 @@ export function WatchView({ session, now, disconnected }: { session: Session; no
     addEventListener('keydown', onKey); return () => removeEventListener('keydown', onKey);
   }, [href]);
   const story = steps(session.activity);
-  const latestKeys = [...new Set([...session.activity].reverse().map(activityKey))].slice(0, 3).reverse();
-  const latest = latestKeys.map(key => story.find(item => activityKey(item) === key)!);
-  const commandLink = (item: Session['activity'][number]) => {
-    const original = story.find(record => activityKey(record) === activityKey(item));
-    return `${href}?cmd=${original?.n ?? item.n}`;
-  };
+  const keys = [...new Set([...session.activity].reverse().filter(item => item.t.trim()).map(activityKey))].slice(0, 3);
+  const latest = keys.map(key => story.find(item => activityKey(item) === key)!);
+  const terminal = !live(session), hero = latest[0];
+  const reason = session.attempts?.at(-1)?.reason || session.problems[0];
+  const age = now - (session.last_activity_at ?? start(session));
   const commands = story.filter(item => item.k === 'command' && item.s === 'finished').slice(-24);
-  return <div className={"mx-auto grid min-h-dvh w-full max-w-[960px] grid-rows-[auto_1fr_auto] gap-6 p-4 "
-      + "compact:gap-4 sm:p-6"}>
-    <header className="flex flex-wrap items-start justify-between gap-3 text-base">
-      <a className="inline-flex min-h-9 items-center" href={href}>← Exit watch</a>
-      <div className="ml-auto flex items-start gap-4">
-        <label className="inline-flex min-h-9 cursor-pointer items-center gap-2"
-          title="Optional browser completion notification; the existing macOS notifier may also notify you.">
-          <input type="checkbox" checked={notification.enabled} onChange={() => void notification.toggle()}/>
-          <Icon name="notification"/><span className="sr-only">Browser completion notification</span>
-        </label>
-        <Disclosure title="?" summaryLabel="Keyboard shortcuts" className="max-w-[200px] py-2">
-          <p><kbd>Esc</kbd> returns to the session.</p>
-        </Disclosure>
-      </div>
+  const link = (item: Activity) => item.k === 'command' ? `${href}?cmd=${item.n}` : href;
+  return <div className="mx-auto grid w-full flex-1 max-w-[1120px] grid-rows-[auto_1fr_auto] gap-8 p-4 md:p-8">
+    <header className="flex flex-wrap items-center gap-x-6 gap-y-2 text-base">
+      <a className="inline-flex min-h-11 items-center" href={href}>← Exit watch</a>
+      <h1 className="min-w-[200px] flex-1 text-base font-medium wrap-anywhere">{sessionTitle(session)}</h1>
+      <label className="inline-flex min-h-11 cursor-pointer items-center gap-2"
+        title="Optional browser completion notification; the existing macOS notifier may also notify you.">
+        <input type="checkbox" aria-label="Browser completion notification" checked={notification.enabled}
+          onChange={() => void notification.toggle()}/>Notify on completion
+      </label>
+      <Disclosure title="Esc" summaryLabel="Keyboard shortcuts" className="py-3 md:py-2">
+        <p><kbd>Esc</kbd> returns to the session.</p>
+      </Disclosure>
       {notification.notice && <p className="w-full text-dim" role="status">{notification.notice}</p>}
     </header>
-    <section className="flex min-w-0 flex-col justify-center gap-6 py-6 compact:gap-4 compact:py-4">
-      <div className="grid justify-items-center gap-2 text-center">
-        <h1 className="text-[22px]/7">{sessionTitle(session)}</h1>
-        <div className="flex items-center gap-3 text-[32px]/10 md:text-[48px]/14 font-semibold" role="status">
-          {arrival >= 0 && <span key={session.next} className="size-[7px] shrink-0 rounded-full bg-primary watch-pulse"
-            aria-hidden="true"/>}
-          {disconnected ? 'Last known state: ' : ''}{stateLabel(session)}
+    <section className="flex min-w-0 flex-col justify-center gap-8 py-8" aria-label={terminal ? 'Terminal outcome' : 'Live activity'}>
+      <div className="grid gap-6">
+        {disconnected && <p className="text-warning">Disconnected · Last known state: {stateLabel(session)}</p>}
+        <h2 className={(hero?.k === 'command' && !terminal ? 'font-mono text-[22px]/7 md:text-[36px]/12' :
+          'text-[32px]/10 font-semibold md:text-[48px]/14') + ' line-clamp-3 whitespace-pre-wrap wrap-anywhere'}>
+          {terminal ? stateLabel(session) : hero ? <a key={session.next} href={link(hero)} title={hero.t}
+            className={arrival >= 0 ? 'watch-arrived' : ''}>{hero.t}</a> : 'Waiting for first activity.'}
+        </h2>
+        {terminal && <p className="text-[18px]/7 wrap-anywhere">{reason ? reasonLabel(reason) : 'No outcome detail was recorded.'}</p>}
+        <div className="flex flex-wrap gap-x-6 gap-y-1 text-[16px]/7 text-dim tabular md:text-[18px]/7" role="status">
+          {!terminal && <span>{stateLabel(session)}</span>}
+          <span title={`${end(session, now) - start(session)} seconds`}>{duration(end(session, now) - start(session))} elapsed</span>
+          {!terminal && (age >= 120 ? <span className="text-warning">No activity for {duration(age)}</span>
+            : <span>Last activity {session.last_activity_at == null ? 'not recorded' :
+              <TimeAgo at={session.last_activity_at} now={now}/>}</span>)}
+          <Usage row={session}/>
         </div>
-        <p className="text-[22px]/7 tabular" title={`${end(session, now) - start(session)} seconds`}>
-          {duration(end(session, now) - start(session))} elapsed
-        </p>
-        <p className="text-base text-dim">Last activity {session.last_activity_at == null ? 'not recorded' :
-          <TimeAgo at={session.last_activity_at} now={now}/>}</p>
+        {terminal && <a className="py-2 text-[18px]/7 text-primary underline" href={href}>Read result →</a>}
       </div>
-      {!live(session) && <div><Outcome session={session}/>
-        {session.problems.length > 0 && <ul className="text-warning">
-          {session.problems.map((problem, index) => <li /* biome-ignore lint/suspicious/noArrayIndexKey: Keep positional identity. */
-            key={index}>{problem}</li>)}
-        </ul>}
-      </div>}
-      <ol className="mx-auto grid w-full max-w-[72ch] gap-3 compact:gap-2" aria-label="Latest activity">
-        {latest.map(item => <li key={item.n}
-          className={arrival >= 0 && session.activity.some(record =>
-            record.n >= arrival && activityKey(record) === activityKey(item)) ? 'watch-arrived' : ''}>
-          <a href={item.k === 'command' ? commandLink(item) : href} title={item.t}
-            className="grid grid-cols-[24px_minmax(0,1fr)] items-baseline gap-2 no-underline">
-            {item.k === 'command' ? /* biome-ignore lint/a11y/useAriaPropsSupportedByRole: Keep existing accessible markup. */ <span
-              className="text-center text-base"
-              aria-label={item.s === 'running' ? 'running' : item.reason ?? 'unknown'}>{outcomeMark(item)}</span>
-              : /* biome-ignore lint/a11y/useAriaPropsSupportedByRole: Keep existing accessible markup. */ <span
-                className="text-center text-base" aria-label="Message">·</span>}
-            <span className={(item === latest.at(-1) ?
-              'line-clamp-3 text-[18px]/7 font-medium whitespace-pre-wrap wrap-anywhere' :
-              'line-clamp-2 text-base whitespace-pre-wrap text-dim wrap-anywhere')
-              + (item.k === 'command' ? ' font-mono text-sm! font-normal!' : '')}>{item.t}</span>
-          </a>
-        </li>)}
-      </ol>
-      {!session.activity.length && <p className="text-center text-dim">No activity has been recorded yet.</p>}
+      {!terminal && <ol className="grid gap-3 text-[16px]/6 text-dim" aria-label="Latest activity">
+        {latest.slice(1).map(item => <li key={activityKey(item)}><a href={link(item)} title={item.t}
+          className="line-clamp-2 whitespace-pre-wrap wrap-anywhere">
+          <span role="img" aria-label={item.k === 'message' ? 'Message' : item.reason ?? 'unknown'}>
+            {item.k === 'command' ? outcomeMark(item) : '·'}</span> {item.t}
+        </a></li>)}
+      </ol>}
     </section>
-    {/* biome-ignore lint/a11y/useSemanticElements: Keep existing role and layout. */}<footer
-      className="flex flex-wrap justify-center gap-1 pb-2" role="group" aria-label="Recent command outcomes">
-      {commands.map(item => <a key={item.n} href={commandLink(item)}
-        className={"inline-flex min-h-9 min-w-9 items-center justify-center rounded border no-underline "
+    {/* biome-ignore lint/a11y/useSemanticElements: Named group of command links. */}<footer
+      className="flex flex-wrap items-baseline gap-1 pb-2 max-md:[&>a:nth-last-child(n+9)]:hidden"
+      role="group" aria-label="Recent command outcomes">
+      {commands.map(item => <a key={item.n} href={link(item)}
+        className={"inline-flex size-11 items-center justify-center text-[22px]/7 md:size-9 "
           + (failed(item) ? 'text-destructive' : item.reason === 'ok' ? 'text-success' : 'text-dim')}
         aria-label={`${item.t}: ${item.reason ?? 'unknown'}`} title={`${item.t}: ${item.reason ?? 'unknown'}`}>
         {outcomeMark(item)}

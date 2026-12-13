@@ -1,5 +1,5 @@
 import {
-  Bell, Check, Clock, Copy, ExternalLink,
+  Check, Clock, Copy, ExternalLink,
   Pause, Square, TriangleAlert, CircleHelp, X,
 } from 'lucide-react';
 import type { SessionRow } from './types';
@@ -8,7 +8,6 @@ const icons = {
   running: Clock, done: Check, failed: X, stopped: Square, interrupted: Pause, unknown: CircleHelp,
   quiet: Clock,
   warning: TriangleAlert, copy: Copy, stop: Square, external: ExternalLink,
-  notification: Bell,
 } as const;
 export type IconName = keyof typeof icons;
 export function Icon({ name, label }: { name: IconName; label?: string }) {

@@ -23,7 +23,7 @@ function Answer({ text, recorded = false }: { text: string; recorded?: boolean }
       <CopyButton text={text} label="Copy answer" visible/></div><SafeMarkdown text={text}/>
   </article>;
 }
-export function Outcome({ session }: { session: Session }) {
+function Outcome({ session }: { session: Session }) {
   if (live(session)) return null;
   const reason = session.attempts?.at(-1)?.reason || session.problems[0];
   return <section className="mb-6 grid gap-3" aria-label="Terminal outcome">
