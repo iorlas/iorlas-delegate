@@ -28,6 +28,7 @@ Read-only roles are not a general isolation guarantee.
 
 Runs survive the MCP session. Tool results include the owner, transcript location or a reason it is missing,
 the activity file and a live-view link (`#session-id` opens that session).
+Workers use any-agent's per-harness inactivity limits; a silent worker fails with `hung: no activity for N s (limit M s)`.
 The registry is durable under `~/.local/share/delegate` (XDG_DATA_HOME or DELEGATE_DATA_DIR supported).
 The owner is the calling session: `CLAUDE_CODE_SESSION_ID`, else `CODEX_THREAD_ID` (unverified), else `unscoped`;
 `run` takes an optional `owner` display name, otherwise the page shows host, folder and short id.

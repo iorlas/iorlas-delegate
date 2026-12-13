@@ -34,8 +34,9 @@ result and is instructed to inspect any partial work before continuing. Resume p
 it does not reroute. Generic OpenCode has an empty model suggestion (native default); named providers retain fixed IDs.
 
 All shelf sources share the immutable
-`blueprint-v0.43.7` tag: it contains app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
+`any-agent-v0.32.0` tag: it contains app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
 process-lock 0.6.0, stream-proc 0.20.0 and any-shell-policy 0.2.2, keeping workspace dependency sources coherent.
+Any-agent 0.32.0's `run` uses `harness.limits` from `Limits.for_harness`; results, wait and console retain the hung detail, while sessions lists `hung`.
 
 ## Project instructions
 
