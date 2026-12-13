@@ -1,9 +1,9 @@
-type State = 'launching' | 'running' | 'done' | 'failed' | 'stopped' | 'interrupted' | 'unknown';
+type State = 'launching' | 'running' | 'queued' | 'verifying' | 'done' | 'failed' | 'stopped' | 'interrupted' | 'unknown';
 interface Tokens { in: number | null; cached: number | null; out: number | null }
 export interface SessionRow {
   session_id: string; parent_id: string | null; owner: string | null; owner_label: string; title: string;
   state: State; host: string; harness: string; model: string; actual_model: string | null;
-  harness_version?: string; sandbox?: string;
+  launcher_name?: string | null; harness_version?: string; sandbox?: string;
   harness_update?: { installed: string | null; latest: string | null; pinned: string | null;
     behind: boolean; upgrade: string | null } | null;
   requested: string | null; effort: string; role: string; created_at: number;

@@ -2,16 +2,6 @@ import type { Activity } from './types';
 import { failed, steps } from './model';
 import { commandIntervals, union } from './geometry';
 
-// All coordinates and the conservative character estimate are in rendered pixels.
-export function barLayout(left: number, width: number, viewport: number, label: string) {
-  const size = Math.min(viewport, Math.max(6, width));
-  const x = Math.max(0, Math.min(left, viewport - size));
-  const textWidth = label.length * 7;
-  if (size >= textWidth + 10) return { x, width: size, labelX: x + 5, anchor: 'start' as const, placement: 'inside' };
-  if (viewport - x - size >= textWidth + 6) return { x, width: size, labelX: x + size + 6, anchor: 'start' as const, placement: 'right' };
-  return { x, width: size, labelX: Math.max(textWidth, x - 6), anchor: 'end' as const, placement: 'left' };
-}
-
 export function stripSummary(activity: Activity[], from: number, to: number) {
   const items = steps(activity);
   const intervals = commandIntervals(activity, from, to);

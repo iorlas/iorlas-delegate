@@ -1,5 +1,5 @@
 import type { Activity, Issue, Session, SessionRow } from './types';
-export const live = (row: SessionRow) => row.state === 'running' || row.state === 'launching';
+export const live = (row: SessionRow) => ['running', 'launching', 'queued', 'verifying'].includes(row.state);
 export const start = (row: SessionRow) => row.started_at ?? row.created_at;
 export const end = (row: SessionRow, now: number) => row.ended_at ?? (live(row) ? now : row.last_activity_at ?? start(row));
 export const benign = (item: Activity) => ['no_match', 'differs', 'false'].includes(item.reason ?? '');
@@ -39,7 +39,8 @@ export function conversations(rows: SessionRow[]) {
     const named = workers.find(row => row.owner?.trim()), newest = workers[0]!;
     const suffix = ` · ${id.slice(0, 6)}`, fallback = newest.owner_label;
     const label = named?.owner?.trim() || (fallback.endsWith(suffix) ? fallback.slice(0, -suffix.length) : fallback);
-    return { id, label: id ? label : 'Unidentified launcher', host: newest.host, workers,
+    const title = workers.find(row => row.launcher_name)?.launcher_name || (id ? label : 'Unidentified launcher');
+    return { id, label: title, host: newest.host, workers,
       short: shortId(id, [...groups.keys()]),
       at: Math.max(...(workers.some(live) ? workers.filter(live).map(start) : workers.map(row => end(row, 0)))) };
   }).sort((a, b) => Number(b.workers.some(live)) - Number(a.workers.some(live))

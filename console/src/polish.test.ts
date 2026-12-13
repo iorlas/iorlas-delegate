@@ -1,6 +1,6 @@
 import { plural } from './humanize';
 import { describe, expect, it } from 'vitest';
-import { barLayout, stripSummary } from './polish';
+import { stripSummary } from './polish';
 import type { Activity } from './types';
 const command = (n: number, at: number, d?: number, extra: Partial<Activity> = {}): Activity => ({
   n, k: 'command', s: 'finished', t: `command ${n}`, at, d, reason: 'ok', ...extra,
@@ -11,23 +11,6 @@ describe('console polish helpers', () => {
     expect(plural(1, 'worker')).toBe('1 worker');
     expect(plural(2, 'command')).toBe('2 commands');
     expect(plural(2, 'process', 'processes')).toBe('2 processes');
-  });
-  it('puts a whole label inside only if the character estimate fits', () => {
-    expect(barLayout(10, 38, 600, 'done').placement).toBe('inside');
-    expect(barLayout(10, 37, 600, 'done').placement).toBe('right');
-    expect(barLayout(10, 4, 600, 'done')).toMatchObject({ x: 10, width: 6, labelX: 22, anchor: 'start' });
-  });
-  it('moves narrow bars and whole labels away from the right edge', () => {
-    expect(barLayout(599, 1, 600, 'running')).toMatchObject({ x: 594, width: 6, labelX: 588, anchor: 'end', placement: 'left' });
-    for (const viewport of [344, 600, 1000])
-      for (const label of ['running', 'done', 'done with problems', 'failed'])
-        for (const left of [0, viewport / 2, viewport - 1]) {
-          const b = barLayout(left, 1, viewport, label);
-          const textLeft = b.anchor === 'end' ? b.labelX - label.length * 7 : b.labelX;
-          expect(textLeft).toBeGreaterThanOrEqual(0);
-          expect(textLeft + label.length * 7).toBeLessThanOrEqual(viewport);
-          expect(b.x + b.width).toBeLessThanOrEqual(viewport);
-        }
   });
   it('counts drawn unique commands, failures and messages, and unions clipped coverage', () => {
     const activity: Activity[] = [

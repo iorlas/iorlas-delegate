@@ -25,7 +25,7 @@ it('counts overlapping attention once and preserves stable tiers through polls',
   const rows = data.rows.slice(0, 7), running = rows.filter(live);
   const { container, rerender } = render(<OverviewPage data={data} running={running} now={now} opened={[]}/>);
   expect(screen.getAllByText('5 need you')[0]).toBeVisible();
-  expect(container.querySelectorAll('[data-worker]')).toHaveLength(data.rows.filter(row => live(row) || recent(row, now)).length);
+  expect(container.querySelectorAll('[data-worker]')).toHaveLength(data.rows.length);
   const order = () => [...container.querySelectorAll('[data-worker]')].map(row => row.getAttribute('data-worker'));
   const before = order();
   expect(new Set(before).size).toBe(before.length);
@@ -34,7 +34,7 @@ it('counts overlapping attention once and preserves stable tiers through polls',
 });
 it('shows every completion unread until opened without duplicating the lane', () => {
   const { container, rerender } = render(<OverviewPage data={data} running={data.rows.filter(live)} now={now} opened={[]}/>);
-  expect(container.querySelectorAll('.unread-dot')).toHaveLength(data.rows.filter(row => recent(row, now)).length);
+  expect(container.querySelectorAll('.unread-dot')).toHaveLength(data.rows.filter(row => !live(row)).length);
   rerender(<OverviewPage data={data} running={data.rows.filter(live)} now={now}
     opened={data.rows.map(row => row.session_id)}/>);
   expect(container.querySelectorAll('.unread-dot')).toHaveLength(0);

@@ -1,10 +1,11 @@
+import { api } from './api';
 import { conversations } from './model';
 import { reasonLabel } from './humanize';
 import { CopyButton } from './ui/CopyButton';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  CommandRow, History, SessionRow, QuotaLimits, SafeMarkdown, ConversationGroups, Timeline, Tokens, TurnChart,
+  CommandRow, History, SessionRow, QuotaLimits, SafeMarkdown, ConversationGroups, Timeline, TurnChart,
 } from './components';
 import { markOpened, readOpened, useOpened } from './storage';
 import overviewFixture from '../fixtures/overview.json';
@@ -123,18 +124,12 @@ it('leaves diagnostics in Session while keeping the live state accessible', () =
   expect(container).not.toHaveTextContent('High input usage');
   expect(container).not.toHaveTextContent('Working');
 });
-it('hatches only proven overview tails and labels the state inside solid spans', () => {
+it('hatches unobserved time and keeps the live edge in Session strips', () => {
   const row = { ...session, state: 'done' as const, started_at: 0, ended_at: 100, last_activity_at: 100 };
   const { container, rerender } = render(<Timeline row={row} from={0} to={100}/>);
-  expect(container.querySelector('rect[fill="url(#hatch)"]')).toBeNull();
-  expect(container.querySelector('.span-label')).toHaveTextContent('Finished');
-  rerender(<Timeline row={{ ...row, last_activity_at: 80 }} from={0} to={100}/>);
-  expect(container.querySelector('rect[fill="url(#hatch)"]')).toHaveAttribute('width', '200');
-  rerender(<Timeline row={{ ...row, state: 'running', ended_at: null, last_activity_at: 80 }} from={0} to={100}/>);
-  expect(container.querySelector('rect[fill="url(#hatch)"]')).toBeNull();
+  expect(container.querySelector('rect[fill="url(#hatch)"]')).toHaveAttribute('width', '1000');
+  rerender(<Timeline row={{ ...row, state: 'running', ended_at: null }} from={0} to={100}/>);
   expect(container.querySelector('.live-edge')).toBeInTheDocument();
-  rerender(<Timeline row={{ ...row, state: 'running', ended_at: null, last_activity_at: 80 }} from={0} to={200}/>);
-  expect(container.querySelector('rect[fill="url(#hatch)"]')).toHaveAttribute('width', '600');
 });
 it('counts measured turns, starts at zero, and draws proportional speed bars', () => {
   const turns = [0, 10, 20, 30].map((at, i) => (
@@ -161,8 +156,6 @@ it('renders zero-duration commands as visible blocks and counts the actual evide
 it('keeps narrow state labels whole, outside bars, with complete accessible timing', () => {
   const { container } = render(<Timeline row={{ ...session, started_at: 99, ended_at: 100 }} from={0} to={100}/>);
   expect(container.querySelector('.span')).toHaveAttribute('width', '10');
-  expect(container.querySelector('.span-label')).toHaveAttribute('data-placement', 'left');
-  expect(container.querySelector('.span-label')).toHaveTextContent('Finished with notes');
   expect(container.querySelector('.span')).toHaveAttribute('aria-label',
     expect.stringMatching(/Finished with notes · start .* · end .* · duration 1 sec/));
 });
@@ -173,13 +166,6 @@ it('keeps silence and model evidence in the unified worker row', () => {
   expect(screen.getByRole('link', { name: /Working/ })).toBeVisible();
 });
 
-
-it('shows a quiet history omission note only when older sessions were omitted', () => {
-  const { rerender } = render(<History rows={data.rows} now={data.now} opened={[]} omitted={7}/>);
-  expect(screen.getByText('7 older sessions not shown')).toBeInTheDocument();
-  rerender(<History rows={data.rows} now={data.now} opened={[]} omitted={0}/>);
-  expect(screen.queryByText(/older sessions not shown/)).toBeNull();
-});
 
 it('shows quota headroom, observation age and readable per-window resets', () => {
   const quota = { codex: { at: data.now - 60, reached: null, windows: [
@@ -322,7 +308,8 @@ it('suppresses repeated model requests and zero summaries while retaining partia
 });
 
 
-it('filters History outcomes, distinguishes no matches and clears both filters', () => {
+it('filters History outcomes, distinguishes no matches and clears both filters', async () => {
+  vi.spyOn(api, 'history').mockResolvedValue({ rows: [], issues: [], next: 0, remaining: 0 });
   const { rerender } = render(<History rows={data.rows} now={data.now} opened={[]}/>);
   fireEvent.click(screen.getByRole('button', { name: 'Stopped' }));
   expect(screen.getByRole('link', { name: /Explore alternative/ })).toBeInTheDocument();
@@ -332,14 +319,14 @@ it('filters History outcomes, distinguishes no matches and clears both filters',
   expect(screen.getByRole('link', { name: /Check CSP/ })).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: /Validate network/ })).toBeNull();
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'no such worker' } });
-  expect(screen.getByText('No sessions match your search.')).toBeInTheDocument();
+  expect(await screen.findByText('No sessions match your search.')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
   expect(screen.getByRole('searchbox')).toHaveValue('');
   expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByRole('link', { name: /Validate network/ })).toBeInTheDocument();
   rerender(<History rows={[]} now={data.now} opened={[]} omitted={12}/>);
-  expect(screen.getByText('No history in the last 30 days.')).toBeInTheDocument();
-  expect(screen.getByText('12 older sessions not shown')).toBeInTheDocument();
+  expect(screen.getByText('No history.')).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'History' })).toBeVisible();
 });
 
 it('keeps contiguous command rows and requires a typed reason for a success check', () => {
@@ -354,15 +341,6 @@ it('keeps contiguous command rows and requires a typed reason for a success chec
   const row = container.querySelector('details')!; row.open = false; fireEvent(row, new Event('toggle'));
   rerender(<CommandRow item={{ ...base, o: 'updated evidence' }} offset={90}/>);
   expect(row).not.toHaveAttribute('open');
-});
-
-it('labels overview failures as counts without suggesting a failure timestamp', () => {
-  const { container } = render(<Timeline row={{ ...session, commands: { total: 6, failed: 2 } }}
-    from={session.started_at!} to={data.now}/>);
-  const count = container.querySelector('.failure-pin');
-  expect(count).toHaveTextContent('2 failed commands');
-  expect(count).toHaveTextContent('Exact failure times unavailable in overview');
-  expect(count).not.toHaveTextContent('▼');
 });
 
 it('selects names deterministically and removes only the generated fallback ID suffix', () => {

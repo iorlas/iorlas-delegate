@@ -40,6 +40,7 @@ Lists show numbers and glyphs; sentences only in Session.
 - **Percentages:** `60%`, `<1%`; Exact ratio in title; no fabricated precision
 - **Spend:** Localized calendar days, token totals, session memberships, cache texture; Keep incomplete/unknown and lower-bound semantics
 - **Coverage:** Duration and whole shares; observed/unobserved legend; Remove explanatory footer; recording gaps remain unobserved
+- **Older sessions:** `N older sessions` opens History; `Load older sessions` fetches a page of at most 50; retry on failure
 - **History:** Search, All/Problems/Finished/Stopped, distinct empty states; Historical problems remain searchable after opening;
   diagnostics belong in Session
 - **Empty/loading/errors:** No history; no matches; loading sessions; recovery links; Distinguish collection empty, search empty and
