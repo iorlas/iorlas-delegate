@@ -1,11 +1,11 @@
 import {
-  Check, Clock, Copy, ExternalLink,
+  Check, Clock, Copy, ExternalLink, MessageCircle, Terminal,
   Pause, Square, TriangleAlert, CircleHelp, X,
 } from 'lucide-react';
 import type { SessionRow } from './types';
 
 const icons = {
-  running: Clock, done: Check, failed: X, stopped: Square, interrupted: Pause, unknown: CircleHelp,
+  claude: MessageCircle, codex: Terminal, running: Clock, done: Check, failed: X, stopped: Square, interrupted: Pause, unknown: CircleHelp,
   quiet: Clock,
   warning: TriangleAlert, copy: Copy, stop: Square, external: ExternalLink,
 } as const;

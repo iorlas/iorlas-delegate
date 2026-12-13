@@ -1,9 +1,10 @@
+import { conversations } from './model';
 import { reasonLabel } from './humanize';
 import { CopyButton } from './ui/CopyButton';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  CommandRow, History, Issues, SessionRow, Metrics, QuotaLimits, SafeMarkdown, SessionTree, Swimlanes, Timeline, Tokens, TurnChart,
+  CommandRow, History, Issues, SessionRow, Metrics, QuotaLimits, SafeMarkdown, ConversationGroups, Swimlanes, Timeline, Tokens, TurnChart,
 } from './components';
 import { markOpened, readOpened, useOpened } from './storage';
 import overviewFixture from '../fixtures/overview.json';
@@ -77,14 +78,14 @@ describe('overview navigation', () => {
     expect(search).toHaveValue('CSP');
     fireEvent.change(search, { target: { value: data.rows[6]!.session_id } });
     expect(screen.getByRole('link', { name: /Validate network/ })).toBeInTheDocument();
-    fireEvent.change(search, { target: { value: 'Research notebook' } });
+    fireEvent.change(search, { target: { value: 'research' } });
     expect(screen.getByRole('link', { name: /Document the release/ })).toBeInTheDocument();
   });
   it('shows unopened problems with an amber marker until explicitly opened', () => {
     const row = data.rows[4]!;
-    const { rerender } = render(<SessionTree rows={[row]} now={data.now} opened={[]}/>);
+    const { rerender } = render(<ConversationGroups rows={[row]} now={data.now} opened={[]}/>);
     expect(screen.getByLabelText('Unopened problem')).toBeInTheDocument();
-    rerender(<SessionTree rows={[row]} now={data.now} opened={[row.session_id]}/>);
+    rerender(<ConversationGroups rows={[row]} now={data.now} opened={[row.session_id]}/>);
     expect(screen.queryByLabelText('Unopened problem')).toBeNull();
   });
   it('keeps measured speed and unavailable models together', () => {
@@ -185,7 +186,7 @@ it('keeps narrow state labels whole, outside bars, with complete accessible timi
     expect.stringMatching(/Finished with notes · start .* · end .* · duration 1 sec/));
 });
 it('keeps silence and model evidence in the unified worker row', () => {
-  render(<SessionTree rows={[{ ...session, state: 'running', started_at: data.now - 180, last_activity_at: data.now - 120 }]}
+  render(<ConversationGroups rows={[{ ...session, state: 'running', started_at: data.now - 180, last_activity_at: data.now - 120 }]}
     now={data.now} opened={[]}/>);
   expect(screen.getByText('No activity for 2 min')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: /Working/ })).toBeVisible();
@@ -274,24 +275,25 @@ it('shows measured median speed with its sample count and actual observation win
   expect(screen.getAllByText(/no data/).length).toBeGreaterThan(0);
 });
 
-it('counts nested workers, preserves owner collapse and keeps group order across polls', () => {
-  const root = { ...session, session_id: 'root', parent_id: null, owner_label: 'Alpha', state: 'running' as const };
-  const child = { ...root, session_id: 'child', parent_id: 'root' };
-  const grandchild = { ...child, session_id: 'grandchild', parent_id: 'child', state: 'failed' as const };
-  const other = { ...root, session_id: 'other', owner_label: 'Zulu', created_at: root.created_at + 1 };
-  const rows = [root, child, grandchild, other];
-  const { container, rerender } = render(<SessionTree rows={rows} now={data.now} opened={[]}/>);
-  const groups = screen.getAllByRole('group', { name: /^Started by/ }) as HTMLDetailsElement[];
-  expect(groups[0]!.querySelector('summary')).toHaveTextContent('Alpha (3)');
+it('groups by full launcher identity, chooses the newest name and preserves collapse across polls', () => {
+  const root = { ...session, session_id: 'root', parent_id: 'abcdef001', owner: 'Before', state: 'running' as const, problems: [] };
+  const renamed = { ...root, session_id: 'renamed', owner: 'After', created_at: root.created_at + 1 };
+  const other = { ...renamed, session_id: 'other', parent_id: 'abcdef002' };
+  const outcome = { ...root, session_id: 'outcome', state: 'failed' as const };
+  const rows = [root, renamed, other, outcome];
+  const { rerender } = render(<ConversationGroups rows={rows} now={data.now} opened={[]}/>);
+  const groups = screen.getAllByRole('group', { name: /^Conversation/ }) as HTMLDetailsElement[];
+  expect(groups).toHaveLength(2);
+  expect(groups[0]!.querySelector('summary')).toHaveTextContent('ClaudeAfterabcdef0012 live workers · 1 exception');
   expect(within(groups[0]!).queryAllByRole('link')).toHaveLength(3);
   groups[0]!.open = false; fireEvent(groups[0]!, new Event('toggle'));
-  rerender(<SessionTree rows={[...rows].reverse()} now={data.now + 2} opened={[]}/>);
-  expect(screen.getAllByRole('group', { name: /^Started by/ })[0]!).toBe(groups[0]!);
+  rerender(<ConversationGroups rows={[...rows].reverse()} now={data.now + 2} opened={[]}/>);
+  expect(screen.getAllByRole('group', { name: /^Conversation/ })[0]!).toBe(groups[0]!);
   expect(groups[0]!.open).toBe(false);
   expect(within(groups[0]!).queryAllByRole('link')).toHaveLength(0);
 });
 it('keeps terminal notes and model evidence in the shared row', () => {
-  render(<SessionTree rows={[session]} now={data.now} opened={[]}/>);
+  render(<ConversationGroups rows={[session]} now={data.now} opened={[]}/>);
   expect(screen.getByRole('link')).toHaveTextContent('Finished with notes');
   expect(screen.getByRole('link')).toHaveTextContent('Claude');
   expect(screen.getByRole('link')).toHaveTextContent(session.problems[0]!);
@@ -355,24 +357,26 @@ it('distinguishes empty recorded output from missing output without a full-tail 
   expect(screen.getByText('size unrecorded')).toBeInTheDocument();
 });
 
-it('draws ancestry once and names a parent when a child is filtered out of its tree', () => {
-  const parent = { ...session, session_id: 'parent', parent_id: null, title: 'Parent worker' };
-  const child = { ...session, session_id: 'child', parent_id: 'parent', title: 'Child worker' };
-  const { rerender } = render(<SessionTree rows={[parent, child]} now={data.now} opened={[]}/>);
-  expect(screen.getByRole('list', { name: 'Children of Parent worker' })).toHaveTextContent('Child worker');
-  expect(screen.queryByText('Started by Parent worker')).toBeNull();
-  rerender(<SessionTree rows={[child]} parents={[parent, child]} now={data.now} opened={[]}/>);
-  expect(screen.getByText('Started by Parent worker')).toBeInTheDocument();
+it('keeps unidentified launchers and worker-like scope IDs without inventing ancestry', () => {
+  const rows = [
+    { ...session, session_id: 'a', parent_id: 'b' }, { ...session, session_id: 'b', parent_id: 'a' },
+    { ...session, session_id: 'c', parent_id: null }, { ...session, session_id: 'd', parent_id: 'unscoped' },
+  ];
+  const { container } = render(<ConversationGroups rows={rows} now={data.now} opened={[]}/>);
+  expect(screen.getAllByRole('group', { name: /^Conversation/ })).toHaveLength(3);
+  expect(screen.getAllByRole('link')).toHaveLength(4);
+  expect(screen.getByText('Unidentified launcher')).toBeInTheDocument();
+  expect(container.querySelector('ul ul')).toBeNull();
 });
 it('suppresses repeated model requests and zero summaries while retaining partial usage and exceptions', () => {
   const row = { ...session, actual_model: 'sample-model', requested: 'sample-model', state: 'done' as const,
     problems: [], commands: { total: 3, failed: 0 }, tokens: { in: 1200, cached: null, out: null } };
-  const { rerender } = render(<SessionTree rows={[row]} now={data.now} opened={[]}/>);
+  const { rerender } = render(<ConversationGroups rows={[row]} now={data.now} opened={[]}/>);
   const link = screen.getByRole('link');
   expect(link).toHaveTextContent('≥1.2k tokens');
   expect(link).not.toHaveTextContent('asked');
   expect(screen.queryByText(/0 running|0 with problems|0 failed/)).toBeNull();
-  rerender(<SessionTree rows={[{ ...row, requested: 'different-model', tokens: null }]} now={data.now} opened={[]}/>);
+  rerender(<ConversationGroups rows={[{ ...row, requested: 'different-model', tokens: null }]} now={data.now} opened={[]}/>);
   expect(screen.getByText('sample-model · Claude')).toHaveAttribute('title', expect.stringContaining('asked different-model'));
   expect(link).toHaveTextContent('unknown token usage');
 });
@@ -427,4 +431,13 @@ it('labels overview failures as counts without suggesting a failure timestamp', 
   expect(count).toHaveTextContent('2 failed commands');
   expect(count).toHaveTextContent('Exact failure times unavailable in overview');
   expect(count).not.toHaveTextContent('▼');
+});
+
+it('selects names deterministically and removes only the generated fallback ID suffix', () => {
+  const first = { ...session, session_id: 'a', parent_id: '12345678-aaa', owner: 'First' };
+  const second = { ...first, session_id: 'b', owner: 'Second' };
+  const unnamed = { ...first, session_id: 'c', owner: null, created_at: first.created_at + 1 };
+  expect(conversations([second, unnamed, first])[0]!.label).toBe('First');
+  const fallback = { ...first, owner: null, owner_label: 'Claude · project · 123456' };
+  expect(conversations([fallback])[0]!).toMatchObject({ label: 'Claude · project', short: '12345678' });
 });

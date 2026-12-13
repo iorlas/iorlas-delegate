@@ -21,7 +21,8 @@ export function installFixtures() {
   for (const row of data.rows) {
     const template = structuredClone(sessionFixture) as Session;
     const shift = start(row) - start(template);
-    const session = { ...template, ...row, answer: live(row) ? '' : template.answer,
+    const session = { ...template, ...row, host_session_id: row.host === 'Claude' ? template.host_session_id : null,
+      answer: live(row) ? '' : template.answer,
       activity: row.state === 'launching' ? [] : template.activity.map(item => ({ ...item, at: item.at + shift })),
       turns: row.state === 'launching' ? [] : template.turns.map(turn => ({ ...turn, at: turn.at + shift })),
     };

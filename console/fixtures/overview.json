@@ -22,11 +22,11 @@
   "rows": [
     {
       "session_id": "00000000000000000000000000000001",
-      "parent_id": null,
-      "owner_label": "Console release",
+      "parent_id": "5807c46f-1111-4444-8888-000000000001",
+      "owner_label": "Console planning",
       "title": "Build the delegate console",
       "state": "running",
-      "host": "local-mac",
+      "host": "Claude",
       "harness": "codex",
       "model": "gpt-6.1-mini",
       "actual_model": "gpt-6.1-mini",
@@ -47,15 +47,16 @@
         "total": 7,
         "failed": 0
       },
-      "problems": []
+      "problems": [],
+      "owner": "Console planning"
     },
     {
       "session_id": "00000000000000000000000000000002",
-      "parent_id": "00000000000000000000000000000001",
+      "parent_id": "5807c46f-1111-4444-8888-000000000001",
       "owner_label": "Console release",
       "title": "Review API boundaries",
       "state": "running",
-      "host": "local-mac",
+      "host": "Claude",
       "harness": "claude",
       "model": "claude-sonnet-4.6",
       "actual_model": "claude-sonnet-4.6",
@@ -76,15 +77,16 @@
         "total": 8,
         "failed": 2
       },
-      "problems": []
+      "problems": [],
+      "owner": "Console release"
     },
     {
       "session_id": "00000000000000000000000000000003",
-      "parent_id": "00000000000000000000000000000001",
+      "parent_id": "5807c46f-1111-4444-8888-000000000001",
       "owner_label": "Console release",
       "title": "Inspect slow startup",
       "state": "launching",
-      "host": "local-mac",
+      "host": "Claude",
       "harness": "codex",
       "model": "gpt-6.1",
       "actual_model": "gpt-6.1",
@@ -101,15 +103,16 @@
         "total": 0,
         "failed": 0
       },
-      "problems": []
+      "problems": [],
+      "owner": "Console release"
     },
     {
       "session_id": "00000000000000000000000000000004",
-      "parent_id": "00000000000000000000000000000001",
+      "parent_id": "5807c46f-1111-4444-8888-000000000001",
       "owner_label": "Console release",
       "title": "Measure command coverage",
       "state": "running",
-      "host": "local-mac",
+      "host": "Claude",
       "harness": "codex",
       "model": "gpt-6.1-mini",
       "actual_model": "gpt-6.1-mini",
@@ -130,15 +133,16 @@
         "total": 10,
         "failed": 0
       },
-      "problems": []
+      "problems": [],
+      "owner": "Console release"
     },
     {
       "session_id": "00000000000000000000000000000005",
-      "parent_id": "00000000000000000000000000000001",
+      "parent_id": "5807c46f-1111-4444-8888-000000000001",
       "owner_label": "Console release",
       "title": "Check CSP and rendering",
       "state": "done",
-      "host": "local-mac",
+      "host": "Claude",
       "harness": "claude",
       "model": "claude-sonnet-4.6",
       "actual_model": "claude-sonnet-4.6",
@@ -165,15 +169,16 @@
         "Inspect the failed first build",
         "Verify the retry output",
         "Review the final answer"
-      ]
+      ],
+      "owner": "Console release"
     },
     {
       "session_id": "00000000000000000000000000000006",
-      "parent_id": null,
+      "parent_id": "5807c46f-1111-4444-8888-000000000001",
       "owner_label": "Console release",
       "title": "Extract token events",
       "state": "done",
-      "host": "local-mac",
+      "host": "Claude",
       "harness": "codex",
       "model": "gpt-6.1",
       "actual_model": "gpt-6.1",
@@ -194,15 +199,16 @@
         "total": 12,
         "failed": 0
       },
-      "problems": []
+      "problems": [],
+      "owner": "Console release"
     },
     {
       "session_id": "00000000000000000000000000000007",
-      "parent_id": null,
-      "owner_label": "Research notebook",
+      "parent_id": "5807c46f-1111-4444-8888-000000000001",
+      "owner_label": "Console release",
       "title": "Validate network preflight",
       "state": "failed",
-      "host": "local-mac",
+      "host": "Claude",
       "harness": "codex",
       "model": "gpt-6.1-mini",
       "actual_model": "gpt-6.1-mini",
@@ -225,15 +231,16 @@
       },
       "problems": [
         "network preflight failed"
-      ]
+      ],
+      "owner": "Console release"
     },
     {
       "session_id": "00000000000000000000000000000008",
-      "parent_id": null,
-      "owner_label": "Research notebook",
+      "parent_id": "5807c46f-2111-4444-8888-000000000002",
+      "owner_label": "Console release",
       "title": "Explore alternative layout",
       "state": "stopped",
-      "host": "local-mac",
+      "host": "Codex",
       "harness": "claude",
       "model": "claude-sonnet-4.6",
       "actual_model": "claude-sonnet-4.6",
@@ -254,15 +261,16 @@
         "total": 14,
         "failed": 0
       },
-      "problems": []
+      "problems": [],
+      "owner": "Console release"
     },
     {
       "session_id": "00000000000000000000000000000009",
-      "parent_id": null,
-      "owner_label": "Research notebook",
+      "parent_id": "5807c46f-2111-4444-8888-000000000002",
+      "owner_label": "Console release",
       "title": "Audit interrupted worker",
       "state": "interrupted",
-      "host": "local-mac",
+      "host": "Codex",
       "harness": "codex",
       "model": "gpt-6.1",
       "actual_model": "gpt-6.1",
@@ -283,15 +291,16 @@
         "total": 15,
         "failed": 0
       },
-      "problems": []
+      "problems": [],
+      "owner": "Console release"
     },
     {
       "session_id": "0000000000000000000000000000000a",
-      "parent_id": null,
-      "owner_label": "Research notebook",
+      "parent_id": "unscoped",
+      "owner_label": "Unknown \u00b7 research \u00b7 unscop",
       "title": "Inspect incomplete result",
       "state": "unknown",
-      "host": "local-mac",
+      "host": "Unknown",
       "harness": "codex",
       "model": "gpt-6.1-mini",
       "actual_model": "gpt-6.1-mini",
@@ -312,15 +321,16 @@
         "total": 16,
         "failed": 0
       },
-      "problems": []
+      "problems": [],
+      "owner": null
     },
     {
       "session_id": "0000000000000000000000000000000b",
-      "parent_id": null,
-      "owner_label": "Research notebook",
+      "parent_id": "unscoped",
+      "owner_label": "Unknown \u00b7 research \u00b7 unscop",
       "title": "Document the release",
       "state": "done",
-      "host": "local-mac",
+      "host": "Unknown",
       "harness": "claude",
       "model": "claude-sonnet-4.6",
       "actual_model": "claude-sonnet-4.6",
@@ -341,15 +351,16 @@
         "total": 17,
         "failed": 0
       },
-      "problems": []
+      "problems": [],
+      "owner": null
     },
     {
       "session_id": "0000000000000000000000000000000c",
-      "parent_id": null,
-      "owner_label": "Research notebook",
+      "parent_id": "unscoped",
+      "owner_label": "Unknown \u00b7 research \u00b7 unscop",
       "title": "Check historical retention",
       "state": "done",
-      "host": "local-mac",
+      "host": "Unknown",
       "harness": "codex",
       "model": "gpt-6.1",
       "actual_model": "gpt-6.1",
@@ -370,7 +381,8 @@
         "total": 18,
         "failed": 0
       },
-      "problems": []
+      "problems": [],
+      "owner": null
     }
   ],
   "speed": [

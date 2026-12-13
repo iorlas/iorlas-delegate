@@ -580,7 +580,7 @@ class MCP(unittest.TestCase):
     def test_resume_retains_reference_and_rejects_active_duplicate(self):
         scoped, directory = self.create("parent_b", "interrupted")
         saved = scoped.read(directory, "request.json")
-        scoped.put(directory, "request.json", dict(saved, fallback=[["codex", "other-model"]]))
+        scoped.put(directory, "request.json", dict(saved, owner="Previous conversation", fallback=[["codex", "other-model"]]))
 
         def launch_fixture(request: Request, text: str) -> str:
             return self.registry.create(request.__class__(**(request.__dict__ | {"brief": str(self.brief)}))).name
@@ -595,6 +595,7 @@ class MCP(unittest.TestCase):
         self.assertEqual((request.resume, text), ("vendor-1", "continue here"))
         self.assertEqual((request.harness, request.model, request.effort), ("claude", "model", "high"))
         self.assertEqual((request.role, request.fallback), ("think", ()))
+        self.assertEqual(request.owner, "")
         _, active = self.create(state="running")
         with patch.object(self.server, "launch") as launch:
             self.assertTrue(self.server.call("resume", {"session": active.name})["isError"])

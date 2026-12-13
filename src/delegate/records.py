@@ -218,6 +218,7 @@ Counts = TypedDict("Counts", {"in": int | None, "cached": int | None, "out": int
 
 
 class SpendGroup(TypedDict):
+    parent_id: str
     day: str
     role: str
     model: str
@@ -229,6 +230,7 @@ class SpendGroup(TypedDict):
 
 
 class SpendRow(Counts):
+    parent_id: str
     day: str
     role: str
     model: str
@@ -254,6 +256,8 @@ class Spend(TypedDict):
 
 
 class ConsoleRow(TypedDict, total=False):
+    owner: str | None
+    host_session_id: str | None
     sandbox: str
     session_id: str
     parent_id: str

@@ -1,7 +1,7 @@
 type State = 'launching' | 'running' | 'done' | 'failed' | 'stopped' | 'interrupted' | 'unknown';
 interface Tokens { in: number | null; cached: number | null; out: number | null }
 export interface SessionRow {
-  session_id: string; parent_id: string | null; owner_label: string; title: string;
+  session_id: string; parent_id: string | null; owner: string | null; owner_label: string; title: string;
   state: State; host: string; harness: string; model: string; actual_model: string | null;
   harness_version?: string; sandbox?: string;
   harness_update?: { installed: string | null; latest: string | null; pinned: string | null;
@@ -26,7 +26,7 @@ export interface Activity {
 }
 export interface Turn extends Tokens { at: number; model: string; duration: number | null; usage_incomplete: boolean }
 export interface Session extends SessionRow {
-  attempts?: Attempt[]; brief: string; answer: string; activity: Activity[]; next: number; capped: boolean;
+  host_session_id: string | null; attempts?: Attempt[]; brief: string; answer: string; activity: Activity[]; next: number; capped: boolean;
   transcript: { path: string | null; unavailable: string | null }; session_dir: string; turns: Turn[];
 }
 export interface StopReport { survivors: number[]; uncertain: boolean }
@@ -36,7 +36,8 @@ interface Attempt {
 }
 interface ReportedTokens extends Tokens { usage_incomplete?: boolean | null }
 export interface SpendRow extends ReportedTokens {
-  day: string; role: string; model: string; harness: string; owner_label: string; sessions: number; unknown_sessions: number;
+  parent_id: string; day: string; role: string; model: string; harness: string; owner_label: string;
+  sessions: number; unknown_sessions: number;
 }
 export interface SpendData {
   calendar_days: string[]; period_start: number; now: number; days: number; rows: SpendRow[];

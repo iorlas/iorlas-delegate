@@ -1,12 +1,11 @@
 import { styles } from './styles';
-import { duration } from './humanize';
-import { Num } from './ui/Num';
+import { duration, plural } from './humanize';
 import { end } from './model';
 import { TimeAgo } from './ui/TimeAgo';
 import { useEffect, useRef, useState } from 'react';
-import { History, QuotaLimits, SessionTree, SessionRow as WorkerRow, Swimlanes, TimelineDefinitions } from './components';
+import { History, QuotaLimits, ConversationGroups, Swimlanes, TimelineDefinitions } from './components';
 import { api } from './api';
-import { live } from './model';
+import { launcherId, live } from './model';
 import { useClock, useConsoleData } from './polling';
 import { useOpened } from './storage';
 import { SessionView } from './SessionView';
@@ -75,27 +74,22 @@ export function OverviewPage({ data, running, now, opened }: {
 }) {
   const review = new Set(data.issues.filter(issue => ['denied', 'crashed', 'failing', 'quiet'].includes(issue.kind)
     && running.some(row => row.session_id === issue.session)).map(issue => issue.session)).size;
-  const total = running.reduce((sum, row) => sum + (row.tokens?.in ?? 0) + (row.tokens?.out ?? 0), 0);
-  const unknown = running.filter(row => row.tokens?.in == null || row.tokens?.out == null).length;
-  const partial = unknown > 0 || running.some(row => row.usage_incomplete);
   const recent = data.rows.filter(row => !live(row)).sort((a, b) => end(b, now) - end(a, now)).slice(0, 3);
+  const count = new Set(running.map(launcherId).filter(Boolean)).size;
   const reading = data.quota?.codex;
   const used = Math.max(...reading?.windows.map(w => w.used) ?? [NaN]);
   const reset = reading?.windows.map(w => w.resets_at).filter((at): at is number => at != null && at > now).sort((a,b) => a-b)[0];
   return <div className={`${styles.page} grid grid-cols-1 gap-4 compact:gap-3`}>
     <header><div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-      <h1 className="text-[32px]/10">{running.length ? `${running.length} active` : 'Nothing running'}</h1>
+      <h1 className="text-[32px]/10">Overview</h1><p>{running.length
+        ? `${plural(running.length, 'worker')} in ${plural(count, 'conversation')}` : 'No active workers'}</p>
       {review > 0 && <span className="font-medium text-warning">{review} needs review</span>}
       <span className={`ml-auto ${styles.meta}`}>updated <TimeAgo at={data.now} now={now}/></span>
-    </div>{!!running.length && <p className={styles.meta}>{partial && '≥'}<Num value={total}/> active tokens
-      {unknown > 0 && ` · ${unknown} unknown`}</p>}</header>
+    </div></header>
     <section aria-label="Current workers">
-      <SessionTree rows={running} parents={data.rows} now={now} opened={opened} issues={data.issues}/>
+      <ConversationGroups rows={[...running, ...recent]} identities={data.rows} now={now} opened={opened} issues={data.issues}/>
       {!data.rows.length && <p className="text-dim">Ask your agent to delegate a task.</p>}
     </section>
-    {!!recent.length && <section aria-label="Recently ended"><div className="flex items-baseline justify-between">
-      <h2>Recently ended</h2><a className="text-xs text-primary" href="#/history">All History →</a></div>
-      {recent.map(row => <WorkerRow key={row.session_id} row={row} now={now} opened={opened} issues={data.issues}/>)}</section>}
     {!!data.rows.length && <>
       <details className={`border-t pt-3 text-xs ${used >= 80 ? 'text-warning' : ''}`}><summary>Codex headroom · {Number.isFinite(used)
         && used >= 0 && used <= 100 ? `${100 - used}% remaining (observed)` : 'unknown'}
@@ -193,7 +187,7 @@ export default function App() {
         className={`topbar h-[52px] shrink-0 border-b ${current.view === 'overview' ? 'phone-overview' : ''}`}>
         <div className="mx-auto flex h-full max-w-[1200px] items-center gap-6 px-6 lg:px-8">
           <span className="font-semibold">Delegate</span><Navigation view={current.view}/>
-          <a className="ml-auto text-xs" href="#/">{running.length} active</a>
+          <a className="ml-auto text-xs" href="#/">{state.overview ? plural(running.length, 'worker') : 'Loading…'}</a>
           {state.disconnected && <span className="text-xs text-warning">Disconnected</span>}{settings}
         </div></header>}
       <main ref={main} id="main" tabIndex={-1}

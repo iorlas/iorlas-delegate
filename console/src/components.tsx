@@ -1,6 +1,6 @@
 import { Range } from './ui/Range';
 import { styles } from './styles';
-import { duration, modelLabel, stateLabel, sessionTitle, ownerLabel, reasonLabel, percentage, share,
+import { duration, modelLabel, stateLabel, sessionTitle, reasonLabel, percentage, share,
   speedLabel, modelDisplay, exact, exactTime, clockTime, plural } from './humanize';
 import { Meter } from './ui/Meter';
 import { Disclosure } from './ui/Disclosure';
@@ -13,7 +13,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Activity, Overview, Session, SessionRow as Worker } from './types';
-import { activityKey, benign, end, failed, live, start, steps, troubled } from './model';
+import { activityKey, benign, conversations, end, failed, live, start, steps, troubled } from './model';
 import { api } from './api';
 import { Icon } from './icons';
 import { RecordedOutput } from './RecordedOutput';
@@ -123,23 +123,19 @@ export function Metrics({ data }: { data: Overview; now?: number }) {
 }
 
 interface TreeProps {
-  rows: Worker[]; parents?: Worker[]; now: number; opened: string[]; issues?: Overview['issues'];
+  rows: Worker[]; identities?: Worker[]; now: number; opened: string[]; issues?: Overview['issues'];
 }
-export function SessionRow({ row, now, opened, parents = [], issues = [], context = false }: {
-  row: Worker; now: number; opened: string[]; parents?: Worker[]; issues?: Overview['issues'];
-  context?: boolean;
+export function SessionRow({ row, now, opened, issues = [] }: {
+  row: Worker; now: number; opened: string[]; issues?: Overview['issues'];
 }) {
   const seconds = end(row, now) - start(row), terminal = !live(row);
   const reasons = issues.filter(issue => issue.session === row.session_id && !['limit', 'spawns', 'expensive'].includes(issue.kind));
-  return <div className="border-b py-2 compact:py-1">
+  return <div className="py-2 compact:py-1">
     <a className="worker-row min-h-10 compact:min-h-9 no-underline wrap-anywhere" href={`#/session/${row.session_id}`}>
       <span className="worker-state"><StatusPill row={row}/></span>
       <span className="worker-title min-w-0 font-medium">{troubled(row) && !opened.includes(row.session_id) && <span
         className="mr-1 inline-block size-[7px] rounded-full bg-warning" role="img" aria-label="Unopened problem"/>}
         {sessionTitle(row)}
-        {context && <small className="font-normal text-dim">{ownerLabel(row.owner_label)}
-          {row.parent_id && <> · Started by {sessionTitle(parents.find(p => p.session_id === row.parent_id)
-            ?? { title: 'another worker' })}</>}</small>}
         {terminal && (row.problems.length > 0 || row.state === 'failed') && <small className="text-warning">
           {row.problems[0] || 'Worker failed'}{row.problems.length > 1 && ` · ${plural(row.problems.length, 'note')}`}</small>}
       </span>
@@ -148,7 +144,7 @@ export function SessionRow({ row, now, opened, parents = [], issues = [], contex
       <span className="worker-elapsed text-xs tabular" role="img" aria-label="Elapsed" title={`${seconds} seconds`}>
         {duration(seconds)}</span>
       <span className="worker-age text-xs text-dim">{terminal ? <>
-        {!row.ended_at && 'Last observed '}{context && <span className="hidden md:inline">{clockTime(end(row, now))} · </span>}
+        {!row.ended_at && 'Last observed '}
         <TimeAgo at={end(row, now)} now={now}/></> : quietLabel(row, now) || <>
         activity {row.last_activity_at ? <TimeAgo at={row.last_activity_at} now={now}/> : 'unrecorded'}</>}</span>
       <span className="worker-tokens text-xs tabular"><Usage row={row}/>
@@ -158,46 +154,26 @@ export function SessionRow({ row, now, opened, parents = [], issues = [], contex
     {!!reasons.length && <Issues issues={reasons}/>}
   </div>;
 }
-export function SessionTree({ rows, parents = rows, issues = [], ...props }: TreeProps) {
+export function ConversationGroups({ rows, identities = rows, issues = [], ...props }: TreeProps) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const sorted = [...rows].sort((a, b) => Number(live(b)) - Number(live(a))
-    || b.created_at - a.created_at || a.session_id.localeCompare(b.session_id));
-  const byId = new Map(rows.map(row => [row.session_id, row]));
-  const parentById = new Map(parents.map(row => [row.session_id, row]));
-  const childrenById = new Map<string, Worker[]>();
-  for (const row of sorted) if (row.parent_id) {
-    childrenById.set(row.parent_id, [...childrenById.get(row.parent_id) ?? [], row]);
-  }
-  const roots = sorted.filter(row => !row.parent_id || !byId.has(row.parent_id));
-  const groups = new Map<string, Worker[]>();
-  for (const row of roots) groups.set(row.owner_label || 'Unknown owner', [...groups.get(row.owner_label || 'Unknown owner') ?? [], row]);
-  const descendants = (roots: Worker[], seen = new Set<string>()): Worker[] => roots.flatMap(row => {
-    if (seen.has(row.session_id)) return [];
-    seen.add(row.session_id);
-    return [row, ...descendants(childrenById.get(row.session_id) ?? [], seen)];
-  });
-  const render = (row: Worker, ancestors: Set<string>): React.ReactNode => <li key={row.session_id}>
-    <SessionRow row={row} issues={issues} {...props}/>
-    {row.parent_id && !byId.has(row.parent_id) && <small className="px-2" title={row.parent_id}>
-      Started by {sessionTitle(parentById.get(row.parent_id) ?? { title: 'another worker' })}</small>}
-    {!ancestors.has(row.session_id) && childrenById.has(row.session_id) && <ul
-      aria-label={`Children of ${sessionTitle(row)}`} className="worker-children list-none border-l pl-3">
-      {childrenById.get(row.session_id)!.map(child => render(child, new Set([...ancestors, row.session_id])))}
-    </ul>}
-  </li>;
-  return <div className="[&_ul]:my-0 [&_li]:list-none [&_li+li]:border-t [&_li+li]:border-line">
-    {[...groups].sort(([a], [b]) => a.localeCompare(b)).map(([owner, children]) => {
-    const workers = descendants(children);
-    return <details aria-label={`Started by ${ownerLabel(owner)}`} className="mb-2" key={owner} open={expanded[owner] ?? true}
-      onToggle={event => {
+  return <div>{conversations(identities).map(group => {
+    const workers = group.workers.filter(row => rows.some(visible => visible.session_id === row.session_id))
+      .sort((a, b) => Number(live(b)) - Number(live(a)) || end(b, props.now) - end(a, props.now));
+    if (!workers.length) return null;
+    const exceptions = workers.filter(row => troubled(row) || issues.some(i => i.session === row.session_id)).length;
+    return <details aria-label={`Conversation ${group.label} ${group.short}`} className="mb-6" key={group.id}
+      open={expanded[group.id] ?? true} onToggle={event => {
         const value = event.currentTarget.open;
-        setExpanded(previous => (previous[owner] ?? true) === value ? previous : { ...previous, [owner]: value });
+        setExpanded(previous => (previous[group.id] ?? true) === value ? previous : { ...previous, [group.id]: value });
       }}>
-      <summary className={`px-2 py-1 ${styles.meta} wrap-anywhere`}
-      title={owner}>Started by {ownerLabel(owner)} <span className="text-dim">({workers.length})</span>
-        <Issues issues={issues.filter(issue => issue.kind === 'spawns' && workers.some(row => row.session_id === issue.session))}/>
+      <summary className="py-2 text-xs wrap-anywhere"><span className="inline-flex max-w-full items-baseline gap-2">
+        <Icon name={group.host === 'Claude' ? 'claude' : group.host === 'Codex' ? 'codex' : 'unknown'} label={group.host}/>
+        <span>{group.host}</span><strong>{group.label}</strong><span title={group.id}>{group.short}</span></span>
+        <span className="float-right text-dim">{plural(workers.filter(live).length, 'live worker')}
+          {exceptions > 0 && ` · ${plural(exceptions, 'exception')}`}</span>
       </summary>
-      {(expanded[owner] ?? true) && <ul className="list-none p-0">{children.map(row => render(row, new Set()))}</ul>}
+      {(expanded[group.id] ?? true) && <div className="divide-y divide-line">{workers.map(row =>
+        <SessionRow key={row.session_id} row={row} issues={issues} {...props}/>)}</div>}
     </details>;
   })}</div>;
 }
@@ -208,15 +184,10 @@ export function History({ rows, omitted = 0, search, ...props }: TreeProps & {
   const [query = '', filter = 'All'] = search ?? local;
   const change = (q: string, f: string) => search ? search[2](q, f) : setLocal([q, f]);
   const history = rows.filter(row => !live(row));
-  const matches = history.filter(row => `${row.title} ${row.owner_label} ${row.session_id}`.toLowerCase()
+  const matches = history.filter(row => `${row.title} ${row.owner_label} ${row.owner} ${row.parent_id} ${row.session_id}`.toLowerCase()
     .includes(query.toLowerCase()) && (filter === 'All' || (filter === 'Problems' ? troubled(row)
       : filter === 'Finished' ? row.state === 'done' : row.state === 'stopped')))
     .sort((a, b) => end(b, props.now) - end(a, props.now));
-  const groups = new Map<string, Worker[]>();
-  for (const row of matches) {
-    const day = new Date(end(row, props.now) * 1000).toLocaleDateString();
-    groups.set(day, [...groups.get(day) ?? [], row]);
-  }
   return <section className={styles.page} aria-label="History">
     <h1>History · 30 days</h1><p className={styles.meta}>{plural(history.length, 'loaded session')} · retained by creation date</p>
     {omitted > 0 && <p className="text-xs text-warning">{plural(omitted, 'older session')} not shown</p>}
@@ -226,8 +197,7 @@ export function History({ rows, omitted = 0, search, ...props }: TreeProps & {
     </label>
     <fieldset className="mb-4 flex flex-wrap gap-2" aria-label="History filters">{['All', 'Problems', 'Finished', 'Stopped'].map(value =>
       <button type="button" key={value} aria-pressed={filter === value} onClick={() => change(query, value)}>{value}</button>)}</fieldset>
-    {[...groups].map(([day, items]) => <section key={day} aria-label={day}><h2 className="mt-4 text-sm text-dim">{day}</h2>
-      {items.map(row => <SessionRow key={row.session_id} row={row} parents={rows} context {...props}/>)}</section>)}
+    <ConversationGroups rows={matches} identities={rows} {...props}/>
     {!matches.length && <Empty>{history.length ? 'No sessions match your search.' : 'No history in the last 30 days.'}</Empty>}
     {(query || filter !== 'All') && <button type="button" className="mt-3"
       onClick={() => { change('', 'All'); }}>Clear filters</button>}

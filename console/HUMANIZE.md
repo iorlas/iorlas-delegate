@@ -6,12 +6,12 @@ their exact text remains available, with sentence labels around it. Technical se
 | Surface | Today | Humane form | Rule |
 | --- | --- | --- | --- |
 | App navigation | Running count, theme, density, version | Named controls, separated counts, version fallback sentence | Preserve navigation names and preferences |
-| Overview heading | workers running or starting, snapshot 3s ago | Workers working or starting; updated just now | Relative time with exact title |
-| Sidebar empty/loading | Nothing running., Loading… | Nothing is running right now.; Loading your sessions… | Sentence states |
+| Overview heading | bare active count | N workers in M conversations; updated just now | Unidentified launchers excluded from conversation count |
+| Collection empty/loading | Nothing running., Loading… | No active workers; Loading your sessions… | Sentence states |
 | Route errors | Invalid/unknown session, unavailable | Clear heading and recovery sentence | Keep recovery link |
 | Poll notice | stale, raw seconds | Connection lost; last response a readable duration ago; retry sentence | Quiet status region |
-| Session titles, links, lanes, ledger | title or full ID, sometimes empty | Title or Untitled session | IDs only in Info with copy |
-| Owner tree and session header | owner, bare counts, parent nesting | Started by owner; child started by parent title | Preserve tree and counts |
+| Session titles, links, lanes, ledger | title or full ID, sometimes empty | Title or Untitled session | Worker IDs in Info; launcher short IDs distinguish conversations |
+| Conversation groups | launcher ID, explicit name, host | Name, host mark, unique short ID, live and exception counts | Full launcher identity; no inferred ancestry |
 | Session states and timeline spans | running, done, done with problems, launching | Working, Finished, Finished with notes, Starting | Shared state word and icon |
 | Models, attempts, speed, Spend, ledger | harness / machine model, asked alias | Display model · harness; asked Alias | Raw names in title |
 | Roles and effort | scout/build/think, low/medium/high | Research/Build/Review; named effort | Original values in title |
@@ -29,7 +29,7 @@ their exact text remains available, with sentence labels around it. Technical se
 | Coverage bars | 0.1 minutes and .toFixed percentages | Readable durations and whole shares | Exact minute values in chart label/title |
 | History | bare count, no matching sessions | No history in the last 30 days.; no search matches | Distinguish empty history and filter |
 | Sandbox | Effective mode in Info; per-attempt receipts in Raw fields | Sandbox; Unknown when absent | Preserve recorded technical mode |
-| Info and attempts | raw field names and values | Human field labels; precise technical values in details | Copy session and parent IDs |
+| Info and attempts | raw field names and values | Human field labels; precise technical values in details | Copy worker and launcher IDs |
 | Brief, messages, result | fallback fragments, raw worker prose | Sentence fallbacks and full copied evidence | No information loss |
 | Copy, stop, disclosure, shortcuts | repeated local controls | Shared controls with live feedback and stable focus | Preserve names, roles, keyboard behavior |
 

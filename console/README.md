@@ -31,8 +31,11 @@ Overview timelines show spans and hatched unobserved time. Failure counts have n
 The collapsed command minutes coverage view fetches details only while open, in batches of three, and reuses cursors. Overlapping command intervals count once per session. Capped/missing recordings leave time unobserved; coverage is a lower bound. Model totals sum session minutes, including concurrent work. Turn speed uses output tokens divided by the interval since the previous token event; the first event has no measured speed.
 
 Spend polls `/api/spend?days=7|30` and uses overview's observed Codex quota. Daily bars use the server’s calendar keys; the sortable accessible table and chart group by
-model/harness, role or owner. Solid tokens are output + uncached input; cached input is lighter. Table share uses known
+model/harness, role or conversation (full launcher ID, never display name). Solid tokens are output + uncached input; cached input is lighter. Table share uses known
 input + output and is labelled as of known usage. Missing observations leave numeric sums as lower bounds (≥). A session can belong to multiple fallback model groups; regrouped session counts sum those memberships.
+
+Overview and History group workers by launching conversation. Explicit names can change; full launcher IDs define identity.
+Recent outcomes stay beneath their conversation’s live workers. Info shows copyable launcher identity without a worker link.
 
 Settings reads the installed plugin version from `/api/ping`; the console package has a fixed private version.
 

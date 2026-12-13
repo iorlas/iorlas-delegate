@@ -193,7 +193,8 @@ class Server:
                 previous = next((r for r in rows if r["session_id"] == current["resumed_by"]), None)
                 if previous is None or previous["state"] not in TERMINAL:
                     raise ValueError("a previous resume is still active or unknown")
-            selected = self.launch(replace(request, resume=row["vendor_ref"], fallback=()), brief)
+            owner = request.owner if row["parent_id"] == self.registry.parent else ""
+            selected = self.launch(replace(request, owner=owner, resume=row["vendor_ref"], fallback=()), brief)
             current["resumed_by"] = selected
             scoped.put(directory, "state.json", current)
         return selected
