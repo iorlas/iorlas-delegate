@@ -16,13 +16,13 @@ import remarkGfm from 'remark-gfm';
 import type { Activity, Overview, Session, SessionRow } from './types';
 import { activityKey, benign, end, failed, live, start, steps, troubled } from './model';
 import { api } from './api';
-import { Icon, commandIcon, issueIcon } from './icons';
+import { Icon, issueIcon } from './icons';
 import { RecordedOutput } from './RecordedOutput';
 import { barLayout, groupIssues, issueEvidence, quietLabel, stripSummary } from './polish';
 import { box, commandIntervals, gaps, position, turnSpeeds } from './geometry';
 
 export const SafeMarkdown = memo(function SafeMarkdown({ text }: { text: string }) {
-  return <div className="markdown max-w-[72ch]"><Markdown remarkPlugins={[remarkGfm]} components={{
+  return <div className="markdown max-w-[70ch]"><Markdown remarkPlugins={[remarkGfm]} components={{
     img: ({ alt }) => <span className="text-dim">[image omitted{alt ? `: ${alt}` : ''}]</span>,
     a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}<Icon name="external"/></a>,
   }}>{text}</Markdown></div>;
@@ -57,7 +57,7 @@ export function Issues({ issues, rows = [] }: { issues: Overview['issues']; rows
   const [expanded, setExpanded] = useState(false);
   const groups = groupIssues(issues, rows);
   return <section className="min-w-0 border-t pt-3" aria-label="Issues">
-    <h2 className="text-[20px]/7">Attention</h2>
+    <h2 className="text-base/6">Attention</h2>
     {issues.length ? <>
       <ul className="m-0 list-none divide-y divide-line p-0">
       {(expanded ? groups : groups.slice(0, 5)).map(({ session, row, reasons }) => <li key={session}
@@ -89,9 +89,9 @@ export function QuotaLimits({ quota, now, heading = 'Codex limits' }: {
 }) {
   const entries = Object.entries(quota ?? {}).filter(([, reading]) => reading.windows.length);
   return <section className="min-w-0 flex-1 text-xs tabular [.spend-top_&]:min-w-[240px]"
-    aria-label={heading}><h2 className="font-sans text-[11px] font-semibold uppercase [letter-spacing:.1em] text-dim">
+    aria-label={heading}><h2 className="font-sans text-xs font-semibold text-dim">
       {heading}</h2>
-    <p className="mt-1! text-[11px] text-dim">observed limit use, not cost</p>
+    <p className="mt-1! text-xs text-dim">observed limit use, not cost</p>
     {entries.length ? entries.map(([name, reading]) => <div key={name}>
       <p className="mt-2 text-dim">{Number.isFinite(reading.at)
         ? <>observed <TimeAgo at={reading.at} now={now}/></> : 'observation age unknown'}</p>
@@ -105,9 +105,9 @@ export function QuotaLimits({ quota, now, heading = 'Codex limits' }: {
         const status = !known || !hasAge ? 'unknown' : stale ? 'stale' : window.used >= 80 ? 'low' : 'available';
         return /* biome-ignore lint/a11y/useSemanticElements: Keep existing role and layout. */ <div role="group"
           aria-label={`${window.label} quota ${status}`}
-      className={'mt-2 text-xs ' + (status === 'available' ? 'text-success [&_p]:text-ink' : status === 'low'
-            ? 'border-l-2 border-warning pl-2.5 text-warning'
-            : 'border-l-2 border-dashed border-dim pl-2.5 text-dim')} key={window.label}>
+      className={'mt-2 text-xs ' + (status === 'available' ? 'text-ink' : status === 'low'
+            ? 'border-l-2 border-warning pl-3 text-warning'
+            : 'border-l-2 border-dashed border-dim pl-3 text-dim')} key={window.label}>
           <p title={`${window.used}% used`}>{window.label} · {known ? <><strong>{percentage(100 - window.used)} remaining</strong>
             {' · '}{percentage(window.used)} used</> : 'remaining unknown'}</p>
           {known && <Meter label={`${name} ${window.label} used`} value={window.used}/>}
@@ -137,11 +137,11 @@ export function Metrics({ data, now }: { data: Overview; now: number }) {
     <section
       className="grid min-w-0 content-start gap-2 text-xs tabular"
       aria-label="Measured speed">
-      <h2 className="font-sans text-[11px] font-semibold uppercase [letter-spacing:.1em] text-dim">Measured speed</h2>
+      <h2 className="font-sans text-xs font-semibold text-dim">Measured speed</h2>
       {sampled.map(speed => <div key={`${speed.harness}:${speed.model}`}
         className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 wrap-anywhere"
         title={`${speed.model} · ${speed.harness}: ${speed.tokens_per_s} tokens/s`}>
-        <span className="text-dim"><Icon name="model"/>{modelDisplay(speed.model, speed.harness)}</span>
+        <span className="text-dim">{modelDisplay(speed.model, speed.harness)}</span>
         <strong className="text-sm font-medium">{speedLabel(speed.tokens_per_s)} median</strong>
         <small className="col-span-2">{plural(speed.turns, 'turn')} · last {plural(speed.window_days, 'day')}</small>
       </div>)}
@@ -163,8 +163,8 @@ function SessionLink({ row, now, opened, selected, compact }: Omit<TreeProps, 'r
   const tokens = row.tokens && (row.tokens.in != null || row.tokens.out != null)
     ? (row.tokens.in ?? 0) + (row.tokens.out ?? 0) : null;
   const partial = row.usage_incomplete || row.tokens?.in == null || row.tokens?.out == null;
-  return <a className={"@container block rounded-lg px-2 py-2 no-underline wrap-anywhere compact:py-1 "
-      + "hover:bg-muted focus-visible:outline-offset-[-3px] aria-[current=page]:bg-canvas "
+  return <a className={"@container block min-h-14 px-2 py-2 compact:min-h-11 no-underline wrap-anywhere compact:py-1 "
+      + "hover:bg-muted focus-visible:outline-offset-2 aria-[current=page]:bg-canvas "
       + "border-l-2 border-transparent aria-[current=page]:border-primary"} href={`#/session/${row.session_id}`}
     aria-current={selected === row.session_id ? 'page' : undefined}>
     <Row title={<>{troubled(row) && !opened.includes(row.session_id) && <span
@@ -270,22 +270,22 @@ export const CommandCard = memo(function CommandCard({ item, offset, sessionId, 
   const seconds = item.d != null ? item.d / 1000 : item.s === 'running' && now != null ? now - item.at : null;
   const label = item.s === 'running' ? 'Working' : reasonLabel(item.reason);
   return <details id={`activity-${activityKey(item)}`}
-    className={`command mb-3 scroll-m-6 overflow-hidden rounded-lg border bg-card text-sm ${
-      failed(item) ? 'border-destructive' : ''} ${selected ? 'outline-2 outline-primary outline-offset-2' : ''}`}
+    className={`command scroll-m-6 border-b text-base ${
+      failed(item) ? 'border-l-[3px] border-l-destructive' : ''}`}
     open={open} aria-label={item.t} data-selected={selected || undefined}
     onToggle={e => {
       const value = e.currentTarget.open;
       if (value !== open) { setTouched(true); setOpen(value); }
     }}>
-    <summary className="flex items-center gap-2 p-3 compact:py-2 focus-visible:-outline-offset-3">
-      <Icon name={commandIcon(item)}/><code className="min-w-0 flex-1 bg-transparent p-0 wrap-anywhere">{item.t}</code>
+    <summary className="flex items-center gap-2 p-3 compact:py-2 focus-visible:outline-offset-2">
+      <code className="min-w-0 flex-1 bg-transparent p-0 wrap-anywhere">{item.t}</code>
       {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: Keep existing accessible markup. */}<span title={label} aria-label={label}
-        className={failed(item) ? 'text-destructive' : 'text-dim'}>
+        className={failed(item) ? 'text-destructive' : item.x === 0 ? 'text-success' : 'text-dim'}>
         {item.s === 'running' ? 'Working' : failed(item) ? 'Failed' : item.x === 0 ? '✓' : '—'}</span>
       <span className="shrink-0 tabular text-dim" title={seconds != null ? `${seconds} seconds` : undefined}>
         {seconds != null ? duration(seconds, 'under a second') : 'unknown duration'}</span>
     </summary>
-    <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 border-t p-3 ${styles.meta}`}>
+    <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 p-3 ${styles.meta}`}>
       <span title={`${item.at - offset} seconds`}>After {duration(item.at - offset, '0 sec')}</span>
       <span>{item.x == null ? 'exit unknown' : `exit ${item.x}`}{benign(item) ? ' (neutral)' : ''}</span>
       <span>{item.o === undefined ? 'size unrecorded' : plural(item.o.length, 'recorded character')}</span>
@@ -300,7 +300,7 @@ export const CommandCard = memo(function CommandCard({ item, offset, sessionId, 
   </details>;
 });
 function Axis({ from, to, elapsed = false }: { from: number; to: number; elapsed?: boolean }) {
-  return <div className="mb-2 flex justify-between text-[10px]/4 tabular text-dim">
+  return <div className="mb-2 flex justify-between text-xs tabular text-dim">
     {[0, .25, .5, .75, 1].map(t => <span key={t}
     className={t === .25 || t === .75 ? 'hidden md:inline' : undefined}
     title={elapsed ? `${(to - from) * t} seconds` : exactTime(from + (to - from) * t)}
@@ -399,7 +399,7 @@ export function Swimlanes({ rows, now, session, onCommand }: {
     </div>
     <div className="md:pl-[196px]"><Axis from={from} to={now}/></div>
     <div className="relative border-r border-primary">
-      <span className="absolute -top-6 right-1 text-[10px]/4 text-primary">now</span>
+      <span className="absolute -top-6 right-1 text-xs text-primary">now</span>
       {visible.map(row => <div className="grid items-center border-t py-2 compact:py-1 md:grid-cols-[180px_minmax(0,1fr)] md:gap-4"
         key={row.session_id}>
         <a className="text-xs font-medium wrap-anywhere" href={`#/session/${row.session_id}`}>
@@ -421,7 +421,7 @@ export function Swimlanes({ rows, now, session, onCommand }: {
 export function SessionStrip({ session, now, onCommand }: { session: Session; now: number; onCommand: (item: Activity) => void }) {
   const from = start(session), to = Math.max(from, end(session, now));
   const summary = stripSummary(session.activity, from, to);
-  return <section aria-label="Session strip" className="session-strip mb-5 [&>h2]:mb-3 [&>p]:mt-2 compact:mb-4">
+  return <section aria-label="Session strip" className="session-strip mb-6 [&>h2]:mb-3 [&>p]:mt-2 compact:mb-4">
     <h2>Session strip</h2><Axis from={from} to={to} elapsed/>
     <Timeline row={session} activity={session.activity} from={from} to={to} detail onCommand={onCommand}/>
     <p className={styles.meta}>

@@ -46,13 +46,13 @@ export function WatchView({ session, now, disconnected }: { session: Session; no
     </header>
     <section className="flex min-w-0 flex-col justify-center gap-6 py-6 compact:gap-4 compact:py-4">
       <div className="grid justify-items-center gap-2 text-center">
-        <h1 className="text-[24px]/8">{sessionTitle(session)}</h1>
-        <div className="flex items-center gap-3 text-[clamp(32px,5vw,56px)] [line-height:1.25] font-semibold" role="status">
+        <h1 className="text-[22px]/7">{sessionTitle(session)}</h1>
+        <div className="flex items-center gap-3 text-[32px]/10 md:text-[48px]/14 font-semibold" role="status">
           {arrival >= 0 && <span key={session.next} className="size-[7px] shrink-0 rounded-full bg-primary watch-pulse"
             aria-hidden="true"/>}
           {disconnected ? 'Last known state: ' : ''}{stateLabel(session)}
         </div>
-        <p className="text-[24px]/8 tabular" title={`${end(session, now) - start(session)} seconds`}>
+        <p className="text-[22px]/7 tabular" title={`${end(session, now) - start(session)} seconds`}>
           {duration(end(session, now) - start(session))} elapsed
         </p>
         <p className="text-base text-dim">Last activity {session.last_activity_at == null ? 'not recorded' :
@@ -74,10 +74,11 @@ export function WatchView({ session, now, disconnected }: { session: Session; no
               className="text-center text-base"
               aria-label={item.s === 'running' ? 'running' : item.reason ?? 'unknown'}>{outcomeMark(item)}</span>
               : /* biome-ignore lint/a11y/useAriaPropsSupportedByRole: Keep existing accessible markup. */ <span
-                className="text-center text-base" aria-label="Message">✻</span>}
-            <span className={item === latest.at(-1) ?
+                className="text-center text-base" aria-label="Message">·</span>}
+            <span className={(item === latest.at(-1) ?
               'line-clamp-3 text-[18px]/7 font-medium whitespace-pre-wrap wrap-anywhere' :
-              'line-clamp-2 text-base whitespace-pre-wrap text-dim wrap-anywhere'}>{item.t}</span>
+              'line-clamp-2 text-base whitespace-pre-wrap text-dim wrap-anywhere')
+              + (item.k === 'command' ? ' font-mono text-sm! font-normal!' : '')}>{item.t}</span>
           </a>
         </li>)}
       </ol>

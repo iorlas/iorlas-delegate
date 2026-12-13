@@ -5,13 +5,12 @@ import { Disclosure } from './ui/Disclosure';
 import { Table } from './ui/Table';
 import { Empty } from './ui/Empty';
 import { Num } from './ui/Num';
-import { Icon } from './icons';
 import { useEffect, useState } from 'react';
 import { api } from './api';
 import { QuotaLimits } from './components';
 import { Ledger } from './Ledger';
 import { startPolling } from './polling';
-import { aggregateVolume, categoryColor, concentration, groupSpend, lowerBound, percent, volume } from './spendModel';
+import { aggregateVolume, concentration, groupSpend, lowerBound, percent, volume } from './spendModel';
 import type { Grouping } from './spendModel';
 import type { Overview, SpendData } from './types';
 const observed = (entry: Parameters<typeof lowerBound>[0]) =>
@@ -64,7 +63,7 @@ export function Spend({ overview }: { overview: Overview }) {
   const tokens = data ? `${observed(data.totals)} tokens` : '';
   return <div className={`${styles.page} grid min-w-0 gap-4 compact:gap-3`}>
     <header className="flex flex-wrap items-center justify-between gap-2">
-      <h1><Icon name="spend"/>Spend</h1>
+      <h1>Spend</h1>
       <div className="flex flex-wrap items-center gap-2">
         <Range label="Spend period" value={days} onChange={setDays} options={[[7, '7 days'], [30, '30 days']]}/>
         <label><span className="sr-only">Group by</span><select value={by}
@@ -90,9 +89,8 @@ export function Spend({ overview }: { overview: Overview }) {
           <p className={styles.meta}>
             Solid: uncached input + output. Lighter: cached input. Scale starts at zero. Unknown volumes have no bar.</p>
           <ul className="my-2 flex flex-wrap gap-x-4 gap-y-1 text-xs ">
-            {groups.map(group => <li className="flex items-center gap-1.5" key={group.label} title={group.label}>
-            <span className="size-2.5 border border-ink" style={{ background: categoryColor(group.label) }}
-              aria-hidden="true"/>{groupLabel(group.label, by)}</li>)}</ul>
+            {groups.map(group => <li className="flex items-center gap-2" key={group.label} title={group.label}>
+            {groupLabel(group.label, by)}</li>)}</ul>
           <div>{dayRuns.map(({ first: index, last }) => last > index ? <p key={dates[index]!}
             className={`my-1 border-b py-1 ${styles.meta}`}
             title={dates.slice(index, last + 1).join(", ")}>
@@ -112,12 +110,12 @@ export function Spend({ overview }: { overview: Overview }) {
                 if (size === null) return null;
                 const cached = entry.in === null || entry.cached === null ? null : Math.min(entry.in, entry.cached);
                 return <span className={`flex h-full justify-end border-r border-canvas
-                  ${lowerBound(entry) ? 'outline outline-dashed outline-ink -outline-offset-2' : ''}`}
+                  ${lowerBound(entry) ? 'token-partial' : ''}`}
                   title={lowerBound(entry) ? `${groupLabel(group.label, by)}: lower bound` : group.label}
                   key={group.label} style={{
-                  width: `${size / max * 100}%`, background: categoryColor(group.label),
+                  width: `${size / max * 100}%`, background: 'var(--accent)',
                 }}>
-                  <span className="h-full bg-[color-mix(in_srgb,var(--bg)_65%,transparent)]"
+                <span className="h-full bg-[repeating-linear-gradient(135deg,var(--side),var(--side)_2px,transparent_2px,transparent_4px)]"
                     style={{ width: `${percent(cached, size) ?? 0}%` }}/></span>;
               })}
             </div><span className={`text-right ${styles.meta}`}>
@@ -139,7 +137,7 @@ export function Spend({ overview }: { overview: Overview }) {
         <th scope="col">In / cache</th><th scope="col">Out</th><th scope="col">Share¹</th>
       </tr></thead>
       <tbody>{sorted.map(group => <tr key={group.label}>
-        <th scope="row" title={group.label}>{by === 'model' && <Icon name="model"/>}{groupLabel(group.label, by)}</th>
+        <th scope="row" title={group.label}>{groupLabel(group.label, by)}</th>
         <td title={observed(group)}>{lowerBound(group) && volume(group) !== null ? '≥ ' : ''}<Num value={volume(group)}/></td>
         <td><Num value={group.sessions} compact={false}/></td>
         <td title={`${speed(group.label) ?? 'unknown'} tokens/s`}>{speedLabel(speed(group.label))}</td>
