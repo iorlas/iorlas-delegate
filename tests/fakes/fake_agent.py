@@ -6,6 +6,7 @@ usage: fake_agent.py SCENARIO [PIDFILE]   (stdin is read and dropped, like a CLI
   hang      one event, then ignores SIGTERM and sleeps (only SIGKILL ends it)
   spawner   one event, then starts a child in a session of its own that ignores SIGTERM (its pid goes to PIDFILE) and sleeps: the node-shim shape
   slow      an event every 0.3 s for 3 s, then the result (never idle, never done quickly)
+  gap       one event, 1.5 s of silence, then the result
 """
 
 import json
@@ -54,6 +55,11 @@ def main():
         for _ in range(10):
             say(**TOOL)
             time.sleep(0.3)
+        say(**RESULT)
+        return 0
+    if scenario == "gap":
+        say(**TOOL)
+        time.sleep(1.5)
         say(**RESULT)
         return 0
     if scenario == "hang":
