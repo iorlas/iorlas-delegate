@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from .activity import redact_record
 from .records import Record
 
 
@@ -22,5 +23,5 @@ def complete_records(path: Path, after: int = 0) -> tuple[list[tuple[int, Record
         except (ValueError, UnicodeError):
             continue
         if isinstance(item, dict):
-            found.append((offset, item))
+            found.append((offset, redact_record(item)))
     return found, max(after, len(lines) - 1)

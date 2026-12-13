@@ -71,25 +71,18 @@ This protocol applies when ending a Beads implementation workflow. It is subordi
 
 ```bash
 uv run --locked python -m unittest discover -s tests
+uv run --locked python -m unittest discover -s tests -p test_fallback.py -v
 ```
 
-## Architecture Overview
-
-README.md describes the runtime; delegate selects the role's ready harness and model.
-
-## Before changing how workers launch, how limits are computed, or what state is kept
-
-Read `docs/dev/integrations.md` for MCP, registry, routing and worker lifecycle boundaries.
+Dotted-module test runs fail because `tests/hermetic.py` is an import bootstrap, not an executable.
 
 ## Conventions & Patterns
 
 - Python 3.12+, dependencies installed through uv; macOS, Linux (also in containers), POSIX only.
 - Bump `.claude-plugin/plugin.json` and the iorlas-marketplace entry on every release.
-- Before every release (bump, push, tag) run `just release-check` (`just check-all` plus `just console-check`: ruff + pyrefly + structural
-  rules,
-  the whole unittest suite and console validation; tools pinned in `mise.toml`, `mise install`). Red means no release. `just check` is the
-  seconds-long gate; the
-  pyrefly baseline, the ruff ignores and the src/ table in `tests/rules_ratchet.json` may only shrink, and src/ takes no new baseline entry.
+- Before every release (bump, push, tag), run `just release-check`: the `justfile` owns the gates.
+  `just check` runs all adopted gates, including pytest, console and Blueprint; release adds full unittest discovery.
+  Red means no release. The pyrefly baseline, ruff ignores and src/ ratchets may only shrink; src/ takes no new baseline entry.
 
 ## Coordinator and shell requirements
 

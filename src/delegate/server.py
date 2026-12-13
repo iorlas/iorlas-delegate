@@ -180,6 +180,8 @@ class Server:
             raise ValueError("no vendor session reference available for resume")
         request = scoped.request(directory)
         brief = args.get("brief")
+        if brief is not None:
+            brief = f"Original brief: {request.brief}\n" + brief
         if brief is None:
             brief = scoped.safe(Path(request.brief)).read_text()
         with _MUTEX, scoped.lock(directory):
