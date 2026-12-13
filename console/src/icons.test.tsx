@@ -15,5 +15,5 @@ it.each(['running', 'done', 'failed', 'stopped', 'interrupted', 'unknown', 'laun
   const { container } = render(<StatusPill row={{ ...fixture as Session, state, problems: [] }}/>);
   expect(container.textContent).toBe(stateWord(state));
   expect(container.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
-  expect(stateIcon(state)).toBe(state === 'launching' ? 'running' : state);
+  expect(stateIcon(state)).toBe(state);
 });
