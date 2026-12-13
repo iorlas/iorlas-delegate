@@ -35,7 +35,7 @@ PROPERTIES: dict[str, dict[str, dict[str, str | int | list[str]]]] = {
         "title": {"type": "string"},
         "owner": {"type": "string"},
     },
-    "sessions": {"scope": {"type": "string", "enum": ["this", "all", "models"], "default": "this"}},
+    "sessions": {"scope": {"type": "string", "enum": ["this", "all", "models"], "default": "this"}, "session": {"type": "string"}},
     "stop": {"session": {"type": "string"}},
     "resume": {"session": {"type": "string"}, "brief": {"type": "string", "minLength": 1}},
 }
@@ -46,9 +46,9 @@ DESCRIPTIONS = {
         "Set model only if user-named. Pass cwd and owner. Show Live view; run Notify in background for completion. "
         "Workers must not run git mutations."
     ),
-    "sessions": "Snapshot delegate sessions; scope this parent (default), all, or models.",
-    "stop": "Request identity-validated stop of a delegate from any parent.",
-    "resume": "Resume an inactive delegate vendor session as a new run, optionally with a new brief.",
+    "sessions": "List scope=this/all/models, or inspect session. IDs accept unique prefixes (8+ chars).",
+    "stop": "Identity-validated stop from any parent.",
+    "resume": "Resume an inactive vendor session as a new run; optional brief.",
 }
 
 
@@ -185,6 +185,8 @@ class Server:
             supervisor = current.get("supervisor") or current.get("launcher")
             if supervisor and observation(supervisor) == "matching":
                 raise ValueError("supervisor still finalizing; wait before resume")
+            if current.get("worker") and observation(current["worker"]) not in ("gone", "different_process"):
+                raise ValueError("worker still active or identity unknown; inspect or stop first")
             if current.get("resumed_by"):
                 previous = next((r for r in rows if r["session_id"] == current["resumed_by"]), None)
                 if previous is None or previous["state"] not in TERMINAL:
@@ -205,8 +207,12 @@ class Server:
             selected = self.resume(args, rows)
             return selected, "Resumed"
         if name == "stop":
-            report = worker.stop(args["session"])
-            return args["session"], f"Stop requested; survivors={report['survivors']}; uncertain={report['uncertain']}"
+            _, directory = self.registry.locate(args["session"])
+            report = worker.stop(directory.name)
+            return directory.name, f"Stop requested; survivors={report['survivors']}; uncertain={report['uncertain']}"
+        if "session" in args:
+            _, directory = self.registry.locate(args["session"])
+            return directory.name, "Session"
         if args.get("scope", "this") not in ("this", "all", "models"):
             raise ValueError("scope must be this, all or models")
         if args.get("scope") == "models":
@@ -241,7 +247,7 @@ class Server:
                 message += " " + describe(row)
         except (OSError, ValueError, RuntimeError, TypeError) as exc:
             error, message = True, "Delegate failed: " + str(exc)
-        if name == "sessions" and scope != "models":
+        if name == "sessions" and scope != "models" and selected is None:
             rows, _ = recent([r for r in rows if scope == "all" or r["parent_id"] == self.registry.parent], all_rows=scope == "all")
         files: list[FileInfo] = [
             {
@@ -289,7 +295,7 @@ class Server:
             return {
                 "protocolVersion": params.get("protocolVersion", "2025-11-25"),
                 "capabilities": {"tools": {"listChanged": True}},
-                "serverInfo": {"name": "delegate", "version": "0.1.0"},
+                "serverInfo": {"name": "delegate", "version": ".".join(map(str, upgrade.version()))},
             }
         if method == "tools/list":
             return {

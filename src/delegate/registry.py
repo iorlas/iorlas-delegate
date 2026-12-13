@@ -302,13 +302,16 @@ class Registry:
         matches = []
         for parent in self.parents():
             scoped = Registry(parent)
-            directory = scoped.path(session)
-            if scoped.file(directory, "state.json").is_file():
-                matches.append((scoped, directory))
+            for directory in scoped.directories(scoped.base):
+                if (directory.name == session or (len(session) >= 8 and directory.name.startswith(session))) and scoped.file(
+                    directory, "state.json"
+                ).is_file():
+                    matches.append((scoped, directory))
+        matches = [match for match in matches if match[1].name == session] or matches
         if not matches:
             raise FileNotFoundError("session not found: " + session)
         if len(matches) != 1:
-            raise ValueError("ambiguous session id: " + session)
+            raise ValueError("ambiguous session id: " + session + "; matches: " + ", ".join(p.name for _, p in matches))
         return matches[0]
 
     def activity(self, session: str) -> Activities:
