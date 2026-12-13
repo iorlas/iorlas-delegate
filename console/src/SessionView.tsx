@@ -169,7 +169,8 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
           <span title={`${session.harness} / ${session.actual_model || session.model}; ${session.effort}`}>
             {modelLabel(session)}</span><Tokens row={session}/>
           {session.harness_version && <span title={session.harness_update?.upgrade || undefined}>
-            {session.harness} {session.harness_version}{session.harness_update?.behind && ' · behind'}</span>}
+            {session.harness} {session.harness_version}{session.harness_update?.pinned
+              ? ` · pinned ${session.harness_update.pinned}` : session.harness_update?.behind && ' · behind'}</span>}
         </div>
       </div>
     </header>
