@@ -59,6 +59,7 @@ class ReceiptFixture(unittest.TestCase):
 
 
 class Receipts(ReceiptFixture):
+    @patch("delegate.verification.DECLARATION", ".config/delegate/absent.json")
     def test_no_declaration_and_no_git_never_block(self):
         self.assertEqual(self.finish()["reason"], "no declaration")
         request = replace(self.request, cwd=str(self.home))
@@ -66,6 +67,7 @@ class Receipts(ReceiptFixture):
         self.assertIsNone(self.frozen()["probes"])
         self.assertIsNone(self.frozen()["review"])
 
+    @patch("delegate.verification.DECLARATION", ".config/delegate/absent.json")
     def test_fake_agent_claim_and_fabricated_receipt_cannot_establish_green(self):
         executable = install_fake_claude(self.home, "receipt")
         changes = {"src/code.py": "assert False", "fake-receipt.json": '{"disposition":"accepted"}'}
@@ -387,7 +389,7 @@ class Gates(ReceiptFixture):
         return pidfile
 
     def test_timeout_removes_detached_child_tree(self):
-        pidfile = self.hanging_gate(timeout=1)
+        pidfile = self.hanging_gate(timeout=5)
         receipt = self.finish()
         self.assertEqual(receipt["reason"], "gate timed out", receipt)
         self.assertEqual(receipt["disposition"], "unverified")

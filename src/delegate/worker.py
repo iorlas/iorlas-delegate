@@ -20,7 +20,7 @@ from any_agent.activity import Timeline
 from any_agent.procs import Worker
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
-from . import evidence, git, harnesses, limits, policy, routing, verification
+from . import evidence, git, harnesses, limits, policy, policy_blocks, routing, verification
 from .activity import ActivitySink
 from .attempt import attempt_result, model_effort
 from .environment import without_launcher_env, worker_env
@@ -103,7 +103,7 @@ def run_attempt(
     brief: str,
     pending: list[BaseException] | None = None,
 ) -> Session:
-    env = worker_env(request.cwd)
+    env = policy_blocks.launch_env(worker_env(request.cwd), registry.file(directory, "policy-blocks.jsonl"), state["attempt_id"])
     harness = harnesses.make(request.harness, env, registry.safe(Path(request.harness_root)))
     errors: list[str] = []
     hooks = agent.RunHooks(unattended=False)
@@ -310,7 +310,8 @@ def publish(
             if p not in evidence.policy_problems(attempt.get("policy_findings", []))
         )
     )
-    problems += [p for p in evidence.problems(registry.activity(directory.name), policy_findings) if p not in problems]
+    blocks = policy_blocks.read(registry.file(directory, "policy-blocks.jsonl"))
+    problems += [p for p in evidence.problems(registry.activity(directory.name), policy_findings, blocks) if p not in problems]
     if not request.write:
         problems = git.change_problems(before, after) + problems
     result = Session(

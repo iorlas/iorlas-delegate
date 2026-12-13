@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from any_agent.activity import Activity, decode, fold_commands
 from any_agent.command import CommandReason, command_word
 
+from . import policy_blocks
 from .records import Outcome, Session, Tokens
 
 DIAGNOSTICS = {
@@ -63,13 +64,18 @@ def policy_problems(findings: list[str]) -> list[str]:
     return ["command policy findings: " + ", ".join(unique[:5]) + suffix]
 
 
-def problems(activity: Sequence[Mapping[str, object]], policy_findings: list[str] | None = None) -> list[str]:
+def problems(
+    activity: Sequence[Mapping[str, object]],
+    policy_findings: list[str] | None = None,
+    blocks: Sequence[Mapping[str, object]] = (),
+) -> list[str]:
     """Summarize typed failures (at most five strings) plus one command-policy diagnostic."""
+    blocked = policy_blocks.summary(blocks)
     extra = policy_problems(policy_findings or [])
-    finished = finished_commands(activity)
+    finished = [item for item in finished_commands(activity) if not policy_blocks.matches(item, blocks)]
     failed = [item for item in finished if (meaning := item.exit_meaning) is not None and meaning.kind == "failed"]
     if not failed:
-        return extra
+        return blocked + extra
     found = [f"{len(failed)} of {len(finished)} commands failed"]
     for item in failed:
         reason = item.reason
@@ -83,7 +89,7 @@ def problems(activity: Sequence[Mapping[str, object]], policy_findings: list[str
             label = "Python module unavailable: " + (item.module or "unknown")
         if label and label not in found:
             found.append(label)
-    return found[:5] + extra
+    return blocked + found[:5] + extra
 
 
 def compact(value: int | None) -> str:

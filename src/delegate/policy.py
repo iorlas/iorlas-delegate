@@ -16,6 +16,7 @@ import any_agent as agent
 from any_agent.policy_hook import PolicyHook, deny, hook_input
 from any_shell_policy import git_write, parse, read_only_check, shell_text
 
+from delegate import policy_blocks
 from delegate.registry import Request
 
 # Paths a worker must never touch: credentials outside the repo and .env files in it (.env.example and kin are fine). A tripwire for
@@ -247,11 +248,13 @@ def codex_problem(raw: str, read_only: bool) -> str | None:
 
 def codex_main() -> int:
     try:
-        why = codex_problem(sys.stdin.read(), "--read-only" in sys.argv)
+        raw = sys.stdin.read()
+        why = codex_problem(raw, "--read-only" in sys.argv)
     except Exception:
         print("invalid hook input or policy failure", file=sys.stderr)
         return 1
     if why:
+        policy_blocks.record(raw, "read_only" if "--read-only" in sys.argv else "policy")
         print(deny("blocked by delegate: " + why))
     return 0
 
@@ -259,12 +262,15 @@ def codex_main() -> int:
 def main():
     if "--codex" in sys.argv:
         return codex_main()
+    raw = ""
     try:
-        data = json.load(sys.stdin)
+        raw = sys.stdin.read()
+        data = json.loads(raw)
         why = problem(data.get("tool_name"), data.get("tool_input") or {}, "--read-only" in sys.argv)
     except (ValueError, TypeError, AttributeError):
         why = agent.Outcome("policy", "invalid hook input", "ours")
     if why:
+        policy_blocks.record(raw, why.reason)
         print("blocked by delegate: " + ("secret path: " if why.reason == "secrets" else "") + why.detail, file=sys.stderr)
     return 2 if why else 0
 
