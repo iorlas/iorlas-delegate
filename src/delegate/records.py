@@ -254,6 +254,7 @@ class Spend(TypedDict):
 
 
 class ConsoleRow(TypedDict, total=False):
+    sandbox: str
     session_id: str
     parent_id: str
     title: str

@@ -235,13 +235,16 @@ it('mounts the shared clock only while expanded and keeps the selected command w
 });
 
 it('keeps the full session ID in copyable details and uses a sentence when its title is missing', () => {
-  const { container } = render(<SessionView session={{ ...session, title: '' }}
+  const { container } = render(<SessionView session={{ ...session, title: '', sandbox: 'read-only', attempts: [
+    { harness: 'codex', model: 'luna', state: 'done', reason: null, tokens: { in: 0, cached: 0, out: 0 }, sandbox: 'read-only' },
+  ] }}
     overview={overview} now={overview.now} disconnected={false}/>);
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Untitled session');
   expect(screen.getByRole('banner')).not.toHaveTextContent(session.session_id);
   fireEvent.click(screen.getByRole('button', { name: 'Info' }));
   expect(screen.getByRole('button', { name: 'Copy session ID' })).toBeVisible();
   expect(screen.getByRole('dialog', { name: 'Session information' })).toHaveTextContent(session.session_id);
+  expect(screen.getByRole('dialog')).toHaveTextContent('Sandboxread-only');
 });
 
 it('opens modal Info without moving the record, suspends shortcuts and returns focus', () => {

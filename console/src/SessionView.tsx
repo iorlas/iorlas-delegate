@@ -49,9 +49,9 @@ function Info({ session: s, close }: { session: Session; close: () => void }) {
     Execution: { Harness: `${s.harness} ${s.harness_version || '(version unknown)'}`,
       Advisory: s.harness_update?.upgrade || s.harness_update?.pinned
         || (s.harness_update?.behind ? 'Update available' : null),
-      'Requested model': s.requested, 'Actual model': s.actual_model, Effort: name(s.effort),
+      'Requested model': s.requested, 'Actual model': s.actual_model, Effort: name(s.effort), Sandbox: s.sandbox,
       Started: exactTime(start(s)), Ended: s.ended_at == null ? null : exactTime(s.ended_at) },
-    Usage: { Input: exact(s.tokens?.in ?? null), Cached: exact(s.tokens?.cached ?? null), Output: exact(s.tokens?.out ?? null),
+    Usage: { Input: exact(s.tokens?.in), Cached: exact(s.tokens?.cached), Output: exact(s.tokens?.out),
       Completeness: s.usage_incomplete === true ? 'Incomplete (lower bound)' : s.usage_incomplete === false ? 'Complete' : 'Unknown' },
     Recording: { Directory: s.session_dir, Transcript: s.transcript.path || s.transcript.unavailable,
       Capped: s.capped ? 'Yes' : 'No' },

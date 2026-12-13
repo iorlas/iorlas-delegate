@@ -78,6 +78,41 @@ class Fallback(unittest.TestCase):
             worker.execute(directory)
         return directory, self.registry.read(directory, "result.json"), seen
 
+    def test_codex_read_only_fallback_and_persisted_receipts(self):
+        for role in ("scout", "think"):
+            request = replace(self.request, role=role, write=False, sandbox="danger-full-access", fallback=(routing.CATALOG["luna"],))
+            directory, result, seen = self.execute(
+                [agent.Summary(rc=1, vendor="rate_limit_exceeded"), agent.Summary(rc=0, text="answer")], request
+            )
+            self.assertEqual(len(seen), 2, result)
+            for spec, _kwargs in seen:
+                self.assertEqual(spec.argv[spec.argv.index("-s") + 1], "read-only")
+                self.assertIn('approval_policy="never"', spec.argv)
+            self.assertEqual(result["sandbox"], "read-only")
+            self.assertEqual(self.registry.read(directory, "state.json")["sandbox"], "read-only")
+            for attempt in result["attempts"]:
+                self.assertEqual(attempt["sandbox"], "read-only")
+                saved = self.registry.read(directory, "attempt-" + attempt["attempt_id"] + ".json")
+                self.assertEqual(saved["sandbox"], "read-only")
+            row = self.registry.status(directory.name)
+            self.assertTrue(all(a["sandbox"] == "read-only" for a in row["attempts"]))
+            self.assertEqual(console.Data(self.registry).session(directory.name)["sandbox"], "read-only")
+
+    def test_codex_resume_clamps_saved_open_request_and_launch_failure_stops(self):
+        request = replace(self.request, role="scout", write=False, resume="saved", sandbox="danger-full-access")
+        _directory, result, seen = self.execute([agent.Summary(rc=0, text="answer")], request)
+        self.assertIn('sandbox_mode="read-only"', seen[0][0].argv)
+        raw = self.registry.read(_directory, "request.json")
+        raw["sandbox"] = "danger-full-access"
+        self.registry.put(_directory, "request.json", raw)
+        self.assertEqual(self.registry.request(_directory).sandbox, "read-only")
+        with patch.object(agent.CodexHarness, "launch_spec", side_effect=ValueError("read-only unavailable")):
+            _directory, result, seen = self.execute([], request)
+        self.assertEqual(seen, [])
+        self.assertEqual(result["state"], "failed")
+        self.assertEqual(len(result["attempts"]), 1)
+        self.assertEqual(result["attempts"][0]["sandbox"], "read-only")
+
     def test_unsupported_model_retains_version_and_complete_upgrade_advice(self):
         versions = harness_version("codex", "0.1.0", "0.2.0")
         probe = Readiness(state="ready", executable="/fake/cli", version="0.1.0", harness_version=versions)

@@ -71,6 +71,7 @@ def attempt_rows(result: Session) -> Records:
     return [
         {
             "harness": a.get("harness", ""),
+            "sandbox": a.get("sandbox", ""),
             "model": a.get("actual_model") or a.get("model") or "default",
             "state": a.get("state", ""),
             "reason": (a.get("outcome") or {}).get("reason"),
@@ -106,6 +107,10 @@ class Request:
     requested: str = ""  # the model name the caller asked for, as typed
     fallback: tuple[tuple[str, str], ...] = ()
     harness_root: str = ""
+
+    def __post_init__(self) -> None:
+        if self.harness == "codex" and (self.role in ("scout", "think") or not self.write):
+            object.__setattr__(self, "sandbox", "read-only")
 
 
 def identity(pid: int) -> ProcessIdentity:
@@ -174,6 +179,7 @@ class Registry:
                 "host_session_id": os.environ.get("CLAUDE_CODE_HOST_SESSION_ID"),
                 "host": host_kind(),
                 "state": "launching",
+                "sandbox": request.sandbox if request.harness == "codex" else "",
                 "created_at": time.time(),
                 "started_at": None,
                 "ended_at": None,

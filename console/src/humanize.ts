@@ -4,7 +4,7 @@ export const number = (value: number | null, locale?: Locale, compact = true) =>
   ? 'unknown' : new Intl.NumberFormat(locale, {
     notation: compact ? 'compact' : 'standard', maximumFractionDigits: compact ? 1 : 20,
   }).format(value).replace(/K\b/g, 'k');
-export const exact = (value: number | null, locale?: Locale) => value == null ? 'unknown' : number(value, locale, false);
+export const exact = (value: number | null | undefined, locale?: Locale) => value == null ? 'unknown' : number(value, locale, false);
 export const plural = (count: number, singular: string, multiple = `${singular}s`, locale?: Locale) =>
   `${exact(count, locale)} ${count === 1 ? singular : multiple}`;
 export function duration(seconds: number, zero = 'just started') {
