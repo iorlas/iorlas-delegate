@@ -259,6 +259,7 @@ class Evidence(unittest.TestCase):
             self.registry.status(self.directory.name),
             state="done",
             title="Check\n  output",
+            sandbox="read-only",
             actual_model="resolved",
             tokens={"in": 3400000, "out": 44000},
             problems=["x" * 90, "second problem"],
@@ -266,7 +267,9 @@ class Evidence(unittest.TestCase):
             transcript={"path": "/fixture/transcript.jsonl"},
         )
         line = session_line(row)
-        self.assertEqual(line, f"{self.directory.name[:8]} done resolved · Check output · 3.4M in / 44k out · " + "x" * 60)
+        self.assertEqual(
+            line, f"{self.directory.name[:8]} done resolved · Check output · 3.4M in / 44k out · sandbox: read-only · " + "x" * 60
+        )
         self.assertNotIn("/fixture", line)
         self.assertNotIn("second problem", line)
         failed = Session(row, state="failed", outcome={"reason": "read_only", "detail": "long detail"})

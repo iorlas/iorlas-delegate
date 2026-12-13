@@ -38,6 +38,7 @@ FIELDS = (
     "started_at",
     "ended_at",
     "harness_version",
+    "sandbox",
     "harness_update",
 )
 

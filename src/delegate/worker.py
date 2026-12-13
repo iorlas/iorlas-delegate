@@ -187,7 +187,6 @@ def run_attempt(
     brief: str,
     pending: list[BaseException] | None = None,
 ) -> Session:
-    """Run exactly one candidate; preserve its outcome before any fallback."""
     env = worktree_env(scrub(dict(os.environ), drop=LAUNCHER_ENV), request.cwd)
     harness = harnesses.make(request.harness, env, registry.safe(Path(request.harness_root)))
     errors: list[str] = []
@@ -197,6 +196,7 @@ def run_attempt(
         "harness": request.harness,
         "model": request.model,
         "effort": request.effort,
+        "sandbox": state.get("sandbox", ""),
         "state": "failed",
         "problems": [],
         "transcript": {"path": None, "unavailable": "run did not finish"},
@@ -346,6 +346,7 @@ def execute(directory: Path) -> None:
                 vendor_ref=None,
                 worker=None,
                 state="launching",
+                sandbox=request.sandbox if request.harness == "codex" else "",
                 requested_model=request.model,
                 requested_effort=request.effort,
             )

@@ -84,7 +84,7 @@ class Policy(unittest.TestCase):
         claude = Request("claude", "", "", ".", "")
         self.assertIn("PreToolUse", json.loads(policy.inputs(claude)["settings"])["hooks"])
 
-    def test_codex_open_access_reaches_new_and_resumed_launches(self):
+    def test_codex_role_access_reaches_new_and_resumed_launches(self):
         for role in routing.ROLES:
             request = routing.apply(Request("", "", "", str(Path.home()), "", role=role), routing.CATALOG["sol"])
             for resume in (None, "saved-ref"):
@@ -92,10 +92,11 @@ class Policy(unittest.TestCase):
                 self.addCleanup(harness.cleanup)
                 spec = worker.launch_spec(harness, replace(request, resume=resume), {"attempt_id": "a"}, {}, "codex", "brief")
                 self.assertEqual(request.write, role == "build")
+                sandbox = "danger-full-access" if request.write else "read-only"
                 if resume:
-                    self.assertIn('sandbox_mode="danger-full-access"', spec.argv)
+                    self.assertIn(f'sandbox_mode="{sandbox}"', spec.argv)
                 else:
-                    self.assertEqual(spec.argv[spec.argv.index("-s") + 1], "danger-full-access")
+                    self.assertEqual(spec.argv[spec.argv.index("-s") + 1], sandbox)
                 self.assertIn('approval_policy="never"', spec.argv)
                 self.assertFalse(any("sandbox_workspace_write.network_access" in arg for arg in spec.argv))
 

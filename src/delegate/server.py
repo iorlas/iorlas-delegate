@@ -124,6 +124,7 @@ def describe(row: Session, *, compact: bool = False) -> str:
     text = f"{row['session_id']} {row['state']} {row['harness']}/{row['model']}{asked} · {owner_label(row)}"
     done = row["state"] in TERMINAL
     text += tokens_text(row.get("tokens", {}))
+    text += f" · sandbox: {row['sandbox']}" if row.get("sandbox") else ""
     if done and (closing := result_text(row)):
         text += " · " + closing
     return text + (f" · transcript: {row['transcript'].get('path') or row['transcript'].get('unavailable')}" if done else "")
@@ -146,6 +147,7 @@ def session_line(row: Session) -> str:
     problem = reason or next(iter(row.get("problems") or []), "")
     problem = " ".join(problem.split())[:60]
     text = f"{row['session_id'][:8]} {row['state']} {model} · {title} · {usage}"
+    text += f" · sandbox: {row['sandbox']}" if row.get("sandbox") else ""
     return text + (" · " + problem if problem else "")
 
 

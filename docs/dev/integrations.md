@@ -156,10 +156,14 @@ run `mise trust <config-file>` yourself when appropriate. The repository cannot 
 
 ### Current access guarantees
 
-`routing.SANDBOX` defaults Codex and Claude to `open`; every OpenCode profile (opencode, deepseek, grok, zai) to `sandboxed`.
+`routing.SANDBOX` defaults Codex build and Claude to `open`; every OpenCode profile (opencode, deepseek, grok, zai) to `sandboxed`.
 `models.json` overrides supplied harnesses; unknown names or values other than `open`/`sandboxed` fail with the offending harness key.
-Codex open maps to `danger-full-access` regardless of role; sandboxed maps build to `workspace-write` (network disabled),
-scout/think to `read-only`. Approvals remain `never`. The typed access policy carries the request's sandbox on launch and resume.
+Owner decision, 2026-12-13: "yes, force Codex read-only and own the receipts".
+Every Codex scout/think request forces `read-only`, including fallback and resume, regardless of local mode.
+Build keeps `danger-full-access` for open and `workspace-write` (network disabled) for sandboxed. Approvals remain `never`.
+The typed access policy carries the effective sandbox on launch and resume; launch failures never retry open.
+State, result and each attempt retain the Codex `sandbox`; other harnesses leave it empty.
+Sessions and console Info display the effective mode; Info’s Raw fields retain every attempt.
 Claude retains `auto` permission mode; `policy.inputs` installs its private PreToolUse filter with the strict
 read-only command whitelist for scout/think. The adapter exposes no equivalent safe sandbox switch.
 `harnesses.make` configures OpenCode profiles with any-agent's macOS `sandbox-exec` command sandbox; named providers retain pinned profiles.

@@ -28,6 +28,7 @@ their exact text remains available, with sentence labels around it. Technical se
 | Spend summaries and chart | raw totals, memberships, cached share | Compact tokens, grouped counts, readable shares | Retain incomplete/unknown and membership explanations |
 | Coverage bars | 0.1 minutes and .toFixed percentages | Readable durations and whole shares | Exact minute values in chart label/title |
 | History | bare count, no matching sessions | No history in the last 30 days.; no search matches | Distinguish empty history and filter |
+| Sandbox | Effective mode in Info; per-attempt receipts in Raw fields | Sandbox; Unknown when absent | Preserve recorded technical mode |
 | Info and attempts | raw field names and values | Human field labels; precise technical values in details | Copy session and parent IDs |
 | Brief, messages, result | fallback fragments, raw worker prose | Sentence fallbacks and full copied evidence | No information loss |
 | Copy, stop, disclosure, shortcuts | repeated local controls | Shared controls with live feedback and stable focus | Preserve names, roles, keyboard behavior |
