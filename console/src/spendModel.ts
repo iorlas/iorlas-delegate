@@ -30,12 +30,6 @@ export function calendarDays(now: number, days: number) {
   });
 }
 
-// Category identity, never volume rank, chooses a neutral categorical colour.
-export function categoryColor(label: string) {
-  let hash = 0;
-  for (const char of label) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) | 0;
-  return `var(--category-${(hash >>> 0) % 6})`;
-}
 export function concentration(data: SpendData) {
   const total = volume(data.totals);
   return percent(data.totals.top_session_tokens.reduce((sum, value) => sum + value, 0), total);

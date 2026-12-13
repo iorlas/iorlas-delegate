@@ -87,13 +87,6 @@ it('uses server day keys even when now falls on another browser calendar day', a
   expect(screen.getAllByRole('img').map(el => el.getAttribute('aria-label')))
     .toEqual(['2026-03-07: 0 tokens', '2026-03-08: 0 tokens']);
 });
-it('keeps category colors stable across volume changes and grouping', async () => {
-  const { categoryColor } = await import('./spendModel');
-  const original = categoryColor('codex / sol');
-  const reversed = groupSpend([...fixture.rows].reverse(), 'model');
-  expect(categoryColor(reversed.find(group => group.label === 'codex / sol')!.label)).toBe(original);
-  expect(categoryColor('Console work')).toBe(categoryColor(groupSpend(fixture.rows, 'owner_label')[0]!.label));
-});
 it('sorts comparable tokens, sessions and measured model speed, keeping unknown speed last', async () => {
   const rows = [
     { ...fixture.rows[0]!, model: 'small', sessions: 5, in: 10, out: 2, usage_incomplete: false },

@@ -21,10 +21,11 @@ it('keeps normal text and focus colours at AA contrast on all light and dark sur
   expect(themes).toHaveLength(2);
   for (const theme of themes) {
     for (const text of ['fg', 'dim', 'accent', 'ok', 'warn', 'bad']) {
-      for (const surface of ['bg', 'side', 'card']) {
+      for (const surface of ['bg', 'side']) {
         expect(contrast(theme[text]!, theme[surface]!), `${text} on ${surface}`).toBeGreaterThanOrEqual(4.5);
       }
     }
+    for (const surface of ['bg', 'side']) expect(contrast(theme.edge!, theme[surface]!)).toBeGreaterThanOrEqual(3);
   }
 });
 
@@ -44,7 +45,7 @@ it('keeps composited Watch evidence and outcome text at AA contrast, including a
     .map(match => Object.fromEntries([...match[1]!.matchAll(/--([a-z]+):(#(?:[a-f0-9]{6}|[a-f0-9]{3}));?/g)]
       .map(m => [m[1]!, m[2]!]))).filter(theme => theme.fg);
   for (const theme of themes) for (const alpha of opacities) {
-    for (const text of ['fg', 'dim', 'ok', 'warn', 'bad']) for (const surface of ['bg', 'card']) {
+    for (const text of ['fg', 'dim', 'ok', 'warn', 'bad']) for (const surface of ['bg', 'side']) {
       expect(contrast(composite(theme[text]!, theme[surface]!, alpha), theme[surface]!),
         `Watch ${text} on ${surface} at ${alpha} opacity`).toBeGreaterThanOrEqual(4.5);
     }

@@ -10,9 +10,9 @@ export function CopyButton({ text, label = 'Copy', icon = 'copy' }: { text: stri
   const copy = () => navigator.clipboard?.writeText(text).then(
     () => setStatus('Copied'), () => setStatus('Copy failed'),
   ) ?? setStatus('Copy unavailable');
-  return <span className="inline-flex items-center gap-2 align-middle text-[11px] text-dim">
+  return <span className="inline-flex items-center gap-2 align-middle text-xs text-dim">
     {/* biome-ignore lint/a11y/useButtonType: Existing control is outside a form. */}<button
-      className="min-h-7! px-2! py-0.5! text-[11px]! " onClick={copy} aria-label={label} title={label}>
+      className="min-h-7! px-2! py-1! text-xs! " onClick={copy} aria-label={label} title={label}>
       <Icon name={icon}/>
     </button><span role="status">{status}</span>
   </span>;

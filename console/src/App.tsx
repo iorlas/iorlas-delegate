@@ -82,9 +82,9 @@ function Sidebar({ current, running, rows, now, opened, loading, theme, density,
   density: ReturnType<typeof useDensity>; version?: string; omitted: number;
 }) {
   return <aside className="flex h-full min-h-0 flex-col max-[721px]:h-auto">
-    <div className={"flex items-center gap-2 px-6 pt-4 pb-2 font-serif text-[21px] font-semibold "
+    <div className={"flex items-center gap-2 px-6 pt-4 pb-2 text-base font-semibold "
       + "max-[721px]:hidden"}>
-      <span className="text-[32px] text-primary" aria-hidden="true">✻</span> Delegate
+      Delegate
     </div>
     <nav aria-label="Console" className={"flex flex-col gap-1 px-3 pb-4 max-[721px]:pt-3 "
       + "[&_a]:rounded-lg [&_a]:px-3 [&_a]:py-2 [&_a]:text-base [&_a]:no-underline "
@@ -112,7 +112,7 @@ export function OverviewPage({ data, running, now, opened }: {
 }) {
   return <div className={`${styles.page} grid grid-cols-1 gap-4 compact:gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(280px,2fr)]`}>
     <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1 lg:col-span-2">
-      <h1 className="text-[24px]/8">Now</h1>
+      <h1 className="text-[22px]/7">Now</h1>
       <p className={`${styles.meta} tabular`}>
         {running.length ? <><Icon name="running"/>{plural(running.length, 'worker')} working or starting</>
           : 'Nothing is running right now.'}
@@ -196,7 +196,7 @@ export default function App() {
         {navigation}
       </div>}
       {current.view !== 'watch' && <details className={"hidden max-h-[55dvh] flex-none overflow-auto border-b "
-        + "border-line bg-sidebar max-[721px]:block [&>summary]:px-5 [&>summary]:py-3 [&>summary]:text-base"}
+        + "border-line bg-sidebar max-[721px]:block [&>summary]:px-4 [&>summary]:py-3 [&>summary]:text-base"}
         open={mobileOpen}
         onToggle={e => setMobileOpen(e.currentTarget.open)}>
         <summary>Sessions · {running.length} running</summary>{mobileOpen && navigation}

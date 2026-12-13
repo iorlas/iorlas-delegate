@@ -14,8 +14,7 @@ import { Icon } from './icons';
 import { activityKey, end, failed, live, start, steps } from './model';
 import { CommandCard, SafeMarkdown, SessionStrip, Swimlanes, Tokens, TurnChart } from './components';
 const Message = memo(function Message({ item }: { item: Activity }) {
-  return <article id={`activity-${activityKey(item)}`} className="message mb-6 grid grid-cols-[20px_minmax(0,1fr)] gap-3 compact:mb-3">
-    <span className="font-serif text-2xl text-primary" aria-hidden="true">✻</span>
+  return <article id={`activity-${activityKey(item)}`} className="message mb-6 compact:mb-4">
     <div><SafeMarkdown text={item.t}/><CopyButton text={item.t} label="Copy message"/></div>
   </article>;
 });
@@ -150,7 +149,7 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
       <div className="mx-auto grid max-w-[960px] gap-2">
         <div className="flex items-center gap-2">
           <a href="#/" aria-label="Overview" title="Overview" className="shrink-0 p-1">←</a>
-          <h1 className="min-w-0 flex-1 text-[20px]/7">{sessionTitle(session)}</h1>
+          <h1 className="min-w-0 flex-1 text-[22px]/7">{sessionTitle(session)}</h1>
           <div className="flex shrink-0 items-center gap-1 text-xs [&_button]:px-2">
             {live(session) && <a className="rounded-lg border p-2" title="Watch" aria-label="Watch"
               href={`#/watch/${session.session_id}`}><Icon name="watch"/></a>}
@@ -176,7 +175,7 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
     </header>
     <div role="status" aria-live="polite">
       {stopNotice && <p className={styles.notice}>{stopNotice}</p>}
-      {completion && <p className={`px-4 py-1.5 ${styles.meta}`}>{completion}</p>}
+      {completion && <p className={`px-4 py-2 ${styles.meta}`}>{completion}</p>}
     </div>
     {live(session) && <div className="border-b px-4 py-2 text-xs">
       <div className="mx-auto flex max-w-[960px] items-center justify-between gap-3">
