@@ -106,35 +106,22 @@ export function QuotaLimits({ quota, now, heading = 'Codex limits' }: {
   </section>;
 }
 export function Metrics({ data }: { data: Overview; now?: number }) {
-  const models = [...new Map(data.rows.map(row => [
-    `${row.harness}:${row.actual_model || row.model}`, { model: row.actual_model || row.model, harness: row.harness },
-  ])).values()];
-  for (const speed of data.speed) {
-    if (!models.some(m => m.model === speed.model && m.harness === speed.harness)) models.push(speed);
-  }
-  const sampled = data.speed.filter(speed => speed.tokens_per_s != null && Number.isFinite(speed.tokens_per_s)
-    && speed.tokens_per_s >= 0 && speed.turns > 0);
-  const missing = models.filter(model => !sampled.some(speed => speed.model === model.model && speed.harness === model.harness));
-  return <section
-      className="grid min-w-0 content-start gap-2 text-xs tabular"
-      aria-label="Measured speed">
-      <h2 className="font-sans text-xs font-semibold text-dim">Measured speed</h2>
-      {sampled.map(speed => <div key={`${speed.harness}:${speed.model}`}
-        className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 wrap-anywhere"
-        title={`${speed.model} · ${speed.harness}: ${speed.tokens_per_s} tokens/s`}>
-        <span className="text-dim">{modelDisplay(speed.model, speed.harness)}</span>
-        <strong className="text-sm font-medium">{speedLabel(speed.tokens_per_s)} median</strong>
-        <small className="col-span-2">{plural(speed.turns, 'turn')} · last {plural(speed.window_days, 'day')}</small>
-      </div>)}
-      {!sampled.length && <p className={styles.meta}>No measured speed yet.</p>}
-      {!!missing.length && <details className={styles.meta}><summary>
-      {plural(missing.length, 'model')} without speed samples</summary>
-        {missing.map(model => <p key={`${model.harness}:${model.model}`}>
-          <span title={`${model.harness} / ${model.model}`}>{modelDisplay(model.model, model.harness)}</span> · no data
-        </p>)}
-      </details>}
+  const models = [...new Map([...data.rows.map(row => ({ model: row.actual_model || row.model, harness: row.harness })),
+    ...data.speed].map(model => [`${model.harness}:${model.model}`, model])).values()];
+  return <section className="text-xs" aria-label="Measured speed"><h2>Measured speed · last 7 days</h2>
+    {models.map(m => {
+      const s = data.speed.find(s => s.model === m.model && s.harness === m.harness);
+      const valid = s && s.turns > 0 && s.tokens_per_s != null && Number.isFinite(s.tokens_per_s) && s.tokens_per_s >= 0;
+      return <p className="my-2" key={`${m.harness}:${m.model}`}
+        title={`${m.model} · ${m.harness}: ${valid ? s.tokens_per_s : 'unknown'} tokens/s`}>
+        <span>{modelDisplay(m.model, m.harness)}</span> · {valid ? <>
+          <strong>{speedLabel(s.tokens_per_s)} median</strong>
+          <small>{plural(s.turns, 'turn')} · last {plural(s.window_days, 'day')}</small></> : 'no data'}
+      </p>;
+    })}
   </section>;
 }
+
 interface TreeProps {
   rows: Worker[]; parents?: Worker[]; now: number; opened: string[]; issues?: Overview['issues'];
 }
