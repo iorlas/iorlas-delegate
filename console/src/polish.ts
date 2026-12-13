@@ -1,6 +1,5 @@
-import { duration } from './humanize';
-import type { Activity, Issue, SessionRow } from './types';
-import { failed, live, start, steps } from './model';
+import type { Activity } from './types';
+import { failed, steps } from './model';
 import { commandIntervals, union } from './geometry';
 
 // All coordinates and the conservative character estimate are in rendered pixels.
@@ -23,29 +22,4 @@ export function stripSummary(activity: Activity[], from: number, to: number) {
     commands: commands.length, failed: commands.filter(failed).length, messages: messages.length,
     percent: to > from ? Math.round(observed / (to - from) * 100) : 0,
   };
-}
-
-export function quietLabel(row: SessionRow, now: number) {
-  const seconds = now - (row.last_activity_at ?? start(row));
-  return live(row) && now - start(row) >= 120 && seconds >= 120 ? `No activity for ${duration(seconds)}` : null;
-}
-export function issueEvidence(activity: Activity[], kind: Issue['kind']) {
-  const item = steps(activity).find(item => item.k === 'command' &&
-    (kind === 'denied' || kind === 'crashed' ? item.reason === kind : failed(item)));
-  return item ? `${item.t}${item.o ? `\n${item.o}` : ''}` : null;
-}
-
-export function groupIssues(issues: Issue[], rows: SessionRow[]) {
-  const priority: Issue['kind'][] = ['denied', 'crashed', 'failing', 'quiet', 'limit', 'spawns', 'expensive'];
-  const groups = new Map<string, { session: string; row?: SessionRow; reasons: Issue[] }>();
-  for (const issue of issues) {
-    const session = issue.kind === 'limit' ? '' : issue.session;
-    const group = groups.get(session) ?? { session, row: rows.find(row => row.session_id === session), reasons: [] };
-    group.reasons.push(issue);
-    groups.set(session, group);
-  }
-  const result = [...groups.values()];
-  for (const group of result) group.reasons.sort((a, b) => priority.indexOf(a.kind) - priority.indexOf(b.kind));
-  return result.sort((a, b) => Number(!!b.row && live(b.row)) - Number(!!a.row && live(a.row)) ||
-    priority.indexOf(a.reasons[0]!.kind) - priority.indexOf(b.reasons[0]!.kind));
 }

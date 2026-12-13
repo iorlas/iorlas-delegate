@@ -4,7 +4,7 @@ import { CopyButton } from './ui/CopyButton';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  CommandRow, History, Issues, SessionRow, Metrics, QuotaLimits, SafeMarkdown, ConversationGroups, Swimlanes, Timeline, Tokens, TurnChart,
+  CommandRow, History, SessionRow, Metrics, QuotaLimits, SafeMarkdown, ConversationGroups, Swimlanes, Timeline, Tokens, TurnChart,
 } from './components';
 import { markOpened, readOpened, useOpened } from './storage';
 import overviewFixture from '../fixtures/overview.json';
@@ -61,12 +61,13 @@ describe('command rows', () => {
   });
 });
 describe('overview navigation', () => {
-  it('attaches issues beneath the affected worker and keeps its session link', () => {
+  it('links evidence independently without diagnostic prose or row disclosure', () => {
     const row = data.rows[1]!;
     const { container } = render(<SessionRow row={row} now={data.now} opened={[]} issues={data.issues}/>);
-    expect(screen.getByRole('link')).toHaveAttribute('href', `#/session/${row.session_id}`);
-    expect(container).toHaveTextContent(reasonLabel('quiet'));
-    expect(container).not.toHaveTextContent(reasonLabel('expensive'));
+    expect(screen.getByRole('link', { name: row.title })).toHaveAttribute('href', `#/session/${row.session_id}`);
+    expect(screen.getByRole('link', { name: 'Open denied operation' })).toHaveAttribute('href', expect.stringContaining('?cmd=denied'));
+    expect(container.querySelector('details, small')).toBeNull();
+    expect(container).not.toHaveTextContent('High input usage');
   });
   it('searches History by title, owner and ID without losing state on polls', () => {
     const { container, rerender } = render(<History rows={data.rows} now={data.now} opened={[]}/>);
@@ -81,17 +82,16 @@ describe('overview navigation', () => {
     fireEvent.change(search, { target: { value: 'research' } });
     expect(screen.getByRole('link', { name: /Document the release/ })).toBeInTheDocument();
   });
-  it('shows unopened problems with an amber marker until explicitly opened', () => {
-    const row = data.rows[4]!;
-    const { rerender } = render(<ConversationGroups rows={[row]} now={data.now} opened={[]}/>);
-    expect(screen.getByLabelText('Unopened problem')).toBeInTheDocument();
-    rerender(<ConversationGroups rows={[row]} now={data.now} opened={[row.session_id]}/>);
+  it('keeps completed state independent from evidence without title dots', () => {
+    const { container } = render(<ConversationGroups rows={[data.rows[4]!]} now={data.now} opened={[]} issues={data.issues}/>);
+    expect(container.querySelector('.worker-state .lucide-check')).toBeInTheDocument();
     expect(screen.queryByLabelText('Unopened problem')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Open denied operation' })).toBeInTheDocument();
   });
   it('keeps measured speed and unavailable models together', () => {
     const { rerender } = render(<Metrics data={data} now={data.now}/>);
     expect(screen.getByText('48 tokens/s median')).toBeInTheDocument();
-    expect(screen.getAllByText(/no data/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/no data/)).toBeNull();
 
   });
 });
@@ -121,16 +121,12 @@ describe('opened memory and copying', () => {
   });
 });
 
-it('keeps all recorded reasons inline without changing the session outcome', () => {
+it('leaves diagnostics in Session while keeping the live state accessible', () => {
   const row = { ...data.rows[0]!, state: 'running' as const };
-  const issues = ['denied', 'crashed', 'failing', 'quiet', 'expensive'].map(kind => ({
-    session: row.session_id, kind, text: `${kind} evidence`,
-  })) as Overview['issues'];
-  const { container } = render(<SessionRow row={row} now={data.now} opened={[]} issues={issues}/>);
-  for (const issue of issues.filter(i => i.kind !== 'expensive')) expect(container).toHaveTextContent(reasonLabel(issue.kind));
-  expect(screen.getByText('High input usage')).toHaveAttribute('title', reasonLabel('expensive'));
-  expect(screen.getByText('Working')).toBeInTheDocument();
-  expect(screen.queryByText('Failed')).toBeNull();
+  const { container } = render(<SessionRow row={row} now={data.now} opened={[]} issues={data.issues}/>);
+  expect(screen.getByRole('link', { name: 'Working' })).toBeInTheDocument();
+  expect(container).not.toHaveTextContent('High input usage');
+  expect(container).not.toHaveTextContent('Working');
 });
 it('hatches only proven overview tails and labels the state inside solid spans', () => {
   const row = { ...session, state: 'done' as const, started_at: 0, ended_at: 100, last_activity_at: 100 };
@@ -157,17 +153,7 @@ it('counts measured turns, starts at zero, and draws proportional speed bars', (
   expect(container.querySelector('.turn-bar title')).toHaveTextContent('10 tokens/s');
 });
 
-it('loads command evidence only when an attention chip is expanded', async () => {
-  const { api } = await import('./api');
-  const fetch = vi.spyOn(api, 'session').mockResolvedValue(session);
-  const { container } = render(<Issues issues={[{ session: session.session_id, kind: 'denied', text: 'Sandbox denial' }]}/>);
-  expect(fetch).not.toHaveBeenCalled();
-  const detail = screen.getByText(reasonLabel('denied')).closest('details') as HTMLDetailsElement;
-  detail.open = true; fireEvent(detail, new Event('toggle'));
-  expect(await screen.findByText(/Network access denied by sandbox/)).toHaveTextContent('curl https://example.invalid');
-  expect(fetch).toHaveBeenCalledTimes(1);
-  fetch.mockRestore();
-});
+
 it('renders zero-duration commands as visible blocks and counts the actual evidence', async () => {
   const { SessionStrip } = await import('./components');
   const { container } = render(<SessionStrip session={session} now={data.now} onCommand={() => {}}/>);
@@ -188,7 +174,7 @@ it('keeps narrow state labels whole, outside bars, with complete accessible timi
 it('keeps silence and model evidence in the unified worker row', () => {
   render(<ConversationGroups rows={[{ ...session, state: 'running', started_at: data.now - 180, last_activity_at: data.now - 120 }]}
     now={data.now} opened={[]}/>);
-  expect(screen.getByText('No activity for 2 min')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'No activity for 2 min' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: /Working/ })).toBeVisible();
 });
 
@@ -218,7 +204,7 @@ it.each([NaN, Infinity, -1])('omits invalid overview speed %s', tokens_per_s => 
     model: 'invalid-speed', harness: 'codex', tokens_per_s, turns: 4, window_days: 7,
   }] }} now={data.now}/>);
   expect(screen.queryByText(/tokens\/s median/)).not.toBeInTheDocument();
-  expect(screen.getByText('invalid-speed · Codex').parentElement).toHaveTextContent('invalid-speed · Codex · no data');
+  expect(screen.queryByText('invalid-speed · Codex')).toBeNull();
 });
 
 it('shows a quiet history omission note only when older sessions were omitted', () => {
@@ -272,7 +258,7 @@ it('shows measured median speed with its sample count and actual observation win
   expect(screen.getAllByText(/tokens\/s median/)).toHaveLength(1);
   expect(screen.queryByText('0.0 tokens/s median')).toBeNull();
   rerender(<Metrics data={{ ...data, speed: [] }} now={data.now}/>);
-  expect(screen.getAllByText(/no data/).length).toBeGreaterThan(0);
+  expect(screen.queryByText(/no data/)).toBeNull();
 });
 
 it('groups by full launcher identity, chooses the newest name and preserves collapse across polls', () => {
@@ -284,19 +270,20 @@ it('groups by full launcher identity, chooses the newest name and preserves coll
   const { rerender } = render(<ConversationGroups rows={rows} now={data.now} opened={[]}/>);
   const groups = screen.getAllByRole('group', { name: /^Conversation/ }) as HTMLDetailsElement[];
   expect(groups).toHaveLength(2);
-  expect(groups[0]!.querySelector('summary')).toHaveTextContent('ClaudeAfterabcdef0012 live workers · 1 exception');
-  expect(within(groups[0]!).queryAllByRole('link')).toHaveLength(3);
+  expect(groups[0]!.querySelector('summary')).toHaveTextContent('After Claude abcdef0012 live · 3 to review');
+  expect(within(groups[0]!).queryAllByRole('link',
+    { name: /^(Build the delegate console|Finished with notes|Working|Failed)$/ })).toHaveLength(3);
   groups[0]!.open = false; fireEvent(groups[0]!, new Event('toggle'));
   rerender(<ConversationGroups rows={[...rows].reverse()} now={data.now + 2} opened={[]}/>);
   expect(screen.getAllByRole('group', { name: /^Conversation/ })[0]!).toBe(groups[0]!);
   expect(groups[0]!.open).toBe(false);
   expect(within(groups[0]!).queryAllByRole('link')).toHaveLength(0);
 });
-it('keeps terminal notes and model evidence in the shared row', () => {
-  render(<ConversationGroups rows={[session]} now={data.now} opened={[]}/>);
-  expect(screen.getByRole('link')).toHaveTextContent('Finished with notes');
-  expect(screen.getByRole('link')).toHaveTextContent('Claude');
-  expect(screen.getByRole('link')).toHaveTextContent(session.problems[0]!);
+it('keeps terminal notes out of the shared row', () => {
+  const { container } = render(<ConversationGroups rows={[session]} now={data.now} opened={[]}/>);
+  expect(container.querySelector('.worker-row[data-worker]')).not.toHaveTextContent('Finished with notes');
+  expect(container.querySelector('.worker-row[data-worker]')).not.toHaveTextContent(session.problems[0]!);
+  expect(screen.getByRole('link', { name: 'Finished with notes' })).toBeInTheDocument();
 });
 
 it('separates metadata from command text and copies the exact command and durable link', async () => {
@@ -309,7 +296,6 @@ it('separates metadata from command text and copies the exact command and durabl
   expect(container.querySelector('summary > code')).toHaveTextContent('COMMAND HEADER');
   const meta = container.querySelector('.command > div')!;
   expect(container.querySelector('summary')).toHaveTextContent('1 sec'); expect(meta).toHaveTextContent('exit 1 (neutral)');
-  expect(meta).toHaveTextContent('13 recorded characters');
   fireEvent.click(screen.getByRole('button', { name: 'Copy command' }));
   expect(writeText).toHaveBeenLastCalledWith(base.t);
   await screen.findByText('Copied');
@@ -350,11 +336,9 @@ it('renders recognizable recorded diffs with signs and a plain text fallback', (
 it('distinguishes empty recorded output from missing output without a full-tail toggle', () => {
   const { container, rerender } = render(<CommandRow item={{ ...base, o: '' }} offset={90}/>);
   expect(container.querySelector('pre')).toHaveTextContent('The command produced no output.');
-  expect(screen.getByText('0 recorded characters')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Show full tail' })).toBeNull();
   rerender(<CommandRow item={{ ...base, o: undefined }} offset={90}/>);
   expect(container.querySelector('pre')).toHaveTextContent('No output was recorded.');
-  expect(screen.getByText('size unrecorded')).toBeInTheDocument();
 });
 
 it('keeps unidentified launchers and worker-like scope IDs without inventing ancestry', () => {
@@ -364,7 +348,7 @@ it('keeps unidentified launchers and worker-like scope IDs without inventing anc
   ];
   const { container } = render(<ConversationGroups rows={rows} now={data.now} opened={[]}/>);
   expect(screen.getAllByRole('group', { name: /^Conversation/ })).toHaveLength(3);
-  expect(screen.getAllByRole('link')).toHaveLength(4);
+  expect(screen.getAllByRole('link', { name: session.title })).toHaveLength(4);
   expect(screen.getByText('Unidentified launcher')).toBeInTheDocument();
   expect(container.querySelector('ul ul')).toBeNull();
 });
@@ -372,13 +356,13 @@ it('suppresses repeated model requests and zero summaries while retaining partia
   const row = { ...session, actual_model: 'sample-model', requested: 'sample-model', state: 'done' as const,
     problems: [], commands: { total: 3, failed: 0 }, tokens: { in: 1200, cached: null, out: null } };
   const { rerender } = render(<ConversationGroups rows={[row]} now={data.now} opened={[]}/>);
-  const link = screen.getByRole('link');
+  const link = screen.getByText('sample-model · Claude').closest('.worker-row')!;
   expect(link).toHaveTextContent('≥1.2k tokens');
   expect(link).not.toHaveTextContent('asked');
   expect(screen.queryByText(/0 running|0 with problems|0 failed/)).toBeNull();
   rerender(<ConversationGroups rows={[{ ...row, requested: 'different-model', tokens: null }]} now={data.now} opened={[]}/>);
   expect(screen.getByText('sample-model · Claude')).toHaveAttribute('title', expect.stringContaining('asked different-model'));
-  expect(link).toHaveTextContent('unknown token usage');
+  expect(link).toHaveTextContent('—');
 });
 
 it('shows one state label per shared-clock lane, including opened command evidence', () => {
