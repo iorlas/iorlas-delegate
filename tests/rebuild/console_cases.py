@@ -116,6 +116,22 @@ class Console(unittest.TestCase):
         lines = head.decode().split("\r\n")
         return int(lines[0].split()[1]), dict(line.split(": ", 1) for line in lines[1:]), content
 
+    def test_conversation_metadata_and_spend_identity(self):
+        directory = self.create(owner="Chosen name")
+        self.registry.update(directory, host_session_id="host-reference")
+        row = self.overview()["rows"][0]
+        self.assertEqual(row["owner"], "Chosen name")
+        self.assertNotIn("host_session_id", row)
+        self.assertEqual(self.data.session(directory.name)["host_session_id"], "host-reference")
+        now = datetime(2026, 12, 12, 12).timestamp()
+        base: Session = {"parent_id": "scope-a", "harness": "codex", "model": "same", "created_at": now, "owner": "Same"}
+        rows = [base, Session(base, parent_id="scope-b"), Session(base, owner="New name", created_at=now + 1)]
+        with patch("delegate.console.time.time", return_value=now + 2), patch.object(self.data, "sessions", return_value=rows):
+            groups = self.data.spend(7)["rows"]
+        self.assertEqual(
+            [(r["parent_id"], r["owner_label"], r["sessions"]) for r in groups], [("scope-a", "New name", 2), ("scope-b", "Same", 1)]
+        )
+
     def test_spend_attempts_missing_role_calendar_boundaries_and_cache(self):
         now = datetime(2026, 12, 12, 12).timestamp()
         midnight = datetime(2026, 12, 12).timestamp()
@@ -311,6 +327,7 @@ class Console(unittest.TestCase):
         row = self.overview()["rows"][0]
         expected = set(console.FIELDS) | {
             "owner_label",
+            "owner",
             "stop_requested",
             "last_activity_at",
             "tokens",
@@ -335,6 +352,7 @@ class Console(unittest.TestCase):
         self.assertEqual(row["owner_label"], owner_label(self.registry.status(directory.name)))
         self.assertEqual(row["last_activity_at"], NOW - 200)
         self.assertIsNone(row["tokens"])
+        self.assertIsNone(row["owner"])
         self.assertEqual(row["commands"], {"total": 0, "failed": 0})
         self.write_activity(directory, [command("one", at=NOW - 30, d=5000)])
         self.assertEqual(self.overview()["rows"][0]["last_activity_at"], NOW - 25)

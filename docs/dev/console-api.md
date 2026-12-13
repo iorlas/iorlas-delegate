@@ -6,8 +6,12 @@ The React console (console/, built to console/dist, committed) is the only clien
 - `GET /` and `GET /assets/<file>`: static files from `console/dist` (index.html; hashed assets; correct content types; no directory traversal; `Cache-Control: no-store` for index.html). Missing dist: 503 with a plain message "console not built".
 - `GET /api/ping` -> `{"root": "<data dir>", "version": "<plugin version>"}` (liveness probe used by `reachable()`; cheap).
 - `GET /api/overview` -> `{"now", "root", "quota", "rows", "speed", "issues", "history_truncated", "history_omitted"}`:
-  - `quota`: as `quota.snapshot` gives today (Codex windows, used_percent, resets_at, label) or `null`.
-  - `rows`: every live session (running or launching), plus the newest 500 non-live sessions created in the last 30 days, combined newest first. Row fields: `session_id, parent_id, owner_label, title, state, host, harness, model, actual_model, harness_version, harness_update, requested, effort, role, created_at, started_at, ended_at, stop_requested, last_activity_at, tokens {in, cached, out} | null, usage_incomplete (bool|null), commands {total, failed}, problems [str]`. `title` falls back to the first 60 characters of the brief.
+  - `quota`: as `quota.snapshot` gives today (Codex windows, used, resets_at, label) or `null`.
+  - `rows`: every live session (running or launching), plus the newest 500 non-live sessions created in the last 30 days, combined newest first. Row fields: `session_id, parent_id, owner, owner_label, title, state, host, harness, model, actual_model, harness_version, harness_update, requested, effort, role, created_at, started_at, ended_at, stop_requested, last_activity_at, tokens {in, cached, out} | null, usage_incomplete (bool|null), commands {total, failed}, problems [str]`. `title` falls back to the first 60 characters of the brief.
+  - `parent_id` is the full launching conversation scope, never a worker ID; `unscoped` is unidentified.
+    `owner` is the nullable caller-supplied conversation name; `owner_label` includes generated fallbacks.
+    Group by full launcher ID. Use the newest nonempty explicit name, ordered by creation time then worker ID,
+    with a generated-label fallback. Short IDs start at eight characters and extend until unique.
   - `harness_version`: CLI version string, empty when unknown; `harness_update`: null or `{installed, latest, behind, upgrade, pinned}`
     from the launch readiness check. Unknown versions/commands are null; behind is advisory and never affects admission.
     The session header shows the installed version and pin, or a quiet behind mark for unpinned harnesses,
@@ -25,10 +29,10 @@ The React console (console/, built to console/dist, committed) is the only clien
   - `period_start`: epoch seconds of the first bucket’s local midnight, for filtering session contributors.
   - `calendar_days`: ordered ISO dates (`YYYY-MM-DD`) for every bucket, including empty days, in the server’s local calendar.
     Clients use these keys directly, without browser timezone conversion.
-  - `rows`: `[{"day": "YYYY-MM-DD", "role", "model", "harness", "owner_label", "sessions", "in", "cached", "out", "usage_incomplete", "unknown_sessions"}]`.
+  - `rows`: `[{"day": "YYYY-MM-DD", "role", "model", "harness", "parent_id", "owner_label", "sessions", "in", "cached", "out", "usage_incomplete", "unknown_sessions"}]`.
     Usage is attributed to each attempt's actual model (requested model when unavailable), including failed attempts.
-    Missing role is `unknown`, missing model is `default`; owner uses the overview label. A session counts once per distinct
-    day/role/model/harness/owner group, including when it reports no usage. Repeated attempts in the same group count once.
+    Missing role is `unknown`, missing model is `default`; owner uses the newest explicit conversation name or overview fallback. A session counts once per distinct
+    day/role/model/harness/parent_id group, including when it reports no usage. Repeated attempts in the same group count once.
   - `totals`: `{"in", "cached", "out", "sessions", "usage_incomplete", "unknown_sessions", "top_session_tokens"}`.
     Sessions are distinct across the response; summing group sessions can exceed this count when fallback spans models.
     Client regrouping sums group memberships and labels that limitation.
@@ -49,7 +53,7 @@ The React console (console/, built to console/dist, committed) is the only clien
     Entirely unknown groups and missing ratio operands display `unknown`. Measured zero remains zero (zero denominator: 0%).
   - Tokens only; no currency conversion. The adjacent Codex meter comes from overview and is labeled
     `observed limit use, not cost`, including its observation age. No reserve policy or quota enforcement is inferred.
-- `GET /api/session?id=<32 hex>&after=<n>` -> the row plus `{"brief" (full, max 32000), "answer" (full closing text or ""), "activity": [item...], "next": <int>, "capped": bool, "transcript": {"path"|null, "unavailable"|null}, "session_dir", "attempts": [{"harness", "model", "state", "reason", "tokens": {"in", "cached", "out"}, "usage_incomplete"}], "turns": [{"at","in","cached","out","model","duration","usage_incomplete"}]}`. `activity` items are the parsed activity.jsonl lines after offset `after` (a line index; default 0), each with its line index `n`; `next` is the offset to pass next time (incremental polling; the client appends). Unknown id 404 `{"error": "unknown session"}`; malformed id 400.
+- `GET /api/session?id=<32 hex>&after=<n>` -> the row plus `{"host_session_id" (nullable recorded host reference), "brief" (full, max 32000), "answer" (full closing text or ""), "activity": [item...], "next": <int>, "capped": bool, "transcript": {"path"|null, "unavailable"|null}, "session_dir", "attempts": [{"harness", "model", "state", "reason", "tokens": {"in", "cached", "out"}, "usage_incomplete"}], "turns": [{"at","in","cached","out","model","duration","usage_incomplete"}]}`. `activity` items are the parsed activity.jsonl lines after offset `after` (a line index; default 0), each with its line index `n`; `next` is the offset to pass next time (incremental polling; the client appends). Unknown id 404 `{"error": "unknown session"}`; malformed id 400.
 - `POST /api/stop` `{"session"}` unchanged.
 - No resume route (design decision).
 - Client GET requests have a 10-second deadline, including response body decoding. Failed polls show a Disconnected notice

@@ -1,6 +1,6 @@
 import { styles } from './styles';
 import { Table } from './ui/Table';
-import { duration, stateLabel, stateWord, name, sessionTitle, ownerLabel, reasonLabel, modelDisplay,
+import { duration, stateLabel, stateWord, name, sessionTitle, reasonLabel, modelDisplay,
   plural, exact, exactTime, groupLabel } from './humanize';
 import { Disclosure } from './ui/Disclosure';
 import { Num } from './ui/Num';
@@ -9,7 +9,7 @@ import { CopyButton } from './ui/CopyButton';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Activity, Overview, Session } from './types';
 import { api } from './api';
-import { activityKey, end, failed, live, start, steps } from './model';
+import { activityKey, conversations, end, failed, live, start, steps } from './model';
 import { CommandRow, SafeMarkdown, SessionStrip, Swimlanes, TurnChart, Usage } from './components';
 const Message = memo(function Message({ item }: { item: Activity }) {
   // biome-ignore lint/a11y/noNoninteractiveTabindex: Focus exposes the message copy action.
@@ -34,18 +34,20 @@ function Outcome({ session }: { session: Session }) {
     {session.state !== 'done' && <p>Ask your calling agent to retry or continue.</p>}
   </section>;
 }
-function Info({ session: s, close }: { session: Session; close: () => void }) {
+function Info({ session: s, overview, close }: { session: Session; overview: Overview; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     dialog.current?.showModal();
     return () => { dialog.current?.close(); previous?.focus({ preventScroll: true }); };
   }, []);
+  const conversation = conversations([...overview.rows.filter(row => row.session_id !== s.session_id), s])
+    .find(group => group.workers.some(row => row.session_id === s.session_id))!;
   const fields = {
     Identity: { 'Session ID': <>{s.session_id} <CopyButton text={s.session_id} label="Copy session ID"/></>,
-      'Parent ID': s.parent_id && <><a href={`#/session/${s.parent_id}`} onClick={close}>{s.parent_id}</a>
-        <CopyButton text={s.parent_id} label="Copy parent ID"/></>,
-      Owner: ownerLabel(s.owner_label), Host: s.host, Role: groupLabel(s.role, 'role') },
+      Conversation: conversation.label,
+      'Launcher ID': conversation.id && <>{conversation.id} <CopyButton text={conversation.id} label="Copy launcher ID"/></>,
+      'Recorded name': s.owner, 'Host session ID': s.host_session_id, Host: s.host, Role: groupLabel(s.role, 'role') },
     Execution: { Harness: `${s.harness} ${s.harness_version || '(version unknown)'}`,
       Advisory: s.harness_update?.upgrade || s.harness_update?.pinned
         || (s.harness_update?.behind ? 'Update available' : null),
@@ -240,6 +242,6 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
         <button type="button" onClick={() => {
           if (live(session)) jumpToLatest(true); else { scroller.current!.scrollTop = 0; sticky.current = false; }
         }}>{live(session) ? 'Latest' : 'View result'}</button></div></div>}
-    {info && <Info session={session} close={() => setInfo(false)}/>}
+    {info && <Info session={session} overview={overview} close={() => setInfo(false)}/>}
   </div>;
 }

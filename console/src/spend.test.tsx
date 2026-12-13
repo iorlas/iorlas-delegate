@@ -14,7 +14,7 @@ it('groups reported usage and session memberships by model, role and owner', () 
   expect(models[0]!).toMatchObject({ label: 'codex / sol', in: 2000, cached: 1200, out: 400, sessions: 4 });
   expect(volume(models[0]!)).toBe(2400);
   expect(groupSpend(rows, 'role')[0]!.label).toBe('build');
-  expect(groupSpend(rows, 'owner_label')[0]!.label).toBe('Console work');
+  expect(groupSpend(rows, 'owner_label')[0]!.label).toBe('Console work · 5807c46f-1');
   expect(groupSpend([], 'model')).toEqual([]);
 });
 it('bounds percentages and enumerates local calendar days across month boundaries', () => {
@@ -41,7 +41,7 @@ it('renders a labeled daily chart, cached percentages, quota and grouping contro
   fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'role' } });
   expect(screen.getByRole('rowheader', { name: 'Build' })).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'owner_label' } });
-  expect(screen.getByRole('rowheader', { name: 'Console work' })).toBeInTheDocument();
+  expect(screen.getByRole('rowheader', { name: 'Console work · 5807c46f-1' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '30 days' }));
   await waitFor(() => expect(spend).toHaveBeenLastCalledWith(30, expect.any(AbortSignal)));
   expect(screen.getAllByRole('img')).toHaveLength(2);
@@ -209,4 +209,14 @@ it('distinguishes measured zero from unknown usage and suppresses empty comparis
   fireEvent.click(screen.getByRole('button', { name: '30 days' }));
   expect(await screen.findByText('Token usage is unknown.')).toBeInTheDocument();
   expect(screen.getByRole('img', { name: /2026-12-12:.*unknown tokens/ })).toBeInTheDocument();
+});
+
+it('keeps identically named launchers separate and merges changed names by full scope', () => {
+  const first = { ...fixture.rows[0]!, owner_label: 'Same' };
+  const second = { ...first, parent_id: first.parent_id + 'other' };
+  const renamed = { ...first, owner_label: 'Renamed' };
+  const groups = groupSpend([first, second, renamed], 'owner_label');
+  expect(groups).toHaveLength(2);
+  expect(groups.map(g => g.sessions)).toEqual([first.sessions * 2, first.sessions]);
+  expect(groups[0]!.label).not.toBe(groups[1]!.label);
 });

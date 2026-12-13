@@ -120,8 +120,6 @@ a[aria-label=Watch]{border-color:var(--edge);border-radius:6px;}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;}}
 }
 .worker-row{display:grid;grid-template-columns:148px minmax(0,1fr) 200px 88px 112px 104px;gap:8px;align-items:center;}
-.worker-children{padding-left:0;border-left:0;}.worker-children .worker-title{padding-left:12px;}
-.worker-children .worker-children .worker-title{padding-left:24px;}
 .destinations a{display:flex;align-items:center;border-bottom:2px solid transparent;font-size:14px;}
 .destinations a[aria-current],button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);}
 .bottomnav{display:none;}

@@ -1,10 +1,10 @@
 {
   "session_id": "00000000000000000000000000000005",
-  "parent_id": "00000000000000000000000000000001",
+  "parent_id": "5807c46f-1111-4444-8888-000000000001",
   "owner_label": "Console release",
   "title": "Check CSP and rendering",
   "state": "done",
-  "host": "local-mac",
+  "host": "Claude",
   "harness": "claude",
   "model": "claude-sonnet-4.6",
   "actual_model": "claude-sonnet-4.6",
@@ -215,5 +215,7 @@
       "duration": 90,
       "usage_incomplete": false
     }
-  ]
+  ],
+  "owner": "Console release",
+  "host_session_id": "claude-desktop-example"
 }

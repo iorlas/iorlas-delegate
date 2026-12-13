@@ -133,6 +133,7 @@ def spend_rows(groups: dict[tuple[str, ...], SpendGroup]) -> list[SpendRow]:
                 "model": group["model"],
                 "harness": group["harness"],
                 "owner_label": group["owner_label"],
+                "parent_id": group["parent_id"],
                 "sessions": group["sessions"],
                 "unknown_sessions": len(group["unknown_sessions"]),
                 "in": counts["in"],
@@ -170,7 +171,12 @@ class Data:
         usages = []
         unknown_sessions = set()
         session_volumes = []
-        for session in self.sessions():
+        names = {}
+        ordered = sorted(self.sessions(), key=lambda r: (-r["created_at"], r.get("session_id", "")))
+        for session in ordered:
+            if session.get("owner", "").strip():
+                names.setdefault(session.get("parent_id") or "unscoped", owner_label(session))
+        for session in ordered:
             day = datetime.fromtimestamp(session["created_at"]).date()
             if not since <= day <= today or session["created_at"] > now:
                 continue
@@ -183,7 +189,7 @@ class Data:
                     session.get("role") or "unknown",
                     attempt.get("actual_model") or attempt.get("model") or "default",
                     attempt["harness"],
-                    owner_label(session),
+                    session.get("parent_id") or "unscoped",
                 )
                 row = groups.setdefault(
                     key,
@@ -192,7 +198,8 @@ class Data:
                         "role": key[1],
                         "model": key[2],
                         "harness": key[3],
-                        "owner_label": key[4],
+                        "parent_id": key[4],
+                        "owner_label": names.get(key[4], owner_label(session)),
                         "sessions": 0,
                         "usages": [],
                         "unknown_sessions": set(),
@@ -217,14 +224,13 @@ class Data:
             known = spend_counts(session_values)
             if known["in"] is not None or known["out"] is not None:
                 session_volumes.append((known["in"] or 0) + (known["out"] or 0))
-        rows = spend_rows(groups)
         total = spend_counts(usages)
         return {
             "now": now,
             "days": days,
             "calendar_days": [(since + timedelta(days=i)).isoformat() for i in range(days)],
             "period_start": datetime.combine(since, datetime.min.time()).timestamp(),
-            "rows": rows,
+            "rows": spend_rows(groups),
             "totals": {
                 "in": total["in"],
                 "cached": total["cached"],
@@ -256,6 +262,7 @@ class Data:
         return {
             **cast(ConsoleRow, {key: raw.get(key) for key in FIELDS}),
             "owner_label": owner_label(raw),
+            "owner": raw.get("owner") or None,
             "title": raw.get("title") or self.brief(raw, 60),
             "stop_requested": bool(raw.get("stop_requested")),
             "last_activity_at": summary["last_activity_at"] or raw.get("started_at") or raw["created_at"],
@@ -295,6 +302,7 @@ class Data:
         items, next_line = activity(self.file(raw, "activity.jsonl"), after)
         return {
             **self.row(raw),
+            "host_session_id": raw.get("host_session_id"),
             "brief": self.brief(raw),
             "answer": result.get("summary", {}).get("text") or "",
             "activity": [activity_item(item) for item in items],

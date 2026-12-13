@@ -12,7 +12,8 @@
       "in": 1000,
       "cached": 600,
       "out": 200,
-      "unknown_sessions": 0
+      "unknown_sessions": 0,
+      "parent_id": "5807c46f-1111-4444-8888-000000000001"
     },
     {
       "day": "2026-12-11",
@@ -24,7 +25,8 @@
       "in": 400,
       "cached": 100,
       "out": 100,
-      "unknown_sessions": 0
+      "unknown_sessions": 0,
+      "parent_id": "5807c46f-2111-4444-8888-000000000002"
     },
     {
       "day": "2026-12-12",
@@ -37,7 +39,8 @@
       "cached": null,
       "out": null,
       "usage_incomplete": true,
-      "unknown_sessions": 1
+      "unknown_sessions": 1,
+      "parent_id": "5807c46f-1111-4444-8888-000000000001"
     }
   ],
   "totals": {

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SessionView } from './SessionView';
 import { Ledger } from './Ledger';
@@ -308,4 +308,14 @@ it('retains process uncertainty after the worker reaches a terminal state', asyn
   rerender(<SessionView session={{ ...session, state: 'stopped' }}
     overview={overview} now={overview.now} disconnected={false}/>);
   expect(screen.getByText(/1 process survived: 123/)).toBeVisible();
+});
+
+it('shows launcher identity in Info without routing a launcher ID to a worker', () => {
+  render(<SessionView session={session} overview={overview} now={overview.now} disconnected={false}/>);
+  fireEvent.click(screen.getByRole('button', { name: 'Info' }));
+  const panel = screen.getByRole('dialog', { name: 'Session information' });
+  expect(panel).toHaveTextContent(session.parent_id!);
+  expect(panel).toHaveTextContent(session.host_session_id!);
+  expect(within(panel).getByRole('button', { name: 'Copy launcher ID' })).toBeInTheDocument();
+  expect(panel.querySelector(`a[href="#/session/${session.parent_id}"]`)).toBeNull();
 });

@@ -63,7 +63,7 @@ export function Spend({ overview }: { overview: Overview }) {
         <Range label="Spend period" value={days} onChange={setDays} options={[[7, '7 days'], [30, '30 days']]}/>
         <label><span className="sr-only">Group by</span><select value={by}
           onChange={event => { setBy(event.target.value as Grouping); setSort('Tokens'); }}>
-          <option value="model">Model</option><option value="role">Role</option><option value="owner_label">Owner</option>
+          <option value="model">Model</option><option value="role">Role</option><option value="owner_label">Conversation</option>
         </select></label>
       </div>
     </header>
@@ -106,7 +106,7 @@ export function Spend({ overview }: { overview: Overview }) {
       </section><QuotaLimits quota={overview.quota} now={overview.now} heading="Codex quota"/>
     </div>
     {!!groups.length && <section aria-label="Usage comparison" className="usage">
-      <h2>Tokens by {by === 'owner_label' ? 'owner' : by}</h2>
+      <h2>Tokens by {by === 'owner_label' ? 'conversation' : by}</h2>
       <label className="sort-usage">Sort usage <select value={`${sort}:${ascending}`} onChange={event => {
         const [key, asc] = event.target.value.split(':'); setSort(key!); setAscending(asc === 'true');
       }}>{columns.filter(key => by === 'model' || key !== 'Speed').flatMap(key => [false, true].map(asc =>

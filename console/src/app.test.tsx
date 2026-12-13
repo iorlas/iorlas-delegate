@@ -23,7 +23,7 @@ it('opens old deep links, remembers only the viewed session, and updates title a
   expect(screen.getByRole('main')).toHaveFocus();
   expect(await screen.findAllByText('v9.8.7-test')).toHaveLength(1);
   act(() => { location.hash = '#/'; fireEvent(window, new HashChangeEvent('hashchange')); });
-  expect(await screen.findByRole('heading', { name: '4 active' })).toBeInTheDocument();
+  expect(await screen.findByText('4 workers in 1 conversation')).toBeInTheDocument();
   expect(screen.getAllByRole('link', { name: 'Overview' })[0]!).toHaveAttribute('aria-current', 'page');
 });
 it('uses hash routes for unknown sessions and rejects malformed IDs without detail fetches', async () => {
@@ -79,22 +79,22 @@ it('shows elapsed stale time in the Disconnected notice and clears it after reco
   } finally { unmount(); vi.useRealTimers(); }
 });
 
-it('shows distinct review workers, known active usage, recent outcomes and collapsed timing', () => {
+it('keeps recent outcomes in their conversations with clear worker counts', () => {
   const running = overview.rows.filter(row => ['running', 'launching'].includes(row.state));
   const { rerender } = render(<OverviewPage data={overview} running={running} now={overview.now + 3} opened={[]}/>);
-  expect(screen.getByRole('heading', { name: '4 active' })).toBeInTheDocument();
+  expect(screen.getByText('4 workers in 1 conversation')).toBeInTheDocument();
   expect(screen.getByText('1 needs review')).toBeInTheDocument();
-  expect(screen.getByText(/active tokens/)).toHaveTextContent('≥257.6k active tokens · 1 unknown');
   const workers = screen.getByRole('region', { name: 'Current workers' });
-  expect(within(workers).getAllByLabelText('Elapsed')).toHaveLength(4);
-  expect(within(workers).getAllByRole('link')).toHaveLength(4);
-  const recent = screen.getByRole('region', { name: 'Recently ended' });
-  expect(within(recent).getAllByRole('link').slice(1).map(a => a.textContent)).toEqual([
-    expect.stringContaining('Extract token events'), expect.stringContaining('Check CSP'), expect.stringContaining('Validate network'),
-  ]);
+  expect(within(workers).getAllByLabelText('Elapsed')).toHaveLength(7);
+  expect(within(workers).getAllByRole('link')).toHaveLength(7);
+  const group = screen.getByRole('group', { name: /Conversation Console release 5807c46f-1/ });
+  const links = within(group).getAllByRole('link');
+  expect(links.slice(0, 4).every(a => !a.textContent?.includes('Finished'))).toBe(true);
+  expect(links).toHaveLength(7);
+  expect(screen.queryByRole('region', { name: 'Recently ended' })).toBeNull();
   expect(screen.getByText('Compare timing').closest('details')).not.toHaveAttribute('open');
   rerender(<OverviewPage data={{ ...overview, rows: [], issues: [] }} running={[]} now={overview.now} opened={[]}/>);
-  expect(screen.getByText('Nothing running')).toBeInTheDocument();
+  expect(screen.getByText('No active workers')).toBeInTheDocument();
   expect(screen.getByText('Ask your agent to delegate a task.')).toBeInTheDocument();
 });
 
@@ -119,7 +119,7 @@ it('persists compact density and restores it on remount', async () => {
   first.unmount();
   render(<App/>);
   expect(screen.getByLabelText('Density')).toHaveValue('compact');
-  await screen.findByRole('heading', { name: '4 active' });
+  await screen.findByText('4 workers in 1 conversation');
 });
 
 it('resolves system theme changes and preserves an explicit saved preference', async () => {
@@ -138,7 +138,7 @@ it('resolves system theme changes and preserves an explicit saved preference', a
     expect(localStorage.getItem('delegate.theme')).toBe('light');
     act(() => query.dispatchEvent(new Event('change')));
     expect(document.documentElement).toHaveAttribute('data-theme', 'light');
-    await screen.findByRole('heading', { name: '4 active' });
+    await screen.findByText('4 workers in 1 conversation');
   } finally { unmount(); vi.unstubAllGlobals(); localStorage.removeItem('delegate.theme'); }
 });
 
@@ -177,10 +177,10 @@ it('returns to History with filters, scroll and the opened worker focus restored
   expect(screen.queryByLabelText('Unopened problem')).toBeNull();
 });
 
-it('keeps active usage a lower bound when every worker has known but incomplete counts', () => {
-  const running = overview.rows.slice(0, 2).map(row => ({ ...row, tokens: { in: 100, out: 20, cached: 80 },
-    usage_incomplete: true }));
+it('excludes unidentified launchers from known conversation counts', () => {
+  const running = overview.rows.filter(row => ['running', 'launching'].includes(row.state))
+    .map(row => ({ ...row, parent_id: 'unscoped' }));
   render(<OverviewPage data={{ ...overview, rows: running }} running={running} now={overview.now} opened={[]}/>);
-  expect(screen.getByText(/active tokens/)).toHaveTextContent('≥240 active tokens');
-  expect(screen.getByText(/active tokens/)).not.toHaveTextContent('unknown');
+  expect(screen.getByText('4 workers in 0 conversations')).toBeInTheDocument();
+  expect(screen.getByText('Unidentified launcher')).toBeInTheDocument();
 });
