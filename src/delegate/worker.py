@@ -12,17 +12,17 @@ import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, replace
 from pathlib import Path
-from typing import Literal, cast, override
+from typing import Literal, cast
 
 import any_agent as agent
-from any_agent.activity import Timeline, encode
+from any_agent.activity import Timeline
 from any_agent.classify import UnsupportedModel
-from any_agent.events import HarnessEvent, Msg
 from any_agent.procs import Worker
 from child_env import scrub
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
 from . import evidence, git, harnesses, policy, routing
+from .activity import ActivitySink
 from .environment import LAUNCHER_ENV, without_launcher_env, worktree_env
 from .process import invoke
 from .records import Outcome, SavedSummary, Stopped, StoppedProcess, StopReport
@@ -57,39 +57,6 @@ def spawn(request: Request) -> str:
         registry.update(directory, state="unknown", launch_error=str(exc))
         raise
     return directory.name
-
-
-class ActivitySink(agent.NullSink):
-    def __init__(self, registry: Registry, directory: Path, attempt: str, cap: int) -> None:
-        self.path = registry.file(directory, "activity.jsonl")
-        self.timeline = Timeline(scope=attempt + ":", output_cap=1500)
-        self.cap = cap
-        self.size = 0
-        self.capped = False
-        self.errors: list[str] = []
-        self.final_text = ""
-        self.mutex = threading.Lock()
-        self.path.touch(mode=0o600)
-
-    @override
-    def feed(self, e: HarnessEvent) -> None:
-        # Pump callbacks must never raise. Persistence trouble is carried in the result.
-        with self.mutex:
-            if isinstance(e, Msg) and e.final and e.text:
-                self.final_text = e.text
-            try:
-                for item in self.timeline.add(e, time.time()):
-                    line = (encode(item) + "\n").encode()
-                    if self.size + len(line) > self.cap:
-                        self.capped = True
-                        continue
-                    with self.path.open("ab") as output:
-                        output.write(line)
-                        output.flush()
-                    self.size += len(line)
-            except Exception as exc:
-                if not self.errors:
-                    self.errors.append(str(exc))
 
 
 def attempt_result(final: agent.AttemptResult, guard: policy.Filter, version: str) -> Session:
@@ -153,15 +120,21 @@ def model_effort(harness: agent.Harness, model: str, effort: str) -> str:
 
 def launch_spec(harness: agent.Harness, request: Request, state: Session, env: dict[str, str], exe: str, brief: str) -> agent.LaunchSpec:
     extras = policy.inputs(request)
+    pin = policy.brief_instruction(request.brief)
     spec = harness.launch_spec(
         agent.LaunchInputs(
             exe=exe,
             cwd=request.cwd,
             model=request.model,
             effort=model_effort(harness, request.model, request.effort),
-            prompt=policy.RULES + policy.instructions(request.cwd, request.write) + "\n" + brief,
+            prompt=policy.RULES
+            + policy.instructions(request.cwd, request.write)
+            + "\n"
+            + brief
+            + ("\n" + pin if request.harness not in {"codex", "claude", "pi"} else ""),
+            system=pin,
             env=env,
-            session=state["attempt_id"],
+            session=str(uuid.UUID(state["attempt_id"])) if request.harness == "claude" and not request.resume else state["attempt_id"],
             write=request.write,
             sandbox=request.sandbox,
             resume=request.resume,
@@ -170,6 +143,8 @@ def launch_spec(harness: agent.Harness, request: Request, state: Session, env: d
             settings=extras.get("settings", ""),
         )
     )
+    if request.harness == "codex":
+        spec.argv[1:1] = ["-c", "developer_instructions=" + json.dumps(pin)]
     # Claude/OpenCode still emit empty model/effort flags; keep their native defaults.
     for flag, value in (("-m", request.model), ("--model", request.model), ("--variant", request.effort), ("--effort", request.effort)):
         if not value and flag in spec.argv:

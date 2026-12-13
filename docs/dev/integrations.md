@@ -8,6 +8,11 @@ At each launch, harness `effort_levels(model)` validates role effort against kno
 Unknown capabilities pass through. Known capabilities use the nearest offered low/medium/high level; ties prefer lower effort.
 Vendor-only levels are never selected for roles; a known list with no role level fails before launch.
 `policy.instructions(cwd, write)` appends the role's output contract after project instructions.
+Workers receive an absolute saved-brief reference to reread after compaction and before final delivery, checking acceptance criteria
+and WHAT ELSE. Codex pins it in `developer_instructions`, Claude/Pi in the system prompt, OpenCode in the task prompt.
+Resume with new instructions retains a reference to the prior saved brief.
+Codex uses `CodexAccess.compaction_token_limit=250_000` for fresh and resumed attempts; its model context window stays native.
+Fresh Claude launches format the internal attempt UUID with dashes for the vendor; stored internal ids and resume refs are unchanged.
 Installed, supported, login-ready models qualify; Pi instead admits an exact CLI pin with provider login unverified.
 DeepSeek also requires the exact zero-price model check. Release evidence uses any-agent’s bounded public lookup
 and one-hour cache (including offline misses); it never changes admission.
@@ -86,7 +91,10 @@ Any-agent's `command_exit` computes typed command meanings from full command/out
 its `Timeline` persists `CommandReason` values, including benign `no_match`, `differs` and `false`.
 Delegate decodes activities and uses `fold_commands` to retain the latest finished record per scoped attempt id;
 id-less records remain distinct. `Activity.exit_meaning.kind` determines failures without reinterpreting stored tails.
-The console exposes the recorded reason unchanged. Delegate owns diagnostic prose, persistence and retention.
+The console exposes the recorded reason unchanged. Delegate owns diagnostic prose, persistence and retention. Import failures with `No module named` or
+`ModuleNotFoundError` render as `Python module unavailable: X`; absent executables retain `missing tool`.
+Activity strings are redacted through `activity.redact` before truncation/persistence and at the shared JSONL read boundary,
+covering console display and JSON export of older records. See [manual stored-activity scrub](activity-redaction.md).
 At finish, recorded command evidence produces up to five diagnostic `problems` strings in `result.json`,
 without changing `done` to `failed`.
 Codex stream policy adds one `command policy findings: ...` summary per run, independently of that cap. Findings are deduplicated across

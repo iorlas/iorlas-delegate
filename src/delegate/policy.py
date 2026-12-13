@@ -26,8 +26,11 @@ SECRET_RE = re.compile(
 )
 
 READ_ONLY_HELP = (
-    "this step is read-only: Bash allows only reading commands (git diff/log/show/status/blame/grep/ls-files, rg, grep, cat, "
-    "head, tail, ls, find without -exec/-delete, sed without -i, wc, sort, diff, jq), no output redirection or writes in $(...)."
+    "this step is read-only: use cat, rg, jq, head/tail, ls, wc, sort, diff, print-only sed, "
+    "git diff/log/show/status/blame/grep/ls-files or find without -exec/-delete. "
+    "find -exec/-delete, writes and output redirects are denied to prevent arbitrary execution or mutation; "
+    "substitutions must also be read-only. "
+    "Stopping foreign processes is denied because only worker-owned processes may be stopped."
 )
 
 
@@ -189,6 +192,13 @@ def instructions(cwd: str, write: bool) -> str:
     return "".join(parts)
 
 
+def brief_instruction(brief: str) -> str:
+    return (
+        f"After any context compaction and before the final answer, reread {Path(brief).resolve()} "
+        "and re-check acceptance criteria and WHAT ELSE."
+    )
+
+
 class Extras(TypedDict, total=False):
     access_policy: agent.AccessPolicy
     access: list[str]
@@ -205,6 +215,7 @@ def inputs(request: Request) -> Extras:
                 approval=agent.CodexApproval.NEVER,
                 ignore_user_config=True,
                 ignore_rules=True,
+                compaction_token_limit=250_000,
                 network=False if request.sandbox == "workspace-write" else None,
                 policy_hook=PolicyHook(
                     command=(sys.executable, str(Path(__file__).resolve()), "--codex", *(() if request.write else ("--read-only",))),
