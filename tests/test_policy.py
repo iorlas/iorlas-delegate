@@ -80,25 +80,35 @@ class Policy(unittest.TestCase):
         write_access = policy.inputs(write)["access_policy"]
         if not (isinstance(write_access, CodexAccess)):
             raise AssertionError
-        self.assertFalse(write_access.network)
+        self.assertEqual(write_access.sandbox, "danger-full-access")
+        self.assertIsNone(write_access.network)
+        sandboxed = policy.inputs(replace(write, sandbox="workspace-write"))["access_policy"]
+        self.assertIsInstance(sandboxed, CodexAccess)
+        if not isinstance(sandboxed, CodexAccess):
+            raise AssertionError
+        self.assertIs(sandboxed.network, False)
         claude = Request("claude", "", "", ".", "")
         self.assertIn("PreToolUse", json.loads(policy.inputs(claude)["settings"])["hooks"])
 
     def test_codex_role_access_reaches_new_and_resumed_launches(self):
-        for role in routing.ROLES:
-            request = routing.apply(Request("", "", "", str(Path.home()), "", role=role), routing.CATALOG["sol"])
-            for resume in (None, "saved-ref"):
-                harness = harnesses.make("codex", {})
-                self.addCleanup(harness.cleanup)
-                spec = worker.launch_spec(harness, replace(request, resume=resume), {"attempt_id": "a"}, {}, "codex", "brief")
-                self.assertEqual(request.write, role == "build")
-                sandbox = "workspace-write" if request.write else "read-only"
-                if resume:
-                    self.assertIn(f'sandbox_mode="{sandbox}"', spec.argv)
-                else:
-                    self.assertEqual(spec.argv[spec.argv.index("-s") + 1], sandbox)
-                self.assertIn('approval_policy="never"', spec.argv)
-                self.assertEqual(any("sandbox_workspace_write.network_access" in arg for arg in spec.argv), request.write)
+        for mode, build_sandbox in (("open", "danger-full-access"), ("sandboxed", "workspace-write")):
+            with patch("delegate.routing.sandbox", return_value={"codex": mode}):
+                for role in routing.ROLES:
+                    request = routing.apply(Request("", "", "", str(Path.home()), "", role=role), routing.CATALOG["sol"])
+                    for resume in (None, "saved-ref"):
+                        harness = harnesses.make("codex", {})
+                        self.addCleanup(harness.cleanup)
+                        spec = worker.launch_spec(harness, replace(request, resume=resume), {"attempt_id": "a"}, {}, "codex", "brief")
+                        self.assertEqual(request.write, role == "build")
+                        sandbox = build_sandbox if request.write else "read-only"
+                        if resume:
+                            self.assertIn(f'sandbox_mode="{sandbox}"', spec.argv)
+                        else:
+                            self.assertEqual(spec.argv[spec.argv.index("-s") + 1], sandbox)
+                        self.assertIn('approval_policy="never"', spec.argv)
+                        self.assertEqual(
+                            any("sandbox_workspace_write.network_access" in arg for arg in spec.argv), sandbox == "workspace-write"
+                        )
 
     def test_stream_policy_retains_secret_text_checks_and_filters_tools(self):
         secret_command = "cat ~/" + ".s" + "sh/private-key"
