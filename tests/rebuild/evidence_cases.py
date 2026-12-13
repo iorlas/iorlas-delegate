@@ -106,7 +106,8 @@ class Evidence(unittest.TestCase):
             sink.feed(events.Cmd(id="cmd", text=text))
             sink.feed(events.CmdEnd(id="cmd", text=text, exit=1, out=""))
         records = self.registry.activity(self.directory.name)
-        self.assertNotIn("make", str(records[1]["t"]))
+        self.assertTrue(str(records[1]["t"]).endswith(" && make"))
+        self.assertLessEqual(len(str(records[1]["t"])), 600)
         self.assertEqual(records[1]["reason"], "failed")
         self.assertEqual(evidence.problems(records), ["2 of 2 commands failed"])
         summary = console.activity_summary(sink.path, console.stamp(sink.path))
@@ -121,7 +122,7 @@ class Evidence(unittest.TestCase):
             command(id="same", reason="denied"),
             command(reason="denied"),
             command(reason="crashed"),
-            command("python -m playwright", reason="missing_tool", out="No module named 'playwright'"),
+            command("python -m playwright", reason="missing_module", module="playwright"),
             command(reason="missing_file"),
             command(reason="network"),
             {"k": "message", "t": "permission denied"},

@@ -73,7 +73,7 @@ class ActivitySink(agent.NullSink):
                     record = item
                     if isinstance(e, ev.CmdEnd):
                         meaning = command_exit(e.text, e.exit, e.out)
-                        record = replace(item, reason=meaning.reason if meaning else None)
+                        record = replace(item, reason=meaning.reason if meaning else None, module=meaning.module if meaning else None)
                     line = (encode(record) + "\n").encode()
                     if self.size + len(line) > self.cap:
                         self.capped = True

@@ -78,7 +78,7 @@ class Hardening(unittest.TestCase):
         self.assertNotIn("SYNTHETIC", stored)
         self.assertNotIn("No module named synthetic", stored)
         commands = evidence.finished_commands(registry.activity(directory.name))
-        self.assertEqual(commands[-1].reason, CommandReason.MISSING_TOOL)
+        self.assertEqual(commands[-1].reason, CommandReason.MISSING_MODULE)
         self.assertFalse(sink.errors)
 
     def test_claude_fresh_uuid_and_unchanged_resume_reference(self):
@@ -113,10 +113,39 @@ class Hardening(unittest.TestCase):
             self.assertIn("acceptance criteria and WHAT ELSE", pin)
 
     def test_module_import_diagnostics(self):
-        for output, name in (
-            ("ModuleNotFoundError: No module named 'hermetic'", "hermetic"),
-            ("python: No module named PIL", "PIL"),
-            ("ModuleNotFoundError", "unknown"),
+        for name in (
+            "hermetic",
+            "PIL",
+            None,
         ):
-            item = {"k": "command", "s": "finished", "at": 1, "t": "python -m unittest", "reason": "missing_tool", "out": output}
-            self.assertEqual(evidence.problems([item]), ["1 of 1 commands failed", "Python module unavailable: " + name])
+            item = {"k": "command", "s": "finished", "at": 1, "t": "python -m unittest", "reason": "missing_module", "module": name}
+            self.assertEqual(evidence.problems([item]), ["1 of 1 commands failed", "Python module unavailable: " + (name or "unknown")])
+
+    def test_typed_module_and_command_ends_round_trip(self):
+        brief = Path.home() / "brief"
+        brief.write_text("test")
+        registry = Registry("synthetic-parent")
+        directory = registry.create(Request("codex", "", "", str(Path.home()), str(brief)))
+        sink = worker.ActivitySink(registry, directory, "attempt", 10000)
+        command = "python - <<'PY'\n" + "print('padding')\n" * 100 + "raise RuntimeError('final fragment')\nPY"
+        output = "ModuleNotFoundError: No module named 'hermetic'\n" + "padding\n" * 500
+        sink.feed(CmdEnd(id="a", text=command, exit=1, out=output))
+        self.assertFalse(sink.errors)
+        raw = registry.activity(directory.name)[0]
+        item = evidence.finished_commands([raw])[0]
+        self.assertEqual(item.module, "hermetic")
+        if item.exit_meaning is None:
+            self.fail("missing exit meaning")
+        self.assertEqual(item.exit_meaning.module, "hermetic")
+        self.assertLessEqual(len(item.text), 600)
+        self.assertTrue(item.text.startswith("python -"))
+        self.assertTrue(item.text.endswith("raise RuntimeError('final fragment')\nPY"))
+        if item.output is None:
+            self.fail("missing output tail")
+        self.assertNotIn("hermetic", item.output)
+        shown = console.activity_item(raw)
+        self.assertEqual(shown["module"], "hermetic")
+        self.assertEqual(shown["reason"], "missing_module")
+        self.assertEqual(evidence.problems([raw])[-1], "Python module unavailable: hermetic")
+        raw.update(reason="missing_tool", out="No module named incidental")
+        self.assertNotIn("Python module unavailable: incidental", evidence.problems([raw]))
