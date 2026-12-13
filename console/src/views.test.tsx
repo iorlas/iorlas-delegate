@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SessionView } from './SessionView';
 import { Ledger } from './Ledger';
 import { TimelineDefinitions } from './components';
@@ -8,12 +8,18 @@ import type { Overview, Session } from './types';
 import overviewFixture from '../fixtures/overview.json';
 import sessionFixture from '../fixtures/session.json';
 const overview = overviewFixture as Overview, session = sessionFixture as Session;
+beforeEach(() => {
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true; this.querySelector<HTMLElement>('button')?.focus();
+  };
+});
 afterEach(() => { vi.restoreAllMocks(); window.getSelection()?.removeAllRanges(); });
 it('shows silence honestly, stops safely, and disables Stop while disconnected', async () => {
   const stop = vi.spyOn(api, 'stop').mockResolvedValue({ survivors: [], uncertain: true });
   const running = { ...session, state: 'running' as const, ended_at: null, last_activity_at: overview.now - 180 };
   const { rerender } = render(<SessionView session={running} overview={overview} now={overview.now} disconnected={false}/>);
-  expect(screen.getByText(/3 min ago/)).toBeInTheDocument();
+  expect(screen.getByText(/No activity for 3 min/)).toBeInTheDocument();
   expect(screen.queryByText(/thinking/i)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
   expect(await screen.findByText('Stop sent, but the processes could not be verified.')).toBeInTheDocument();
@@ -28,7 +34,7 @@ it('keeps focused command cards, selection and scroll across polling updates; En
   const scroll = container.querySelector('.conversation') as HTMLElement;
   Object.defineProperties(scroll, { scrollHeight: { configurable: true, value: 2000 }, clientHeight: { configurable: true, value: 500 } });
   scroll.scrollTop = 100; fireEvent.scroll(scroll);
-  expect(screen.getByRole('button', { name: /Jump to latest/ })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /View result/ })).toBeInTheDocument();
   const summary = container.querySelector('.command summary') as HTMLElement;
   summary.focus();
   const text = container.querySelector('.message .markdown')!.firstChild!;
@@ -66,8 +72,8 @@ it('opens finished stories at the top, shows the closing answer once, and warns 
   const scroll = container.querySelector('.conversation')!;
   expect(scroll.scrollTop).toBe(0);
   expect(screen.getAllByText('Final unique answer')).toHaveLength(1);
-  expect(screen.getByText('Finished with notes')).toBeInTheDocument();
-  expect(screen.getByText('Additional observations').closest('details')).toHaveTextContent('Review needed');
+  expect(screen.getByText('Finished with notes', { selector: 'span' })).toBeInTheDocument();
+  expect(screen.getAllByText('Review needed')).toHaveLength(1);
   rerender(<SessionView session={{ ...done, next: done.next + 1 }}
     overview={overview} now={overview.now} disconnected={false}/>);
   expect(scroll.scrollTop).toBe(0);
@@ -127,7 +133,7 @@ it('places finished answers and failure recovery before the brief and activity',
     overview={overview} now={overview.now} disconnected={false}/>);
   expect(reading.firstElementChild).toHaveTextContent('Recorded failure reason');
   expect(screen.getAllByText('Recorded failure reason')).toHaveLength(1);
-  expect(reading.firstElementChild).toHaveTextContent('ask your calling agent to retry or continue');
+  expect(reading.firstElementChild).toHaveTextContent('Ask your calling agent to retry or continue');
 });
 
 it('preserves live reading position, focus and selection through appended activity and completion', () => {
@@ -138,6 +144,10 @@ it('preserves live reading position, focus and selection through appended activi
   Object.defineProperties(scroll, { scrollHeight: { configurable: true, value: 2000 }, clientHeight: { value: 500 } });
   const card = container.querySelector('.command')!;
   // The first visible card is the scroll anchor; completion inserts an outcome above it.
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const after = [...container.querySelectorAll('.command, .message')].indexOf(this) > 0;
+    return { top: after ? 1000 : -100, bottom: after ? 1100 : -1 } as DOMRect;
+  });
   vi.spyOn(card, 'getBoundingClientRect').mockReturnValue({ top: 20, bottom: 100 } as DOMRect);
   scroll.scrollTop = 100; fireEvent.scroll(scroll);
   const summary = card.querySelector('summary')!; summary.focus();
@@ -170,6 +180,7 @@ it('follows appended live activity only while the reader is at the bottom', () =
   rerender(<SessionView session={{ ...running, next: running.next + 1, activity: [...running.activity] }}
     overview={overview} now={overview.now} disconnected={false}/>);
   expect(scroll.scrollTop).toBe(2300);
+  expect(screen.getByText('0 new records')).toBeVisible();
 });
 
 it('resolves delayed command links, highlights and focuses once across subsequent polls', () => {
@@ -230,51 +241,68 @@ it('keeps the full session ID in copyable details and uses a sentence when its t
   expect(screen.getByRole('banner')).not.toHaveTextContent(session.session_id);
   fireEvent.click(screen.getByRole('button', { name: 'Info' }));
   expect(screen.getByRole('button', { name: 'Copy session ID' })).toBeVisible();
-  expect(screen.getByRole('region', { name: 'Session information' })).toHaveTextContent(session.session_id);
+  expect(screen.getByRole('dialog', { name: 'Session information' })).toHaveTextContent(session.session_id);
 });
 
-it('reveals offscreen Info from the live tail and keeps it visible across incoming activity', () => {
-  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(2000);
-  let panelTop = -1130;
-  const bounds = HTMLElement.prototype.getBoundingClientRect;
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-    return this.getAttribute('aria-label') === 'Session information'
-      ? { top: panelTop, bottom: panelTop + 450 } as DOMRect : bounds.call(this);
-  });
-  const reveal = vi.fn(function (this: HTMLElement) {
-    expect(this.getBoundingClientRect().top).toBeLessThan(0);
-    panelTop = 0;
-    this.closest('.conversation')!.scrollTop = 870;
-  });
-  const original = HTMLElement.prototype.scrollIntoView;
-  HTMLElement.prototype.scrollIntoView = reveal;
-  try {
-    const running = { ...session, state: 'running' as const, answer: '', ended_at: null };
-    const { container, rerender } = render(<SessionView session={running}
-      overview={overview} now={overview.now} disconnected={false}/>);
-    const scroll = container.querySelector('.conversation')!;
-    expect(scroll.scrollTop).toBe(2000);
-    fireEvent.click(screen.getByRole('button', { name: 'Info' }));
-    const panel = screen.getByRole('region', { name: 'Session information' });
-    expect(reveal).toHaveBeenCalledWith({ block: 'start', behavior: 'instant' });
-    expect(panel.getBoundingClientRect().top).toBe(0);
-    expect(panel).toHaveFocus();
-    expect(screen.getByRole('button', { name: 'Copy session ID' })).toBeVisible();
-    rerender(<SessionView session={{ ...running, next: running.next + 1, activity: [...running.activity] }}
-      overview={overview} now={overview.now + 2} disconnected={false}/>);
-    expect(scroll.scrollTop).toBe(870);
-    expect(panel).toHaveFocus();
-    fireEvent.click(screen.getByRole('button', { name: 'Info' }));
-    expect(screen.queryByRole('region', { name: 'Session information' })).toBeNull();
-    expect(reveal).toHaveBeenCalledOnce();
-  } finally { HTMLElement.prototype.scrollIntoView = original; }
+it('opens modal Info without moving the record, suspends shortcuts and returns focus', () => {
+  const running = { ...session, state: 'running' as const, answer: '', ended_at: null };
+  const { container, rerender } = render(<SessionView session={running}
+    overview={overview} now={overview.now} disconnected={false}/>);
+  const scroll = container.querySelector<HTMLElement>('.conversation')!;
+  scroll.scrollTop = 870; fireEvent.scroll(scroll);
+  const info = screen.getByRole('button', { name: 'Info' }); info.focus(); fireEvent.click(info);
+  const panel = screen.getByRole('dialog', { name: 'Session information' });
+  expect(panel).toHaveAttribute('open'); expect(panel).not.toContainElement(scroll);
+  expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+  fireEvent.keyDown(window, { key: 'j' });
+  expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+  rerender(<SessionView session={{ ...running, next: running.next + 1, activity: [...running.activity] }}
+    overview={overview} now={overview.now + 2} disconnected={false}/>);
+  expect(scroll.scrollTop).toBe(870);
+  fireEvent(panel, new Event('close'));
+  expect(screen.queryByRole('dialog')).toBeNull(); expect(info).toHaveFocus();
+  fireEvent.click(info); fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(info).toHaveFocus();
 });
 
 it('keeps secondary analytics in Metrics before the activity reading tail', () => {
   const { container } = render(<SessionView session={session} overview={overview} now={overview.now} disconnected={false}/>);
-  const metrics = screen.getByText('Metrics').closest('details')!;
+  const metrics = screen.getByText('Timing and metrics').closest('details')!;
   expect(metrics).not.toHaveAttribute('open');
   expect(metrics).toContainElement(screen.getByRole('heading', { name: 'Turn speed', hidden: true }));
-  expect(metrics).toContainElement(container.querySelector('footer'));
+  expect(metrics).toContainElement(container.querySelector('.session-strip'));
   expect(metrics.compareDocumentPosition(screen.getByRole('region', { name: 'Activity story' })) & 4).toBe(4);
+});
+
+it('reserves a follow bar, counts new records while paused, and offers the confirmed result', async () => {
+  const stop = vi.spyOn(api, 'stop').mockResolvedValue({ survivors: [], uncertain: false });
+  const running = { ...session, state: 'running' as const, ended_at: null, answer: '' };
+  const { container, rerender } = render(<SessionView session={running}
+    overview={overview} now={overview.now} disconnected={false}/>);
+  const scroll = container.querySelector<HTMLElement>('.conversation')!;
+  const bar = container.querySelector('.session-follow')!;
+  expect(scroll.nextElementSibling).toBe(bar); expect(bar.className).not.toMatch(/absolute|fixed/);
+  Object.defineProperties(scroll, { scrollHeight: { value: 2000 }, clientHeight: { value: 500 } });
+  scroll.scrollTop = 100; fireEvent.scroll(scroll);
+  rerender(<SessionView session={{ ...running, next: running.next + 3 }}
+    overview={overview} now={overview.now} disconnected={false}/>);
+  expect(bar).toHaveTextContent('3 new records'); expect(screen.getByRole('button', { name: 'Latest' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sending stop…' }));
+  await screen.findByText('Stop sent. Waiting for the worker to end.'); expect(stop).toHaveBeenCalledTimes(1);
+  rerender(<SessionView session={{ ...running, state: 'stopped', answer: 'Partial work' }}
+    overview={overview} now={overview.now} disconnected={false}/>);
+  expect(screen.queryByText(/Waiting for the worker/)).toBeNull();
+  expect(screen.getByRole('heading', { name: 'Recorded answer' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'View result' })); expect(scroll.scrollTop).toBe(0);
+});
+it('retains process uncertainty after the worker reaches a terminal state', async () => {
+  vi.spyOn(api, 'stop').mockResolvedValue({ survivors: [123], uncertain: false });
+  const { rerender } = render(<SessionView session={{ ...session, state: 'running' }}
+    overview={overview} now={overview.now} disconnected={false}/>);
+  fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+  await screen.findByText(/1 process survived: 123/);
+  rerender(<SessionView session={{ ...session, state: 'stopped' }}
+    overview={overview} now={overview.now} disconnected={false}/>);
+  expect(screen.getByText(/1 process survived: 123/)).toBeVisible();
 });

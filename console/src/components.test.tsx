@@ -3,7 +3,7 @@ import { CopyButton } from './ui/CopyButton';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  CommandCard, History, Issues, SessionRow, Metrics, QuotaLimits, SafeMarkdown, SessionTree, Swimlanes, Timeline, Tokens, TurnChart,
+  CommandRow, History, Issues, SessionRow, Metrics, QuotaLimits, SafeMarkdown, SessionTree, Swimlanes, Timeline, Tokens, TurnChart,
 } from './components';
 import { markOpened, readOpened, useOpened } from './storage';
 import overviewFixture from '../fixtures/overview.json';
@@ -28,9 +28,9 @@ describe('inert Markdown', () => {
     expect(screen.getByRole('link', { name: 'Evidence' })).toHaveAttribute('target', '_blank');
   });
 });
-describe('command cards', () => {
+describe('command rows', () => {
   it('opens a failed card with OUTPUT, reason and cut note, not the command repeated in its output', () => {
-    const { container } = render(<CommandCard item={{ ...base, cut: true }} offset={90}/>);
+    const { container } = render(<CommandRow item={{ ...base, cut: true }} offset={90}/>);
     expect(container.querySelector('details')).toHaveAttribute('open');
     expect(container.querySelector('summary')).toHaveTextContent('COMMAND HEADER');
     expect(container.querySelector('pre')).toHaveTextContent('ACTUAL OUTPUT');
@@ -39,23 +39,23 @@ describe('command cards', () => {
     expect(screen.getByLabelText(/did not succeed/)).toBeInTheDocument();
   });
   it.each(['no_match', 'differs', 'false'] as const)('marks %s as neutral despite exit 1, and keeps it collapsed', reason => {
-    const { container } = render(<CommandCard item={{ ...base, reason, x: 1 }} offset={90}/>);
+    const { container } = render(<CommandRow item={{ ...base, reason, x: 1 }} offset={90}/>);
     expect(container.querySelector('details')).not.toHaveAttribute('open');
     expect(screen.getByLabelText(reasonLabel(reason))).toBeInTheDocument();
     expect(screen.queryByText('Failed')).toBeNull();
   });
   it('shows missing output and unknown exit honestly; successful cards are collapsed', () => {
-    const { container, rerender } = render(<CommandCard item={{ ...base, o: undefined, x: null, reason: undefined }} offset={90}/>);
+    const { container, rerender } = render(<CommandRow item={{ ...base, o: undefined, x: null, reason: undefined }} offset={90}/>);
     expect(container.querySelector('pre')).toHaveTextContent('No output was recorded.');
     expect(screen.getByText('exit unknown')).toBeInTheDocument();
-    rerender(<CommandCard item={{ ...base, reason: 'ok', x: 0 }} offset={90}/>);
+    rerender(<CommandRow item={{ ...base, reason: 'ok', x: 0 }} offset={90}/>);
     expect(screen.queryByText('Failed')).toBeNull();
   });
   it('keeps a user-opened card and its focused summary across a poll update', () => {
-    const { container, rerender } = render(<CommandCard item={{ ...base, reason: 'ok' }} offset={90}/>);
+    const { container, rerender } = render(<CommandRow item={{ ...base, reason: 'ok' }} offset={90}/>);
     const details = container.querySelector('details')!; const summary = container.querySelector('summary')!;
     details.open = true; fireEvent(details, new Event('toggle')); summary.focus();
-    rerender(<CommandCard item={{ ...base, reason: 'ok', o: 'new tail' }} offset={90}/>);
+    rerender(<CommandRow item={{ ...base, reason: 'ok', o: 'new tail' }} offset={90}/>);
     expect(container.querySelector('details')).toBe(details); expect(details.open).toBe(true); expect(summary).toHaveFocus();
   });
 });
@@ -192,12 +192,12 @@ it('keeps silence and model evidence in the unified worker row', () => {
 });
 
 it('keeps an unclassified nonzero exit unknown and follows typed reasons over exit status', () => {
-  const { container, rerender } = render(<CommandCard item={{ ...base, reason: undefined, x: 2 }} offset={90}/>);
+  const { container, rerender } = render(<CommandRow item={{ ...base, reason: undefined, x: 2 }} offset={90}/>);
   expect(container.querySelector('details')).not.toHaveAttribute('open');
   expect(screen.getByLabelText('No outcome was recorded.')).toBeInTheDocument();
-  rerender(<CommandCard item={{ ...base, reason: 'ok', x: 2 }} offset={90}/>);
+  rerender(<CommandRow item={{ ...base, reason: 'ok', x: 2 }} offset={90}/>);
   expect(container.querySelector('details')).not.toHaveAttribute('open');
-  rerender(<CommandCard item={{ ...base, reason: 'denied', x: 0 }} offset={90}/>);
+  rerender(<CommandRow item={{ ...base, reason: 'denied', x: 0 }} offset={90}/>);
   expect(container.querySelector('details')).toHaveAttribute('open');
   expect(screen.getByLabelText(reasonLabel('denied'))).toHaveTextContent('Failed');
 });
@@ -300,7 +300,7 @@ it('keeps terminal notes and model evidence in the shared row', () => {
 it('separates metadata from command text and copies the exact command and durable link', async () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-  const { container } = render(<CommandCard item={{ ...base, d: 1200, reason: 'no_match', x: 1 }}
+  const { container } = render(<CommandRow item={{ ...base, d: 1200, reason: 'no_match', x: 1 }}
     offset={90} sessionId={session.session_id}/>);
   const card = container.querySelector('details')!;
   card.open = true; fireEvent(card, new Event('toggle'));
@@ -316,21 +316,21 @@ it('separates metadata from command text and copies the exact command and durabl
 });
 it('bounds a long output preview and exposes only the recorded full tail on demand', () => {
   const output = Array.from({ length: 40 }, (_, i) => `line ${i} with evidence`).join('\n');
-  const { container, rerender } = render(<CommandCard item={{ ...base, o: output }} offset={90}/>);
+  const { container, rerender } = render(<CommandRow item={{ ...base, o: output }} offset={90}/>);
   expect(container.querySelector('pre')!.textContent!.length).toBeLessThanOrEqual(600);
   expect(container.querySelector('pre')).not.toHaveTextContent('line 0 with evidence');
   fireEvent.click(screen.getByRole('button', { name: 'Show full tail' }));
   expect(container.querySelector('pre')!.textContent).toBe(output);
   fireEvent.click(screen.getByRole('button', { name: 'Show less tail' }));
   expect(container.querySelector('pre')!.textContent!.length).toBeLessThanOrEqual(600);
-  rerender(<CommandCard item={{ ...base, o: 'x'.repeat(10000) }} offset={90}/>);
+  rerender(<CommandRow item={{ ...base, o: 'x'.repeat(10000) }} offset={90}/>);
   fireEvent.click(screen.getByRole('button', { name: 'Show full tail' }));
   expect(container.querySelector('pre')!.textContent).toHaveLength(1500);
   expect(screen.getByText(/Display limited/)).toBeInTheDocument();
 });
 it('renders recognizable recorded diffs with signs and a plain text fallback', () => {
   const output = '--- a/file\n+++ b/file\n@@ -1 +1 @@\n-old <script>\n+new <img>';
-  const { container, rerender } = render(<CommandCard item={{ ...base, o: output, cut: true }} offset={90}/>);
+  const { container, rerender } = render(<CommandRow item={{ ...base, o: output, cut: true }} offset={90}/>);
   expect(screen.getByText('+++ b/file')).toBeInTheDocument();
   expect(screen.getByText('--- a/file')).toBeInTheDocument();
   expect(container.querySelector('script, img')).toBeNull();
@@ -340,17 +340,17 @@ it('renders recognizable recorded diffs with signs and a plain text fallback', (
   expect(screen.queryByLabelText('Recorded diff tail')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Diff view' }));
   expect(screen.queryByLabelText('Recorded diff tail')).toBeInTheDocument();
-  rerender(<CommandCard item={{ ...base, o: '+a partial fragment\n-not a recognizable diff' }} offset={90}/>);
+  rerender(<CommandRow item={{ ...base, o: '+a partial fragment\n-not a recognizable diff' }} offset={90}/>);
   expect(screen.queryByLabelText('Recorded diff tail')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Plain text' })).toBeNull();
 });
 
 it('distinguishes empty recorded output from missing output without a full-tail toggle', () => {
-  const { container, rerender } = render(<CommandCard item={{ ...base, o: '' }} offset={90}/>);
+  const { container, rerender } = render(<CommandRow item={{ ...base, o: '' }} offset={90}/>);
   expect(container.querySelector('pre')).toHaveTextContent('The command produced no output.');
   expect(screen.getByText('0 recorded characters')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Show full tail' })).toBeNull();
-  rerender(<CommandCard item={{ ...base, o: undefined }} offset={90}/>);
+  rerender(<CommandRow item={{ ...base, o: undefined }} offset={90}/>);
   expect(container.querySelector('pre')).toHaveTextContent('No output was recorded.');
   expect(screen.getByText('size unrecorded')).toBeInTheDocument();
 });
@@ -404,4 +404,18 @@ it('filters History outcomes, distinguishes no matches and clears both filters',
   rerender(<History rows={[]} now={data.now} opened={[]} omitted={12}/>);
   expect(screen.getByText('No history in the last 30 days.')).toBeInTheDocument();
   expect(screen.getByText('12 older sessions not shown')).toBeInTheDocument();
+});
+
+it('keeps contiguous command rows and requires a typed reason for a success check', () => {
+  const { container, rerender } = render(<><CommandRow item={{ ...base, reason: undefined, x: 0 }} offset={90}/>
+    <CommandRow item={{ ...base, n: 1, reason: 'ok', x: 2 }} offset={90}/></>);
+  const rows = container.querySelectorAll('.command');
+  expect(rows[0]!.nextElementSibling).toBe(rows[1]);
+  expect(rows[0]!.querySelector('summary')).toHaveTextContent('Unknown');
+  expect(rows[0]!.querySelector('summary')).not.toHaveTextContent('✓');
+  expect(rows[1]!.querySelector('summary')).toHaveTextContent('✓');
+  rerender(<CommandRow item={base} offset={90}/>);
+  const row = container.querySelector('details')!; row.open = false; fireEvent(row, new Event('toggle'));
+  rerender(<CommandRow item={{ ...base, o: 'updated evidence' }} offset={90}/>);
+  expect(row).not.toHaveAttribute('open');
 });

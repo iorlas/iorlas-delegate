@@ -26,6 +26,14 @@ export const SafeMarkdown = memo(function SafeMarkdown({ text }: { text: string 
     a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}<Icon name="external"/></a>,
   }}>{text}</Markdown></div>;
 });
+export function Usage({ row }: { row: Worker }) {
+  const tokens = row.tokens && (row.tokens.in != null || row.tokens.out != null)
+    ? (row.tokens.in ?? 0) + (row.tokens.out ?? 0) : null;
+  const partial = row.usage_incomplete || row.tokens?.in == null || row.tokens?.out == null;
+  return <span title={row.tokens
+    ? `Input: ${exact(row.tokens.in)}; cached: ${exact(row.tokens.cached)}; output: ${exact(row.tokens.out)}`
+    : 'unknown token usage'}>{tokens == null ? 'unknown token usage' : <>{partial && '≥'}<Num value={tokens}/> tokens</>}</span>;
+}
 export function Tokens({ row }: { row: Worker }) {
   if (!row.tokens) return <span>unknown token usage</span>;
   const { in: input, cached, out } = row.tokens;
@@ -135,9 +143,6 @@ export function SessionRow({ row, now, opened, parents = [], issues = [], contex
   context?: boolean;
 }) {
   const seconds = end(row, now) - start(row), terminal = !live(row);
-  const tokens = row.tokens && (row.tokens.in != null || row.tokens.out != null)
-    ? (row.tokens.in ?? 0) + (row.tokens.out ?? 0) : null;
-  const partial = row.usage_incomplete || row.tokens?.in == null || row.tokens?.out == null;
   const reasons = issues.filter(issue => issue.session === row.session_id && !['limit', 'spawns', 'expensive'].includes(issue.kind));
   return <div className="border-b py-2 compact:py-1">
     <a className="worker-row min-h-10 compact:min-h-9 no-underline wrap-anywhere" href={`#/session/${row.session_id}`}>
@@ -159,9 +164,7 @@ export function SessionRow({ row, now, opened, parents = [], issues = [], contex
         {!row.ended_at && 'Last observed '}{context && <span className="hidden md:inline">{clockTime(end(row, now))} · </span>}
         <TimeAgo at={end(row, now)} now={now}/></> : quietLabel(row, now) || <>
         activity {row.last_activity_at ? <TimeAgo at={row.last_activity_at} now={now}/> : 'unrecorded'}</>}</span>
-      <span className="worker-tokens text-xs tabular" title={row.tokens
-        ? `Input: ${exact(row.tokens.in)}; cached: ${exact(row.tokens.cached)}; output: ${exact(row.tokens.out)}`
-        : 'unknown token usage'}>{tokens == null ? 'unknown token usage' : <>{partial && '≥'}<Num value={tokens}/> tokens</>}
+      <span className="worker-tokens text-xs tabular"><Usage row={row}/>
         {issues.some(i => i.session === row.session_id && i.kind === 'expensive') &&
           <small className="text-warning" title={reasonLabel('expensive')}>High input usage</small>}</span>
     </a>
@@ -243,7 +246,7 @@ export function History({ rows, omitted = 0, search, ...props }: TreeProps & {
       onClick={() => { change('', 'All'); }}>Clear filters</button>}
   </section>;
 }
-export const CommandCard = memo(function CommandCard({ item, offset, sessionId, selected = false, now }: {
+export const CommandRow = memo(function CommandRow({ item, offset, sessionId, selected = false, now }: {
   item: Activity; offset: number; sessionId?: string; selected?: boolean; now?: number;
 }) {
   const [open, setOpen] = useState(failed(item));
@@ -253,18 +256,19 @@ export const CommandCard = memo(function CommandCard({ item, offset, sessionId, 
   const seconds = item.d != null ? item.d / 1000 : item.s === 'running' && now != null ? now - item.at : null;
   const label = item.s === 'running' ? 'Working' : reasonLabel(item.reason);
   return <details id={`activity-${activityKey(item)}`}
-    className={`command scroll-m-6 border-b text-base ${
+    className={`command border-b text-base ${
       failed(item) ? 'border-l-[3px] border-l-destructive' : ''}`}
     open={open} aria-label={item.t} data-selected={selected || undefined}
     onToggle={e => {
       const value = e.currentTarget.open;
       if (value !== open) { setTouched(true); setOpen(value); }
     }}>
-    <summary className="flex items-center gap-2 p-3 compact:py-2 focus-visible:outline-offset-2">
+    <summary className="flex flex-wrap items-center gap-2 px-3 py-3 compact:py-2">
       <code className="min-w-0 flex-1 bg-transparent p-0 wrap-anywhere">{item.t}</code>
       {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: Keep existing accessible markup. */}<span title={label} aria-label={label}
-        className={failed(item) ? 'text-destructive' : item.x === 0 ? 'text-success' : 'text-dim'}>
-        {item.s === 'running' ? 'Working' : failed(item) ? 'Failed' : item.x === 0 ? '✓' : '—'}</span>
+        className={failed(item) ? 'text-destructive' : item.reason === 'ok' ? 'text-success' : 'text-dim'}>
+        {item.s === 'running' ? 'Working' : failed(item) ? 'Failed'
+          : item.reason === 'ok' ? '✓' : benign(item) ? reasonLabel(item.reason) : 'Unknown'}</span>
       <span className="shrink-0 tabular text-dim" title={seconds != null ? `${seconds} seconds` : undefined}>
         {seconds != null ? duration(seconds, 'under a second') : 'unknown duration'}</span>
     </summary>
@@ -272,10 +276,10 @@ export const CommandCard = memo(function CommandCard({ item, offset, sessionId, 
       <span title={`${item.at - offset} seconds`}>After {duration(item.at - offset, '0 sec')}</span>
       <span>{item.x == null ? 'exit unknown' : `exit ${item.x}`}{benign(item) ? ' (neutral)' : ''}</span>
       <span>{item.o === undefined ? 'size unrecorded' : plural(item.o.length, 'recorded character')}</span>
-      <CopyButton text={item.t} label="Copy command" icon="shell"/>
-      <CopyButton text={item.o ?? ''} label="Copy output" icon="read"/>
+      <CopyButton text={item.t} label="Copy command" visible/>
+      <CopyButton text={item.o ?? ''} label="Copy output" visible/>
       {sessionId && <CopyButton text={`${location.href.split('#')[0]}#/session/${sessionId}?cmd=${item.n}`}
-        label="Copy link" icon="external"/>}
+        label="Copy link" visible/>}
     </div>
     <p className={`px-3 pb-2 ${styles.meta}`}>{label}</p>
     <RecordedOutput output={item.o}/>

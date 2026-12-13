@@ -1,14 +1,14 @@
 import {
-  Eye, Bell, Check, Clock, Copy, ExternalLink, FileText,
-  Pause, Square, Terminal, TriangleAlert, CircleHelp, X,
+  Bell, Check, Clock, Copy, ExternalLink,
+  Pause, Square, TriangleAlert, CircleHelp, X,
 } from 'lucide-react';
 import type { SessionRow } from './types';
 
 const icons = {
   running: Clock, done: Check, failed: X, stopped: Square, interrupted: Pause, unknown: CircleHelp,
-  shell: Terminal, read: FileText, quiet: Clock,
+  quiet: Clock,
   warning: TriangleAlert, copy: Copy, stop: Square, external: ExternalLink,
-  watch: Eye, notification: Bell,
+  notification: Bell,
 } as const;
 export type IconName = keyof typeof icons;
 export function Icon({ name, label }: { name: IconName; label?: string }) {

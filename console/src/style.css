@@ -114,7 +114,8 @@ small{font-size:12px;line-height:16px;}
 a[aria-label=Watch]{border-color:var(--edge);border-radius:6px;}
 .command>summary{min-height:44px;}
 [data-density=compact] .command>summary{min-height:36px;}
-.command[data-selected]{background:var(--side);outline:2px solid var(--accent);outline-offset:2px;}
+.command[data-selected]{background:var(--side);}
+.command[data-selected]>summary{outline:2px solid var(--accent);outline-offset:-2px;}
 @media(max-width:720px){button,select,.settings>summary{min-height:44px!important;}
   .command>summary,[data-density=compact] .command>summary{min-height:44px;}a[aria-label=Watch]{min-width:44px;}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;}}
@@ -142,3 +143,22 @@ a[aria-label=Watch]{border-color:var(--edge);border-radius:6px;}
 .worker-title{grid-column:1;grid-row:1;}.worker-elapsed{grid-column:2;grid-row:1;text-align:right;}
 .worker-state{grid-column:1;grid-row:2;}.worker-tokens{grid-column:2;grid-row:2;text-align:right;}
 .worker-age{grid-column:1 / 3;grid-row:3;}.worker-model{display:none;}}
+
+.message-copy{display:none;}
+.message:hover .message-copy,.message:focus-within .message-copy{display:block;}
+.session-info{position:fixed;inset:0 0 0 auto;width:480px;max-width:100%;height:100dvh;max-height:100dvh;
+  overflow:auto;background:var(--side);color:var(--fg);box-shadow:0 8px 32px #0002;}
+.session-info::backdrop{background:#0005;}
+.info-field{display:grid;grid-template-columns:120px 1fr;gap:12px;margin:8px 0;}
+@media(max-width:720px){
+.session-actions{position:fixed;bottom:0;left:0;right:0;z-index:10;justify-content:center;background:var(--side);
+  border-top:1px solid var(--line);padding:4px 16px calc(4px + env(safe-area-inset-bottom));
+  height:calc(60px + env(safe-area-inset-bottom));}
+.session{padding-bottom:calc(60px + env(safe-area-inset-bottom));}
+.session-actions a{min-height:44px;display:flex;align-items:center;}
+.session-model{display:none;}.command>summary>code{flex-basis:100%;}
+.session-info{width:100%;}.info-field{grid-template-columns:1fr;gap:0;}}
+
+.command>summary{position:relative;padding-left:28px;}
+.command>summary::before{content:'▸';position:absolute;left:8px;top:12px;}
+.command[open]>summary::before{content:'▾';}
