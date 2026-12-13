@@ -7,7 +7,7 @@ import { Empty } from './ui/Empty';
 import { Num } from './ui/Num';
 import { useEffect, useState } from 'react';
 import { api } from './api';
-import { QuotaLimits } from './components';
+import { Metrics, QuotaLimits } from './components';
 import { Ledger } from './Ledger';
 import { startPolling } from './polling';
 import { aggregateVolume, concentration, groupSpend, lowerBound, percent, volume } from './spendModel';
@@ -159,5 +159,6 @@ export function Spend({ overview }: { overview: Overview }) {
       owner and role speed is unknown. Incomplete token counts are lower bounds; their ratios are provisional.</p></Disclosure>
     <Disclosure title="Command minutes coverage · last 7 days" onToggle={event => setCoverage(event.currentTarget.open)}>
       {coverage && <Ledger data={overview}/>}</Disclosure>
+    <Metrics data={overview}/>
   </div>;
 }

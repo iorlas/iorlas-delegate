@@ -19,9 +19,11 @@ it('opens old deep links, remembers only the viewed session, and updates title a
   expect(await screen.findByText(`${session.harness} 0.1.0 · behind`)).toHaveAttribute('title', 'codex update');
   await waitFor(() => expect(JSON.parse(localStorage.getItem('delegate.opened')!)).toEqual([session.session_id]));
   expect(document.title).toBe('(4 running) Delegate');
+  fireEvent.click(screen.getByRole('link', { name: 'Skip to content' }));
+  expect(screen.getByRole('main')).toHaveFocus();
   expect(await screen.findAllByText('v9.8.7-test')).toHaveLength(1);
   act(() => { location.hash = '#/'; fireEvent(window, new HashChangeEvent('hashchange')); });
-  expect(await screen.findByRole('heading', { name: 'Now' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: '4 active' })).toBeInTheDocument();
   expect(screen.getAllByRole('link', { name: 'Overview' })[0]!).toHaveAttribute('aria-current', 'page');
 });
 it('uses hash routes for unknown sessions and rejects malformed IDs without detail fetches', async () => {
@@ -77,24 +79,23 @@ it('shows elapsed stale time in the Disconnected notice and clears it after reco
   } finally { unmount(); vi.useRealTimers(); }
 });
 
-it('leads overview with current workers, then attention, limits and shared-clock history', () => {
+it('shows distinct review workers, known active usage, recent outcomes and collapsed timing', () => {
   const running = overview.rows.filter(row => ['running', 'launching'].includes(row.state));
   const { rerender } = render(<OverviewPage data={overview} running={running} now={overview.now + 3} opened={[]}/>);
-  const sections = [...screen.getByRole('heading', { name: 'Now' }).parentElement!.parentElement!.children];
+  expect(screen.getByRole('heading', { name: '4 active' })).toBeInTheDocument();
+  expect(screen.getByText('1 needs review')).toBeInTheDocument();
+  expect(screen.getByText(/active tokens/)).toHaveTextContent('≥257.6k active tokens · 1 unknown');
   const workers = screen.getByRole('region', { name: 'Current workers' });
-  const attention = screen.getByRole('region', { name: 'Issues' });
-  const limits = screen.getByRole('region', { name: 'Limits and real-work speed' });
-  expect(sections.indexOf(workers)).toBeLessThan(sections.indexOf(attention));
-  expect(sections.indexOf(attention)).toBeLessThan(sections.indexOf(limits));
-  expect(sections.indexOf(limits)).toBeLessThan(sections.indexOf(screen.getByRole('region', { name: 'Shared clock' })));
-  expect(workers).toHaveTextContent(running[0]!.owner_label);
-  expect(workers).toHaveTextContent('Codex');
-  expect(within(workers).getAllByLabelText('Elapsed')).toHaveLength(running.length);
-  expect(workers).toHaveTextContent('activity');
-  expect(screen.getByText(/updated/)).toBeInTheDocument();
+  expect(within(workers).getAllByLabelText('Elapsed')).toHaveLength(4);
+  expect(within(workers).getAllByRole('link')).toHaveLength(4);
+  const recent = screen.getByRole('region', { name: 'Recently ended' });
+  expect(within(recent).getAllByRole('link').slice(1).map(a => a.textContent)).toEqual([
+    expect.stringContaining('Extract token events'), expect.stringContaining('Check CSP'), expect.stringContaining('Validate network'),
+  ]);
+  expect(screen.getByText('Compare timing').closest('details')).not.toHaveAttribute('open');
   rerender(<OverviewPage data={{ ...overview, rows: [], issues: [] }} running={[]} now={overview.now} opened={[]}/>);
-  expect(screen.getByText(/Nothing is running right now/)).toBeInTheDocument();
-  expect(screen.getByText(/Ask your agent to delegate/)).toBeInTheDocument();
+  expect(screen.getByText('Nothing running')).toBeInTheDocument();
+  expect(screen.getByText('Ask your agent to delegate a task.')).toBeInTheDocument();
 });
 
 it('parses durable command routes independently of the session ID', async () => {
@@ -118,7 +119,7 @@ it('persists compact density and restores it on remount', async () => {
   first.unmount();
   render(<App/>);
   expect(screen.getByLabelText('Density')).toHaveValue('compact');
-  await screen.findByRole('heading', { name: 'Now' });
+  await screen.findByRole('heading', { name: '4 active' });
 });
 
 it('resolves system theme changes and preserves an explicit saved preference', async () => {
@@ -137,7 +138,7 @@ it('resolves system theme changes and preserves an explicit saved preference', a
     expect(localStorage.getItem('delegate.theme')).toBe('light');
     act(() => query.dispatchEvent(new Event('change')));
     expect(document.documentElement).toHaveAttribute('data-theme', 'light');
-    await screen.findByRole('heading', { name: 'Now' });
+    await screen.findByRole('heading', { name: '4 active' });
   } finally { unmount(); vi.unstubAllGlobals(); localStorage.removeItem('delegate.theme'); }
 });
 
@@ -151,4 +152,35 @@ it('shows a harness pin and install command without a behind mark', async () => 
   render(<App/>);
   expect(await screen.findByText('pi 1.2.3 · pinned 1.2.3')).toHaveAttribute('title', command);
   expect(screen.queryByText(/· behind/)).not.toBeInTheDocument();
+});
+
+it('returns to History with filters, scroll and the opened worker focus restored', async () => {
+  location.hash = '#/history';
+  vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: 'test' });
+  vi.spyOn(api, 'overview').mockResolvedValue(overview);
+  const row = overview.rows[4]!;
+  vi.spyOn(api, 'session').mockResolvedValue({ ...session, ...row });
+  render(<App/>);
+  const search = await screen.findByRole('searchbox');
+  fireEvent.change(search, { target: { value: 'CSP' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Problems' }));
+  const main = screen.getByRole('main'); main.scrollTop = 120;
+  const link = screen.getByRole('link', { name: /Check CSP/ });
+  fireEvent.click(link);
+  await screen.findByRole('heading', { level: 1, name: row.title });
+  expect(screen.getByRole('link', { name: 'Back to History' })).toHaveAttribute('href', '#/history');
+  fireEvent.click(screen.getByRole('link', { name: 'Back to History' }));
+  expect(await screen.findByRole('searchbox')).toHaveValue('CSP');
+  expect(screen.getByRole('button', { name: 'Problems' })).toHaveAttribute('aria-pressed', 'true');
+  await waitFor(() => expect(screen.getByRole('link', { name: /Check CSP/ })).toHaveFocus());
+  expect(main.scrollTop).toBe(120);
+  expect(screen.queryByLabelText('Unopened problem')).toBeNull();
+});
+
+it('keeps active usage a lower bound when every worker has known but incomplete counts', () => {
+  const running = overview.rows.slice(0, 2).map(row => ({ ...row, tokens: { in: 100, out: 20, cached: 80 },
+    usage_incomplete: true }));
+  render(<OverviewPage data={{ ...overview, rows: running }} running={running} now={overview.now} opened={[]}/>);
+  expect(screen.getByText(/active tokens/)).toHaveTextContent('≥240 active tokens');
+  expect(screen.getByText(/active tokens/)).not.toHaveTextContent('unknown');
 });

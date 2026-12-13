@@ -3,7 +3,7 @@ import { CopyButton } from './ui/CopyButton';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  CommandCard, History, Issues, Metrics, QuotaLimits, SafeMarkdown, SessionTree, Swimlanes, Timeline, Tokens, TurnChart,
+  CommandCard, History, Issues, SessionRow, Metrics, QuotaLimits, SafeMarkdown, SessionTree, Swimlanes, Timeline, Tokens, TurnChart,
 } from './components';
 import { markOpened, readOpened, useOpened } from './storage';
 import overviewFixture from '../fixtures/overview.json';
@@ -60,22 +60,21 @@ describe('command cards', () => {
   });
 });
 describe('overview navigation', () => {
-  it('links each issue to its session and shows a calm empty state', () => {
-    const { rerender } = render(<Issues issues={data.issues}/>);
-    expect(screen.getAllByRole('link')[0]!).toHaveAttribute('href', `#/session/${data.issues[0]!.session}`);
-    expect(screen.getByText('No activity has been recorded for a while.')).toBeInTheDocument();
-    rerender(<Issues issues={[]}/>); expect(screen.getByText('No issues have been recorded.')).toBeInTheDocument();
+  it('attaches issues beneath the affected worker and keeps its session link', () => {
+    const row = data.rows[1]!;
+    const { container } = render(<SessionRow row={row} now={data.now} opened={[]} issues={data.issues}/>);
+    expect(screen.getByRole('link')).toHaveAttribute('href', `#/session/${row.session_id}`);
+    expect(container).toHaveTextContent(reasonLabel('quiet'));
+    expect(container).not.toHaveTextContent(reasonLabel('expensive'));
   });
-  it('keeps History collapsed by default and searches title, owner and ID without losing state on polls', () => {
+  it('searches History by title, owner and ID without losing state on polls', () => {
     const { container, rerender } = render(<History rows={data.rows} now={data.now} opened={[]}/>);
-    const history = container.querySelector('details')!; expect(history.open).toBe(false);
-    history.open = true; fireEvent(history, new Event('toggle'));
     const search = screen.getByRole('searchbox');
     fireEvent.change(search, { target: { value: 'CSP' } });
     expect(screen.getByRole('link', { name: /Check CSP/ })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Extract token/ })).toBeNull();
     rerender(<History rows={[...data.rows]} now={data.now + 2} opened={[]}/>);
-    expect(history.open).toBe(true); expect(search).toHaveValue('CSP');
+    expect(search).toHaveValue('CSP');
     fireEvent.change(search, { target: { value: data.rows[6]!.session_id } });
     expect(screen.getByRole('link', { name: /Validate network/ })).toBeInTheDocument();
     fireEvent.change(search, { target: { value: 'Research notebook' } });
@@ -90,11 +89,9 @@ describe('overview navigation', () => {
   });
   it('uses observed quota and keeps unsampled models behind disclosure', () => {
     const { rerender } = render(<Metrics data={data} now={data.now}/>);
-    expect(screen.getAllByRole('progressbar')[0]!).toHaveAttribute('value', '38');
     expect(screen.getByText('48 tokens/s median')).toBeInTheDocument();
     expect(screen.getByText(/without speed samples/).closest('details')).not.toHaveAttribute('open');
-    rerender(<Metrics data={{ ...data, quota: null }} now={data.now}/>);
-    expect(screen.getByText('Limit data is unavailable.')).toBeInTheDocument();
+
   });
 });
 describe('opened memory and copying', () => {
@@ -123,33 +120,16 @@ describe('opened memory and copying', () => {
   });
 });
 
-it('groups attention by session with actionable reasons first and global limits separate', () => {
-  const id = data.rows[0]!.session_id;
-  const issues = ['expensive', 'failing', 'denied', 'crashed', 'quiet']
-    .map(kind => ({ session: id, kind, text: `${kind} evidence` })) as Overview['issues'];
-  issues.push({ session: id, kind: 'limit', text: 'Window almost used' });
-  const { container } = render(<Issues issues={issues} rows={data.rows}/>);
-  const list = screen.getByRole('list');
-  expect(list.children).toHaveLength(2);
-  const worker = list.children[0]!;
-  expect(within(worker as HTMLElement).getAllByRole('link')).toHaveLength(1);
-  expect(worker).toHaveTextContent(data.rows[0]!.title);
-  expect(within(worker as HTMLElement).getAllByRole('img').map(node => node.getAttribute('aria-label')))
-    .toEqual(['denied', 'crashed', 'failing', 'quiet', 'expensive']);
-  expect(list.children[1]!).toHaveTextContent('Codex limits');
-  expect(list.children[1]!).toHaveTextContent('An observed usage limit is nearly reached.');
-});
-it('prioritizes current workers and expands overflow by affected session without losing reasons', () => {
-  const rows = Array.from({ length: 7 }, (_, i) => ({ ...data.rows[0]!, session_id: String(i),
-    title: `Worker ${i}`, state: i === 6 ? 'running' as const : 'done' as const }));
-  const issues = rows.map(row => ({ session: row.session_id, kind: 'expensive' as const, text: 'Recorded usage' }));
-  const { container } = render(<Issues issues={issues} rows={rows}/>);
-  expect(screen.getAllByRole('listitem')[0]!).toHaveTextContent('Worker 6');
-  expect(screen.getAllByRole('listitem')[0]!).toHaveTextContent('Current worker');
-  expect(screen.queryByText('Worker 5')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '+2 more' }));
-  expect(screen.getAllByRole('listitem')).toHaveLength(7);
-  expect(screen.getByText('Worker 5')).toBeInTheDocument();
+it('keeps all recorded reasons inline without changing the session outcome', () => {
+  const row = { ...data.rows[0]!, state: 'running' as const };
+  const issues = ['denied', 'crashed', 'failing', 'quiet', 'expensive'].map(kind => ({
+    session: row.session_id, kind, text: `${kind} evidence`,
+  })) as Overview['issues'];
+  const { container } = render(<SessionRow row={row} now={data.now} opened={[]} issues={issues}/>);
+  for (const issue of issues.filter(i => i.kind !== 'expensive')) expect(container).toHaveTextContent(reasonLabel(issue.kind));
+  expect(screen.getByText('High input usage')).toHaveAttribute('title', reasonLabel('expensive'));
+  expect(screen.getByText('Working')).toBeInTheDocument();
+  expect(screen.queryByText('Failed')).toBeNull();
 });
 it('hatches only proven overview tails and labels the state inside solid spans', () => {
   const row = { ...session, state: 'done' as const, started_at: 0, ended_at: 100, last_activity_at: 100 };
@@ -204,13 +184,11 @@ it('keeps narrow state labels whole, outside bars, with complete accessible timi
   expect(container.querySelector('.span')).toHaveAttribute('aria-label',
     expect.stringMatching(/Finished with notes · start .* · end .* · duration 1 sec/));
 });
-it('keeps sidebar navigation compact and omits the redundant owner prefix', () => {
+it('keeps silence and model evidence in the unified worker row', () => {
   render(<SessionTree rows={[{ ...session, state: 'running', started_at: data.now - 180, last_activity_at: data.now - 120 }]}
-    now={data.now} opened={[]} compact/>);
-  expect(screen.queryByText('No activity for 2 min')).toBeNull();
-  expect(screen.queryByText(/codex \/ /)).toBeNull();
+    now={data.now} opened={[]}/>);
+  expect(screen.getByText('No activity for 2 min')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: /Working/ })).toBeVisible();
-  expect(screen.getByText(/Console release/).closest('summary')).not.toHaveTextContent('Orchestrator ·');
 });
 
 it('keeps an unclassified nonzero exit unknown and follows typed reasons over exit status', () => {
@@ -305,7 +283,6 @@ it('counts nested workers, preserves owner collapse and keeps group order across
   const { container, rerender } = render(<SessionTree rows={rows} now={data.now} opened={[]}/>);
   const groups = screen.getAllByRole('group', { name: /^Started by/ }) as HTMLDetailsElement[];
   expect(groups[0]!.querySelector('summary')).toHaveTextContent('Alpha (3)');
-  expect(groups[0]!.querySelector('summary')).toHaveTextContent('2 running');
   expect(within(groups[0]!).queryAllByRole('link')).toHaveLength(3);
   groups[0]!.open = false; fireEvent(groups[0]!, new Event('toggle'));
   rerender(<SessionTree rows={[...rows].reverse()} now={data.now + 2} opened={[]}/>);
@@ -313,14 +290,11 @@ it('counts nested workers, preserves owner collapse and keeps group order across
   expect(groups[0]!.open).toBe(false);
   expect(within(groups[0]!).queryAllByRole('link')).toHaveLength(0);
 });
-it('shows detailed worker evidence only in the main tree', () => {
-  const { container, rerender } = render(<SessionTree rows={[session]} now={data.now} opened={[]} compact/>);
-  expect(screen.queryByText(/effort/)).toBeNull();
-  expect(screen.queryByText(/failed \/ /)).toBeNull();
+it('keeps terminal notes and model evidence in the shared row', () => {
+  render(<SessionTree rows={[session]} now={data.now} opened={[]}/>);
   expect(screen.getByRole('link')).toHaveTextContent('Finished with notes');
-  rerender(<SessionTree rows={[session]} now={data.now} opened={[]}/>);
   expect(screen.getByRole('link')).toHaveTextContent('Claude');
-  expect(screen.getByRole('link')).toHaveTextContent('failed');
+  expect(screen.getByRole('link')).toHaveTextContent(session.problems[0]!);
 });
 
 it('separates metadata from command text and copies the exact command and durable link', async () => {
@@ -399,7 +373,7 @@ it('suppresses repeated model requests and zero summaries while retaining partia
   expect(link).not.toHaveTextContent('asked');
   expect(screen.queryByText(/0 running|0 with problems|0 failed/)).toBeNull();
   rerender(<SessionTree rows={[{ ...row, requested: 'different-model', tokens: null }]} now={data.now} opened={[]}/>);
-  expect(link).toHaveTextContent('asked different-model');
+  expect(screen.getByText('sample-model · Claude')).toHaveAttribute('title', expect.stringContaining('asked different-model'));
   expect(link).toHaveTextContent('unknown token usage');
 });
 
@@ -410,4 +384,24 @@ it('shows one state label per shared-clock lane, including opened command eviden
   rerender(<Swimlanes rows={[row]} now={data.now} session={{ ...row, activity: session.activity }}/>);
   expect(screen.getAllByText('Working')).toHaveLength(1);
   expect(screen.getAllByRole('link', { name: /Go to command/ })).not.toHaveLength(0);
+});
+
+it('filters History outcomes, distinguishes no matches and clears both filters', () => {
+  const { rerender } = render(<History rows={data.rows} now={data.now} opened={[]}/>);
+  fireEvent.click(screen.getByRole('button', { name: 'Stopped' }));
+  expect(screen.getByRole('link', { name: /Explore alternative/ })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /Extract token/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Finished' }));
+  expect(screen.getByRole('link', { name: /Extract token/ })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /Check CSP/ })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /Validate network/ })).toBeNull();
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'no such worker' } });
+  expect(screen.getByText('No sessions match your search.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(screen.getByRole('searchbox')).toHaveValue('');
+  expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('link', { name: /Validate network/ })).toBeInTheDocument();
+  rerender(<History rows={[]} now={data.now} opened={[]} omitted={12}/>);
+  expect(screen.getByText('No history in the last 30 days.')).toBeInTheDocument();
+  expect(screen.getByText('12 older sessions not shown')).toBeInTheDocument();
 });

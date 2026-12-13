@@ -75,7 +75,7 @@ export const groupLabel = (raw: string, by: string) => {
   return by === 'model' ? modelDisplay(model ?? '', harness!) : by === 'role' ? roleLabel(raw) : ownerLabel(raw);
 };
 export const ownerLabel = (raw: string) => raw.replace(/\b[a-f0-9]{32}\b/gi, 'session').replace(/^unscoped$/, 'Unknown owner');
-export const roleLabel = (raw: string) => ({ scout: 'Research', build: 'Build', think: 'Review' })[raw]! ?? name(raw);
+const roleLabel = (raw: string) => ({ scout: 'Research', build: 'Build', think: 'Review' })[raw]! ?? name(raw);
 const reasons: Record<string, string> = {
   quiet: 'No activity has been recorded for a while.', denied: 'A command was blocked by its permission settings.',
   expensive: 'This worker used more input tokens than similar workers.', failing: 'Several commands did not succeed.',

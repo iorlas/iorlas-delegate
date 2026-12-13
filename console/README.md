@@ -1,6 +1,6 @@
 # Delegate console
 
-React, TypeScript, Tailwind v4 and Vite. The Python server serves `dist/` at `/`; generated assets are under `/assets/`. Navigation uses hashes (`#/`, `#/session/<id>`, `#/spend`; `#/ledger` redirects), including existing `#<id>` links.
+React, TypeScript, Tailwind v4 and Vite. The Python server serves `dist/` at `/`; generated assets are under `/assets/`. Navigation uses hashes (`#/`, `#/session/<id>`, `#/history`, `#/spend`; `#/ledger` redirects), including existing `#<id>` links.
 
 Dependencies are already installed in this worktree. No new packages are required.
 
@@ -34,7 +34,7 @@ Spend polls `/api/spend?days=7|30` and uses overview's observed Codex quota. Dai
 model/harness, role or owner. Solid tokens are output + uncached input; cached input is lighter. Table share uses known
 input + output and is labelled as of known usage. Missing observations leave numeric sums as lower bounds (≥). A session can belong to multiple fallback model groups; regrouped session counts sum those memberships.
 
-The sidebar reads the installed plugin version from `/api/ping`; the console package has a fixed private version.
+Settings reads the installed plugin version from `/api/ping`; the console package has a fixed private version.
 
 Command links use `#/session/<id>?cmd=<n>`, where `n` is the command’s first recorded activity line.
 Opening a link expands, highlights and focuses that command; unavailable recordings show a notice.
