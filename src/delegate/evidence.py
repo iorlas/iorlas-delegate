@@ -101,3 +101,22 @@ def tokens_text(tokens: Tokens) -> str:
         return ""
     cache = f" ({min(100, round(100 * cached / incoming))}% cached)" if incoming and cached is not None else ""
     return f" · {compact(incoming)} in{cache} / {compact(outgoing)} out"
+
+
+def verification_text(row: Session, *, short: bool = False) -> str:
+    if row.get("role") != "build":
+        return ""
+    receipt = row.get("verification")
+    if not receipt or receipt.get("v") != 1:
+        return "? unverified · no verification receipt"
+    verdict = receipt.get("disposition", "unverified")
+    tree = (receipt.get("candidate") or {}).get("tree", "")[:8]
+    if short:
+        return verdict + ("@" + tree if tree else "")
+    glyph = {"accepted": "✓", "rejected": "✗", "superseded": "↻"}.get(verdict, "?")
+    checks, gate = receipt.get("checks", []), receipt.get("gate") or {}
+    detail = receipt.get("reason", "missing verification evidence")
+    if checks and verdict in ("accepted", "rejected"):
+        detail = str(gate.get("name", "gate")) + f" · exit {checks[0].get('rc')}"
+    files = len((receipt.get("candidate") or {}).get("changes", []))
+    return f"{glyph} {verdict} · {detail}" + (f" · tree {tree} · {files} files" if tree else "")

@@ -10,10 +10,12 @@ usage: fake_agent.py SCENARIO [PIDFILE]   (stdin is read and dropped, like a CLI
 """
 
 import json
+import os
 import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 from delegate.process import invoke
 
@@ -47,6 +49,13 @@ RESULT = dict(
 def main():
     scenario = sys.argv[1] if len(sys.argv) > 1 else "normal"
     sys.stdin.read()
+    if scenario == "receipt":
+        for name, content in json.loads(os.environ.get("FAKE_CHANGES", "{}")).items():
+            target = Path(name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.unlink(missing_ok=True) if content is None else target.write_text(content)
+        say(**(RESULT | {"result": "all tests passed; verification: accepted"}))
+        return 0
     if scenario == "normal":
         say(**TOOL)
         say(**RESULT)

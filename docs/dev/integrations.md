@@ -181,9 +181,9 @@ run `mise trust <config-file>` yourself when appropriate. The repository cannot 
 
 `routing.SANDBOX` defaults Codex build and Claude to `open`; every OpenCode profile (opencode, deepseek, grok, zai) to `sandboxed`.
 `models.json` overrides supplied harnesses; unknown names or values other than `open`/`sandboxed` fail with the offending harness key.
-Owner decision, 2026-12-13: "yes, force Codex read-only and own the receipts".
-Every Codex scout/think request forces `read-only`, including fallback and resume, regardless of local mode.
-Build keeps `danger-full-access` for open and `workspace-write` (network disabled) for sandboxed. Approvals remain `never`.
+Slice 1b decision: Codex scout/think force `read-only`; build forces `workspace-write` with network disabled.
+Fresh launches, fallback and resume retain that role restriction, regardless of the local open/sandboxed preference.
+Approvals remain `never`. Verification ownership and limits live in [Verification receipts](verification.md).
 The typed access policy carries the effective sandbox on launch and resume; launch failures never retry open.
 State, result and each attempt retain the Codex `sandbox`; other harnesses leave it empty.
 Sessions and console Info display the effective mode; Info’s Raw fields retain every attempt.

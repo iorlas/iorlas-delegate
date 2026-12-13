@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import TypedDict
+from typing import TypedDict, cast
 
 from any_agent.command import CommandReason
 
@@ -55,6 +55,51 @@ class StopReport(TypedDict):
     kill_delivered: bool
 
 
+class Candidate(TypedDict):
+    tree: str
+    object_format: str
+    captured_at: float
+    changes: list[Record]
+    bytes: int
+    elapsed_ms: int
+
+
+class Verification(TypedDict, total=False):
+    v: int
+    assignment: Record
+    contract: Record | None
+    base: Record | None
+    candidate: Candidate | None
+    gate: Record | None
+    checks: list[Record]
+    probes: None
+    review: None
+    disposition: str
+    reason: str
+    protected_paths: list[str]
+    isolation: str
+    verifier: str
+    after_tree: str
+
+
+def verification_record(raw: object) -> Verification | None:
+    if not isinstance(raw, dict) or type(raw.get("v")) is not int or raw["v"] != 1:
+        return None
+    if not {"assignment", "contract", "base", "candidate", "gate", "checks", "probes", "review", "disposition", "reason"} <= raw.keys():
+        return None
+    if raw["disposition"] not in ("accepted", "rejected", "unverified", "superseded") or not isinstance(raw["reason"], str):
+        return None
+    captured = raw["candidate"]
+    invalid = any(raw[k] is not None and not isinstance(raw[k], dict) for k in ("assignment", "contract", "base", "candidate", "gate"))
+    if invalid or (captured is not None and (not isinstance(captured.get("tree"), str) or not isinstance(captured.get("changes"), list))):
+        return None
+    if not isinstance(raw["checks"], list) or (
+        raw["disposition"] in ("accepted", "rejected") and not all(raw[k] for k in ("base", "candidate", "contract", "gate"))
+    ):
+        return None
+    return cast(Verification, raw)
+
+
 class Session(TypedDict, total=False):
     session_id: str
     attempt_id: str
@@ -85,6 +130,9 @@ class Session(TypedDict, total=False):
     launcher: ProcessIdentity | None
     supervisor: ProcessIdentity | None
     worker: ProcessIdentity | None
+    verifier: ProcessIdentity | None
+    verifier_survivors: list[int]
+    verification_started_at: float
     stop_requested: bool
     launch_error: str
     resumed_by: str
@@ -118,6 +166,8 @@ class Session(TypedDict, total=False):
     write: bool
     sandbox: str
     fallback: list[list[str]]
+    verification: Verification | None
+    phase: str
 
 
 class StoppedProcess(TypedDict):
@@ -256,6 +306,8 @@ class Spend(TypedDict):
 
 
 class ConsoleRow(TypedDict, total=False):
+    verification: Verification | None
+    verification_text: str
     owner: str | None
     host_session_id: str | None
     sandbox: str

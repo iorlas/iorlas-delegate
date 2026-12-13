@@ -44,3 +44,8 @@ def worktree_env(env: dict[str, str], cwd: str) -> dict[str, str]:
         existing = env.get("MISE_TRUSTED_CONFIG_PATHS", "")
         env = dict(env, MISE_TRUSTED_CONFIG_PATHS=os.pathsep.join(filter(None, (existing, *paths))))
     return env
+
+
+def worker_env(cwd: str) -> dict[str, str]:
+    """Shared worker/verifier environment: remove launcher context and coordinator credentials."""
+    return worktree_env(scrub(dict(os.environ), drop=LAUNCHER_ENV), cwd)

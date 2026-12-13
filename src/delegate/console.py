@@ -15,7 +15,7 @@ from typing import cast
 from any_agent import RolloutTurn, rollout_turns
 from any_agent.activity import decode
 
-from . import evidence, quota
+from . import evidence, quota, verification
 from .jsonl import complete_records
 from .records import ActivitySummary, ConsoleRow, Counts, Overview, Spend, SpendGroup, SpendRow
 from .registry import Record, Registry, Session, owner_label, token_counts, usage
@@ -265,6 +265,8 @@ class Data:
         return {
             **cast(ConsoleRow, {key: raw.get(key) for key in FIELDS}),
             "owner_label": owner_label(raw),
+            "verification": raw.get("verification"),
+            "verification_text": evidence.verification_text(raw),
             "owner": raw.get("owner") or None,
             "title": title,
             "stop_requested": bool(raw.get("stop_requested")),
@@ -301,7 +303,7 @@ class Data:
 
     def session(self, session: str, after: int = 0) -> ConsoleRow:
         scoped, directory = self.registry.locate(session)
-        raw = scoped.status(directory.name)
+        raw = verification.current(scoped.status(directory.name))
         path = scoped.file(directory, "result.json")
         result = json.loads(path.read_text()) if path.exists() else {}
         items, next_line = activity(self.file(raw, "activity.jsonl"), after)

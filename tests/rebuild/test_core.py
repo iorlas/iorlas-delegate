@@ -22,12 +22,13 @@ class FreshInterpreters(unittest.TestCase):
             ("console_cases.py", 30),
             ("mcp_cases.py", 40),
             ("network_cases.py", 100),
+            ("verification_cases.py", 100),
         ):
             with self.subTest(suite=pattern):
                 result = invoke(
                     subprocess.run,
                     [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(Path(__file__).parent), "-p", pattern, "-v"],
-                    env=dict(os.environ, PYTHONPATH=str(ROOT / "src")),
+                    env=dict(os.environ, PYTHONPATH=os.pathsep.join((str(ROOT / "src"), str(ROOT / "tests")))),
                     cwd=ROOT,
                     capture_output=True,
                     text=True,

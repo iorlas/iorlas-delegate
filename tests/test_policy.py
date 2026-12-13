@@ -92,13 +92,13 @@ class Policy(unittest.TestCase):
                 self.addCleanup(harness.cleanup)
                 spec = worker.launch_spec(harness, replace(request, resume=resume), {"attempt_id": "a"}, {}, "codex", "brief")
                 self.assertEqual(request.write, role == "build")
-                sandbox = "danger-full-access" if request.write else "read-only"
+                sandbox = "workspace-write" if request.write else "read-only"
                 if resume:
                     self.assertIn(f'sandbox_mode="{sandbox}"', spec.argv)
                 else:
                     self.assertEqual(spec.argv[spec.argv.index("-s") + 1], sandbox)
                 self.assertIn('approval_policy="never"', spec.argv)
-                self.assertFalse(any("sandbox_workspace_write.network_access" in arg for arg in spec.argv))
+                self.assertEqual(any("sandbox_workspace_write.network_access" in arg for arg in spec.argv), request.write)
 
     def test_stream_policy_retains_secret_text_checks_and_filters_tools(self):
         secret_command = "cat ~/" + ".s" + "sh/private-key"
