@@ -2,31 +2,31 @@ import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from './api';
 import { appendSession } from './model';
 import type { Overview, Session } from './types';
-
 interface PollState {
   overview?: Overview; session?: Session; disconnected: boolean; unknown: boolean; invalid: boolean; loading: boolean;
   lastResponseAt: number;
 }
-// One in-flight poll; hidden tabs abort and resume once on return.
+// One in-flight poll; background snapshots keep alerts current.
 export function startPolling(task: (signal: AbortSignal) => Promise<void>) {
   let timer: ReturnType<typeof setTimeout>;
   let controller: AbortController;
   let generation = 0;
-  let disposed = false;
+  let disposed = false, inFlight = false;
   const run = async () => {
-    const current = ++generation;
+    const current = ++generation; inFlight = true;
     controller?.abort();
     controller = new AbortController();
     try { await task(controller.signal); } catch { /* task owns the connection notice */ }
-    if (!disposed && current === generation && document.visibilityState !== 'hidden') timer = setTimeout(run, 2000);
+    if (current === generation) inFlight = false;
+    if (!disposed && current === generation) timer = setTimeout(run, document.hidden ? 10000 : 2000);
   };
   const visibility = () => {
     clearTimeout(timer);
-    if (document.visibilityState !== 'hidden') void run();
-    else { ++generation; controller?.abort(); }
+    if (!document.hidden) void run();
+    else if (!inFlight) timer = setTimeout(run, 10000);
   };
   document.addEventListener('visibilitychange', visibility);
-  if (document.visibilityState !== 'hidden') void run();
+  void run();
   return () => {
     disposed = true; ++generation; clearTimeout(timer); controller?.abort();
     document.removeEventListener('visibilitychange', visibility);
@@ -97,7 +97,6 @@ export function useClock(serverNow?: number, frozen = false) {
   void tick;
   return serverNow == null ? Date.now() / 1000 : serverNow + (frozen ? 0 : (Date.now() - anchor.current.client) / 1000);
 }
-
 export function useVisibility() {
   const [visible, setVisible] = useState(document.visibilityState !== 'hidden');
   useEffect(() => {

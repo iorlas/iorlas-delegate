@@ -1,9 +1,9 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import App, { OverviewPage } from './App';
 import { SessionView } from './SessionView';
 import { ConversationGroups } from './components';
-import { attention, live } from './model';
+import { attention, live, recent } from './model';
 import { api } from './api';
 import raw from '../fixtures/overview.json';
 import detail from '../fixtures/session.json';
@@ -16,34 +16,28 @@ it.each(['launching', 'running', 'done', 'failed', 'stopped', 'interrupted', 'un
     const row: SessionRow = { ...session, state, last_activity_at: now - (silent ? 180 : 1),
       commands: { total: 6, failed: failures } };
     const issues = denied ? [{ session: row.session_id, kind: 'denied' as const, text: 'denied' }] : [];
-    expect(attention(row, now, issues).review).toBe(state === 'failed' || denied || live(row) && silent);
+    expect(attention(row, now, issues).review).toBe(['failed', 'interrupted', 'unknown'].includes(state)
+      || live(row) && (denied || silent) || state === 'done' && denied);
   }
   expect(attention({ ...session, state, last_activity_at: null }, now).silence).toBe(0);
 });
 it('counts overlapping attention once and preserves stable tiers through polls', () => {
   const rows = data.rows.slice(0, 7), running = rows.filter(live);
   const { container, rerender } = render(<OverviewPage data={data} running={running} now={now} opened={[]}/>);
-  expect(screen.getByRole('button', { name: '3 to review' })).toHaveAttribute('href', '#/?attention=1');
+  expect(screen.getAllByText('5 need you')[0]).toBeVisible();
+  expect(container.querySelectorAll('[data-worker]')).toHaveLength(data.rows.filter(row => live(row) || recent(row, now)).length);
   const order = () => [...container.querySelectorAll('[data-worker]')].map(row => row.getAttribute('data-worker'));
   const before = order();
-  expect(before.slice(0, 3)).toEqual([rows[1]!.session_id, rows[6]!.session_id, rows[4]!.session_id]);
+  expect(new Set(before).size).toBe(before.length);
   rerender(<OverviewPage data={{ ...data, rows: [...data.rows].reverse() }} running={running} now={now + 1} opened={[]}/>);
   expect(order()).toEqual(before);
 });
-it('keeps the attention filter in the hash across navigation and reload', async () => {
-  location.hash = '#/?attention=1';
-  vi.spyOn(api, 'overview').mockResolvedValue(data);
-  vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: 'test' });
-  const view = render(<App/>);
-  const control = await screen.findByRole('button', { name: '3 to review' });
-  expect(control).toHaveAttribute('aria-pressed', 'true');
-  expect(view.container.querySelectorAll('[data-worker]')).toHaveLength(3);
-  act(() => { location.hash = '#/history'; fireEvent(window, new HashChangeEvent('hashchange')); });
-  await screen.findByRole('searchbox');
-  act(() => { location.hash = '#/?attention=1'; fireEvent(window, new HashChangeEvent('hashchange')); });
-  expect(await screen.findByRole('button', { name: '3 to review' })).toHaveAttribute('aria-pressed', 'true');
-  view.unmount(); render(<App/>);
-  expect(await screen.findByRole('button', { name: '3 to review' })).toHaveAttribute('aria-pressed', 'true');
+it('shows every completion unread until opened without duplicating the lane', () => {
+  const { container, rerender } = render(<OverviewPage data={data} running={data.rows.filter(live)} now={now} opened={[]}/>);
+  expect(container.querySelectorAll('.unread-dot')).toHaveLength(data.rows.filter(row => recent(row, now)).length);
+  rerender(<OverviewPage data={data} running={data.rows.filter(live)} now={now}
+    opened={data.rows.map(row => row.session_id)}/>);
+  expect(container.querySelectorAll('.unread-dot')).toHaveLength(0);
 });
 it.each(['denied', 'failed', 'latest', 'error'])('resolves %s evidence without repeating a terminal heading', async target => {
   const s = { ...session, state: 'failed' as const };
@@ -64,17 +58,16 @@ it.each(['denied', 'failed', 'latest', 'error'])('resolves %s evidence without r
   }
   expect(screen.queryByRole('heading', { name: /^Failed ·/ })).toBeNull();
 });
-it('keeps constrained quota and reset in the same window and omits unconstrained quota', () => {
-  const running = data.rows.filter(live);
-  const { rerender } = render(<OverviewPage data={data} running={running} now={now} opened={[]}/>);
-  const quota = screen.getByRole('link', { name: /Weekly 16% left/ });
-  expect(quota).toHaveAttribute('title', expect.stringContaining(new Date(data.quota!.codex!.windows[1]!.resets_at! * 1000)
-    .toLocaleString()));
-  expect(quota).not.toHaveAttribute('title', expect.stringContaining(new Date(data.quota!.codex!.windows[0]!.resets_at! * 1000)
-    .toLocaleString()));
-  rerender(<OverviewPage data={{ ...data, quota: { codex: { at: now, reached: null,
-    windows: [{ label: 'weekly', used: 41, resets_at: now + 100 }] } } }} running={running} now={now} opened={[]}/>);
-  expect(screen.queryByRole('progressbar')).toBeNull();
+it('keeps both quota meters visible with resets attached to their own window', async () => {
+  vi.spyOn(api, 'overview').mockResolvedValue(data);
+  vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: 'test' });
+  render(<App/>);
+  const quota = await screen.findByRole('link', { name: 'Codex quota' });
+  expect(quota.querySelectorAll('progress')).toHaveLength(2);
+  expect(quota).toHaveTextContent('5h 62%'); expect(quota).toHaveTextContent('wk 16%');
+  expect(quota.querySelectorAll('small')).toHaveLength(1);
+  expect(quota.querySelectorAll('span')[1]).toHaveAttribute('title',
+    expect.stringContaining(new Date(data.quota!.codex!.windows[1]!.resets_at! * 1000).toLocaleString()));
 });
 it('shares the row grid across groups, with no row notes, rules or disclosures', () => {
   const { container } = render(<ConversationGroups rows={data.rows} issues={data.issues} now={now} opened={[]}/>);

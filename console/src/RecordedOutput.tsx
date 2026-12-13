@@ -1,10 +1,8 @@
 import { styles } from './styles';
 import { useState } from 'react';
-
 const tailLimit = 1500, previewLimit = 600, previewLines = 12;
 export function RecordedOutput({ output }: { output?: string }) {
-  const [full, setFull] = useState(false);
-  const [plain, setPlain] = useState(false);
+  const [full, setFull] = useState(false), [plain, setPlain] = useState(false);
   if (output === undefined || output === '') return <pre>
     {output === undefined ? 'No output was recorded.' : 'The command produced no output.'}</pre>;
   const tail = output.slice(-tailLimit);

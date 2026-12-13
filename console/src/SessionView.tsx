@@ -10,10 +10,10 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import type { Activity, Overview, Session } from './types';
 import { api } from './api';
 import { activityKey, conversations, end, failed, live, start, steps } from './model';
-import { CommandRow, SafeMarkdown, SessionStrip, Swimlanes, TurnChart, Usage } from './components';
+import { CommandRow, SafeMarkdown, SessionStrip, TurnChart, Usage } from './components';
 const Message = memo(function Message({ item }: { item: Activity }) {
   // biome-ignore lint/a11y/noNoninteractiveTabindex: Focus exposes the message copy action.
-  return <article id={`activity-${activityKey(item)}`} className="message my-6 compact:my-4" tabIndex={0}>
+  return <article id={`activity-${activityKey(item)}`} className="message my-6" tabIndex={0}>
     <SafeMarkdown text={item.t}/><div className="message-copy"><CopyButton text={item.t} label="Copy message"/></div>
   </article>;
 });
@@ -76,7 +76,7 @@ function Info({ session: s, overview, close }: { session: Session; overview: Ove
 export function SessionView({ session, overview, now, disconnected, commandTarget, back = '#/' }: {
   session: Session; overview: Overview; now: number; disconnected: boolean; commandTarget?: string; back?: string;
 }) {
-  const [info, setInfo] = useState(false), [comparison, setComparison] = useState(false);
+  const [info, setInfo] = useState(false), [confirmStop, setConfirmStop] = useState(false);
   const [stopSent, setStopSent] = useState(false), [stopping, setStopping] = useState(false);
   const [stopNotice, setStopNotice] = useState(''), [jump, setJump] = useState(false), [selected, setSelected] = useState<number>();
   const stopLock = useRef(false), stopWarning = useRef(false), resolvedTarget = useRef<string | undefined>(undefined);
@@ -181,15 +181,19 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
     finally { stopLock.current = false; setStopping(false); }
   }
   return <div className="session flex min-h-0 flex-1 flex-col">
-    <header className="shrink-0 border-b px-4 py-3 compact:py-2"><div className="mx-auto max-w-[880px]">
+    <header className="shrink-0 border-b px-4 py-3"><div className="mx-auto max-w-[880px]">
       <div className="flex items-start gap-2"><a href={back} aria-label={back === '#/history' ? 'Back to History' : 'Overview'}
         title="Back" className="shrink-0 p-1">←</a><h1 className="min-w-0 flex-1">{sessionTitle(session)}</h1>
         <div className="session-actions flex shrink-0 items-center gap-2 text-xs">
           {live(session) && <a className="p-2" title="Watch" aria-label="Watch" href={`#/watch/${session.session_id}`}>Watch</a>}
           <button type="button" aria-label="Info" title="Info" aria-expanded={info} onClick={() => setInfo(true)}>Info</button>
           {live(session) && <button type="button" className="text-destructive"
-            disabled={disconnected || stopping || stopSent || session.stop_requested} onClick={() => void stop()}>
+            disabled={disconnected || stopping || stopSent || session.stop_requested}
+            onClick={event => { if (event.detail < 2) setConfirmStop(true); }}>
             {stopping ? 'Sending stop…' : stopSent || session.stop_requested ? 'Stop requested' : 'Stop'}</button>}
+          {live(session) && confirmStop && !stopSent && !session.stop_requested && <span className="flex gap-2">
+            <button type="button" disabled={disconnected || stopping} onClick={() => void stop()}>Stop?</button>
+            <button type="button" onClick={() => setConfirmStop(false)}>Cancel</button></span>}
         </div></div>
       <div className={`mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 ${styles.meta}`}><StatusPill row={session}/>
         <span title={`${end(session, now) - start(session)} seconds`}>{elapsed}</span>
@@ -208,7 +212,7 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
         ? 'Starting worker' : 'Waiting for activity')}</code><span className="shrink-0 text-dim">
         {disconnected && 'Last known: '}{quiet >= 120 ? `No activity for ${duration(quiet)}`
           : current ? duration(now - current.at) : 'No activity yet'}</span></div></div>}
-    <div className="conversation min-h-0 flex-1 overflow-auto overscroll-contain px-4 py-6 compact:py-4 [overflow-anchor:none]"
+    <div className="conversation min-h-0 flex-1 overflow-auto overscroll-contain px-4 py-6 [overflow-anchor:none]"
       ref={scroller} onScroll={() => {
         const el = scroller.current;
         if (el) {
@@ -234,10 +238,7 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
           <td><Num value={attempt.tokens.in}/> in (<Num value={attempt.tokens.cached}/> cached) / <Num value={attempt.tokens.out}/> out
             {attempt.usage_incomplete === true ? ' · incomplete (lower bound)' : ''}</td></tr>)}</tbody></Table>}
         <TurnChart session={session}/>
-        <Disclosure className="shared-detail border-t py-2" title="Compare on the shared clock"
-          onToggle={event => setComparison(event.currentTarget.open)}>
-          {comparison && <Swimlanes rows={overview.rows} now={now} session={session} onCommand={onCommand}/>}
-        </Disclosure></Disclosure>
+      </Disclosure>
       <section aria-label="Activity story"><h2 className="mr-3 mb-3 inline-block">Activity</h2>
         <Disclosure className="mb-3 inline-block text-xs" title="Keyboard shortcuts" summaryLabel="Keyboard shortcuts">
           <p><kbd>j</kbd> next command · <kbd>k</kbd> previous · <kbd>f</kbd> next failed · <kbd>End</kbd> latest</p>

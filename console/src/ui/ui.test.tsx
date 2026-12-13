@@ -71,3 +71,11 @@ it('uses a supplied snapshot clock without advancing beyond it', () => {
     expect(screen.getByText('2 min ago')).toBeVisible();
   } finally { unmount(); vi.useRealTimers(); }
 });
+
+it('distinguishes remaining capacity and unavailable quota in accessible meters', () => {
+  const { rerender } = render(<Meter label="Weekly remaining" value={16} remaining/>);
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuetext', '16% remaining');
+  rerender(<Meter label="Weekly remaining" value={undefined} remaining/>);
+  expect(screen.getByRole('progressbar')).not.toHaveAttribute('value');
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuetext', 'Unavailable');
+});

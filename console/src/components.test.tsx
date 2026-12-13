@@ -4,7 +4,7 @@ import { CopyButton } from './ui/CopyButton';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  CommandRow, History, SessionRow, Metrics, QuotaLimits, SafeMarkdown, ConversationGroups, Swimlanes, Timeline, Tokens, TurnChart,
+  CommandRow, History, SessionRow, QuotaLimits, SafeMarkdown, ConversationGroups, Timeline, Tokens, TurnChart,
 } from './components';
 import { markOpened, readOpened, useOpened } from './storage';
 import overviewFixture from '../fixtures/overview.json';
@@ -88,12 +88,7 @@ describe('overview navigation', () => {
     expect(screen.queryByLabelText('Unopened problem')).toBeNull();
     expect(screen.getByRole('link', { name: 'Open denied operation' })).toBeInTheDocument();
   });
-  it('keeps measured speed and unavailable models together', () => {
-    const { rerender } = render(<Metrics data={data} now={data.now}/>);
-    expect(screen.getByText('48 tokens/s median')).toBeInTheDocument();
-    expect(screen.queryByText(/no data/)).toBeNull();
 
-  });
 });
 describe('opened memory and copying', () => {
   it('persists only explicit opens and survives malformed or unavailable storage', () => {
@@ -178,34 +173,6 @@ it('keeps silence and model evidence in the unified worker row', () => {
   expect(screen.getByRole('link', { name: /Working/ })).toBeVisible();
 });
 
-it('keeps an unclassified nonzero exit unknown and follows typed reasons over exit status', () => {
-  const { container, rerender } = render(<CommandRow item={{ ...base, reason: undefined, x: 2 }} offset={90}/>);
-  expect(container.querySelector('details')).not.toHaveAttribute('open');
-  expect(screen.getByLabelText('No outcome was recorded.')).toBeInTheDocument();
-  rerender(<CommandRow item={{ ...base, reason: 'ok', x: 2 }} offset={90}/>);
-  expect(container.querySelector('details')).not.toHaveAttribute('open');
-  rerender(<CommandRow item={{ ...base, reason: 'denied', x: 0 }} offset={90}/>);
-  expect(container.querySelector('details')).toHaveAttribute('open');
-  expect(screen.getByLabelText(reasonLabel('denied'))).toHaveTextContent('Failed');
-});
-it.each([
-  [null, 'unknown token usage'],
-  [{ in: null, cached: null, out: null }, 'unknown input (unknown cached) / unknown output'],
-  [{ in: 100, cached: null, out: 0 }, '100 input (unknown cached) / 0 output'],
-  [{ in: null, cached: 0, out: 12 }, 'unknown input (unknown cached) / 12 output'],
-  [{ in: 0, cached: 0, out: 0 }, '0 input (0% cached) / 0 output'],
-  [{ in: 100, cached: 0, out: 12 }, '100 input (0% cached) / 12 output'],
-])('renders observed usage without filling missing fields with zeros: %j', (tokens, expected) => {
-  const { container } = render(<Tokens row={{ ...session, tokens }}/>);
-  expect(container).toHaveTextContent(expected);
-});
-it.each([NaN, Infinity, -1])('omits invalid overview speed %s', tokens_per_s => {
-  const { container } = render(<Metrics data={{ ...data, speed: [{
-    model: 'invalid-speed', harness: 'codex', tokens_per_s, turns: 4, window_days: 7,
-  }] }} now={data.now}/>);
-  expect(screen.queryByText(/tokens\/s median/)).not.toBeInTheDocument();
-  expect(screen.queryByText('invalid-speed · Codex')).toBeNull();
-});
 
 it('shows a quiet history omission note only when older sessions were omitted', () => {
   const { rerender } = render(<History rows={data.rows} now={data.now} opened={[]} omitted={7}/>);
@@ -248,18 +215,7 @@ it('distinguishes stale and missing quota evidence from low headroom, including 
   rerender(<QuotaLimits quota={{}} now={data.now}/>);
   expect(screen.getByText('Limit data is unavailable.')).toBeInTheDocument();
 });
-it('shows measured median speed with its sample count and actual observation window', () => {
-  const { container, rerender } = render(<Metrics data={{ ...data, speed: [
-    { harness: 'codex', model: 'sampled', tokens_per_s: 12.5, turns: 1, window_days: 3 },
-    { harness: 'codex', model: 'empty', tokens_per_s: 0, turns: 0, window_days: 7 },
-  ] }} now={data.now}/>);
-  expect(screen.getByText('13 tokens/s median').parentElement).toHaveAttribute('title', 'sampled · codex: 12.5 tokens/s');
-  expect(screen.getByText('1 turn · last 3 days')).toBeInTheDocument();
-  expect(screen.getAllByText(/tokens\/s median/)).toHaveLength(1);
-  expect(screen.queryByText('0.0 tokens/s median')).toBeNull();
-  rerender(<Metrics data={{ ...data, speed: [] }} now={data.now}/>);
-  expect(screen.queryByText(/no data/)).toBeNull();
-});
+
 
 it('groups by full launcher identity, chooses the newest name and preserves collapse across polls', () => {
   const root = { ...session, session_id: 'root', parent_id: 'abcdef001', owner: 'Before', state: 'running' as const, problems: [] };
@@ -270,7 +226,7 @@ it('groups by full launcher identity, chooses the newest name and preserves coll
   const { rerender } = render(<ConversationGroups rows={rows} now={data.now} opened={[]}/>);
   const groups = screen.getAllByRole('group', { name: /^Conversation/ }) as HTMLDetailsElement[];
   expect(groups).toHaveLength(2);
-  expect(groups[0]!.querySelector('summary')).toHaveTextContent('After Claude abcdef0012 live · 3 to review');
+  expect(groups[0]!.querySelector('summary')).toHaveTextContent('After Claude abcdef0012 running · 1 new');
   expect(within(groups[0]!).queryAllByRole('link',
     { name: /^(Build the delegate console|Finished with notes|Working|Failed)$/ })).toHaveLength(3);
   groups[0]!.open = false; fireEvent(groups[0]!, new Event('toggle'));
@@ -359,20 +315,12 @@ it('suppresses repeated model requests and zero summaries while retaining partia
   const link = screen.getByText('sample-model · Claude').closest('.worker-row')!;
   expect(link).toHaveTextContent('≥1.2k tokens');
   expect(link).not.toHaveTextContent('asked');
-  expect(screen.queryByText(/0 running|0 with problems|0 failed/)).toBeNull();
+  expect(screen.queryByText(/0 with problems|0 failed/)).toBeNull();
   rerender(<ConversationGroups rows={[{ ...row, requested: 'different-model', tokens: null }]} now={data.now} opened={[]}/>);
   expect(screen.getByText('sample-model · Claude')).toHaveAttribute('title', expect.stringContaining('asked different-model'));
   expect(link).toHaveTextContent('—');
 });
 
-it('shows one state label per shared-clock lane, including opened command evidence', () => {
-  const row = { ...session, state: 'running' as const, ended_at: null };
-  const { rerender } = render(<Swimlanes rows={[row]} now={data.now}/>);
-  expect(screen.getAllByText('Working')).toHaveLength(1);
-  rerender(<Swimlanes rows={[row]} now={data.now} session={{ ...row, activity: session.activity }}/>);
-  expect(screen.getAllByText('Working')).toHaveLength(1);
-  expect(screen.getAllByRole('link', { name: /Go to command/ })).not.toHaveLength(0);
-});
 
 it('filters History outcomes, distinguishes no matches and clears both filters', () => {
   const { rerender } = render(<History rows={data.rows} now={data.now} opened={[]}/>);

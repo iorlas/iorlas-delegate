@@ -1,62 +1,50 @@
 import { useEffect, useRef, useState } from 'react';
-import { live } from './model';
-import { sessionTitle, stateLabel, stateTone } from './humanize';
-import type { Session } from './types';
-
-export function favicon(state: Session['state'] | 'idle' | 'notes' | 'disconnected') {
-  const row = { state: state === 'idle' ? 'stopped' : state === 'notes' ? 'done' : state === 'disconnected' ? 'unknown' : state,
-    problems: state === 'notes' ? ['notes'] : [] } as Session;
-  const css = getComputedStyle(document.documentElement);
-  const marks = { idle: '−', running: '◷', launching: '◷', done: '✓', failed: '×', stopped: '■',
-    interrupted: 'Ⅱ', unknown: '?', notes: '!', disconnected: '≠' };
+import { live, attention } from './model';
+import { sessionTitle, stateLabel } from './humanize';
+import type { Session, SessionRow, Overview } from './types';
+export function favicon(state: 'idle' | 'notes' | 'disconnected') {
+  const color = getComputedStyle(document.documentElement).getPropertyValue(state === 'idle' ? '--dim' : '--warn').trim();
   return 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">`
-    + `<text x="12" y="19" text-anchor="middle" font-size="22" fill="${css.getPropertyValue(`--${stateTone(row)}`).trim()}">`
-    + `${marks[state]}</text></svg>`);
+    + `<text x="12" y="19" text-anchor="middle" font-size="22" fill="${color}">`
+    + `${state === 'idle' ? '−' : state === 'notes' ? '!' : '≠'}</text></svg>`);
 }
-export function useTabState(running: number, session?: Session, disconnected = false) {
+export function useTabState(need: number, disconnected = false) {
   useEffect(() => {
     const update = () => {
-      document.title = session ? `${disconnected ? 'Disconnected · ' : ''}${stateLabel(session)} · ${sessionTitle(session)}`
-        : `${running ? `(${running} running) ` : ''}Delegate`;
-      const state = disconnected ? 'disconnected' : session ? session.state === 'done' && session.problems.length ? 'notes'
-        : session.state : running ? 'running' : 'idle';
+      document.title = `${need ? `(${need}) ` : ''}Delegate`;
       const icon = document.getElementById('favicon') as HTMLLinkElement | null;
-      if (icon) icon.href = favicon(state);
+      if (icon) icon.href = favicon(need ? 'notes' : disconnected ? 'disconnected' : 'idle');
     };
     update();
     const observer = new MutationObserver(update);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     return () => observer.disconnect();
-  }, [running, session, disconnected]);
+  }, [need, disconnected]);
 }
 const preference = 'delegate.watch.notify';
 const sent = new Set<string>();
-export async function notifyCompletion(session: Session) {
+export async function notifyCompletion(session: SessionRow, transition = 'finished') {
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   const deliver = () => {
-    const key = `delegate.watch.notified.${session.session_id}`;
+    const key = `delegate.watch.notified.${session.session_id}.${transition}`;
     if (sent.has(key)) return;
     try {
       if (localStorage.getItem(key)) return;
       localStorage.setItem(key, '1');
     } catch { /* tab-local deduplication when storage is unavailable */ }
     sent.add(key);
-    try { new Notification(`${stateLabel(session)} · ${sessionTitle(session)}`, { tag: key }); }
+    try { new Notification(`${transition.startsWith('need') ? 'Need you' : stateLabel(session)} · ${sessionTitle(session)}`,
+      { tag: key }); }
     catch { /* some browsers expose the API without supporting desktop delivery */ }
   };
-  if (navigator.locks) await navigator.locks.request('delegate.watch.notify', deliver);
+  if (navigator.locks) await navigator.locks.request(preference, deliver);
   else deliver();
 }
-export function useCompletionNotification(session: Session) {
+export function useFleetNotifications(data?: Overview, opened: string[] = []) {
   const [enabled, setEnabled] = useState(() => {
     try { return localStorage.getItem(preference) === 'true'; } catch { return false; }
   });
   const [notice, setNotice] = useState('');
-  const wasLive = useRef(false);
-  useEffect(() => {
-    if (wasLive.current && !live(session) && enabled) void notifyCompletion(session);
-    wasLive.current = live(session);
-  }, [session, enabled]);
   useEffect(() => {
     const sync = (event: StorageEvent) => {
       if (event.key === preference || event.key === null) setEnabled(localStorage.getItem(preference) === 'true');
@@ -72,6 +60,19 @@ export function useCompletionNotification(session: Session) {
     setEnabled(next); setNotice(next || enabled ? '' : 'Browser notifications are unavailable or permission was denied.');
     try { localStorage.setItem(preference, String(next)); } catch { /* optional preference */ }
   }
+  const initialized = useRef(false), previous = useRef(new Map<string, { need: boolean; live: boolean }>());
+  useEffect(() => {
+    if (!data) return;
+    for (const row of data.rows) {
+      const need = attention(row, data.now, data.issues, opened).review, before = previous.current.get(row.session_id);
+      if (initialized.current && enabled) {
+        if (!before?.need && need) void notifyCompletion(row, `need-${row.state}-${row.last_activity_at ?? row.created_at}`);
+        if ((!before || before.live) && !live(row)) void notifyCompletion(row);
+      }
+      previous.current.set(row.session_id, { need, live: live(row) });
+    }
+    initialized.current = true;
+  }, [data, opened, enabled]);
   return { enabled, notice, toggle };
 }
 export function useActivityArrival(session: Session, disconnected: boolean) {

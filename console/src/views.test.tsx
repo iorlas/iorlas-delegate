@@ -22,6 +22,7 @@ it('shows silence honestly, stops safely, and disables Stop while disconnected',
   expect(screen.getByText(/No activity for 3 min/)).toBeInTheDocument();
   expect(screen.queryByText(/thinking/i)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Stop?' }));
   expect(await screen.findByText('Stop sent, but the processes could not be verified.')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Stop requested' }));
   expect(stop).toHaveBeenCalledTimes(1);
@@ -107,7 +108,6 @@ it('keeps named header controls in reading order without generic observations', 
   const { container } = render(<SessionView session={{ ...session, state: 'running', ended_at: null }}
     overview={overview} now={overview.now} disconnected={false}/>);
   expect(screen.queryByText('Additional observations')).toBeNull();
-  (container.querySelector('.shared-detail') as HTMLDetailsElement).open = true;
   const controls = [...container.querySelectorAll<HTMLElement>('button')];
   const info = screen.getByRole('button', { name: 'Info' }), stop = screen.getByRole('button', { name: 'Stop' });
   expect(controls.indexOf(info)).toBeLessThan(controls.indexOf(stop));
@@ -216,20 +216,6 @@ it('navigates commands and failures while protecting typing, modifiers and selec
   expect(screen.getByLabelText('Keyboard shortcuts')).toBeInTheDocument();
 });
 
-it('mounts the shared clock only while expanded and keeps the selected command when collapsed', () => {
-  const { container, rerender } = render(<SessionView session={session}
-    overview={overview} now={overview.now} disconnected={false}/>);
-  const disclosure = container.querySelector('.shared-detail') as HTMLDetailsElement;
-  expect(disclosure.querySelector('[aria-label="Shared clock"]')).toBeNull();
-  disclosure.open = true; fireEvent(disclosure, new Event('toggle'));
-  expect(disclosure.querySelector('[aria-label="Shared clock"]')).toBeInTheDocument();
-  const command = container.querySelector('.command summary') as HTMLElement;
-  command.focus();
-  disclosure.open = false; fireEvent(disclosure, new Event('toggle'));
-  rerender(<SessionView session={{ ...session }} overview={{ ...overview }} now={overview.now + 2} disconnected={false}/>);
-  expect(disclosure.querySelector('[aria-label="Shared clock"]')).toBeNull();
-  expect(command).toHaveFocus();
-});
 
 it('keeps the full session ID in copyable details and uses a sentence when its title is missing', () => {
   const { container } = render(<SessionView session={{ ...session, title: '', sandbox: 'read-only', attempts: [
@@ -288,6 +274,7 @@ it('reserves a follow bar, counts new records while paused, and offers the confi
     overview={overview} now={overview.now} disconnected={false}/>);
   expect(bar).toHaveTextContent('3 new records'); expect(screen.getByRole('button', { name: 'Latest' })).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Stop?' }));
   fireEvent.click(screen.getByRole('button', { name: 'Sending stop…' }));
   await screen.findByText('Stop sent. Waiting for the worker to end.'); expect(stop).toHaveBeenCalledTimes(1);
   rerender(<SessionView session={{ ...running, state: 'stopped', answer: 'Partial work' }}
@@ -301,6 +288,7 @@ it('retains process uncertainty after the worker reaches a terminal state', asyn
   const { rerender } = render(<SessionView session={{ ...session, state: 'running' }}
     overview={overview} now={overview.now} disconnected={false}/>);
   fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Stop?' }));
   await screen.findByText(/1 process survived: 123/);
   rerender(<SessionView session={{ ...session, state: 'stopped' }}
     overview={overview} now={overview.now} disconnected={false}/>);
@@ -315,4 +303,21 @@ it('shows launcher identity in Info without routing a launcher ID to a worker', 
   expect(panel).toHaveTextContent(session.host_session_id!);
   expect(within(panel).getByRole('button', { name: 'Copy launcher ID' })).toBeInTheDocument();
   expect(panel.querySelector(`a[href="#/session/${session.parent_id}"]`)).toBeNull();
+});
+
+it('requires a separate Stop confirmation, cancels safely, and locks repeated confirmation clicks', async () => {
+  let resolve!: (result: { survivors: number[]; uncertain: boolean }) => void;
+  const post = vi.spyOn(api, 'stop').mockImplementation(() => new Promise(r => { resolve = r; }));
+  render(<SessionView session={{ ...session, state: 'running' }} overview={overview} now={overview.now} disconnected={false}/>);
+  const stop = screen.getByRole('button', { name: 'Stop' });
+  fireEvent.click(stop); fireEvent.click(stop, { detail: 2 });
+  expect(post).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('button', { name: 'Stop?' })).toBeNull(); expect(post).not.toHaveBeenCalled();
+  fireEvent.click(stop);
+  const confirm = screen.getByRole('button', { name: 'Stop?' });
+  fireEvent.click(confirm); fireEvent.click(confirm);
+  expect(post).toHaveBeenCalledOnce();
+  resolve({ survivors: [], uncertain: false });
+  expect(await screen.findByText('Stop sent. Waiting for the worker to end.')).toBeVisible();
 });
