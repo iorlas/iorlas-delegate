@@ -15,20 +15,20 @@ function hidden(value: boolean) {
 beforeEach(() => { vi.useFakeTimers(); hidden(false); });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe('visibility polling', () => {
-  it('polls at 2s visible, pauses hidden, refreshes once on return, and cleans up', async () => {
+  it('polls at 2s visible, polls at 10s hidden, refreshes once on return, and cleans up', async () => {
     const task = vi.fn().mockResolvedValue(undefined);
     const stop = startPolling(task);
     await flush(); expect(task).toHaveBeenCalledTimes(1);
     await act(() => vi.advanceTimersByTimeAsync(2000)); expect(task).toHaveBeenCalledTimes(2);
     hidden(true); await act(() => vi.advanceTimersByTimeAsync(9999)); expect(task).toHaveBeenCalledTimes(2);
-    await act(() => vi.advanceTimersByTimeAsync(1)); expect(task).toHaveBeenCalledTimes(2);
-    hidden(false); await flush(); expect(task).toHaveBeenCalledTimes(3);
-    stop(); await act(() => vi.advanceTimersByTimeAsync(20000)); expect(task).toHaveBeenCalledTimes(3);
+    await act(() => vi.advanceTimersByTimeAsync(1)); expect(task).toHaveBeenCalledTimes(3);
+    hidden(false); await flush(); expect(task).toHaveBeenCalledTimes(4);
+    stop(); await act(() => vi.advanceTimersByTimeAsync(20000)); expect(task).toHaveBeenCalledTimes(4);
   });
   it('aborts an obsolete in-flight request on visibility changes', async () => {
     const signals: AbortSignal[] = [];
     const stop = startPolling(async signal => { signals.push(signal); await new Promise(() => {}); });
-    hidden(true); expect(signals[0]!.aborted).toBe(true);
+    hidden(true); expect(signals[0]!.aborted).toBe(false);
     hidden(false); expect(signals).toHaveLength(2);
     stop(); expect(signals[1]!.aborted).toBe(true);
   });
@@ -62,7 +62,7 @@ describe('console data hook', () => {
     await act(() => vi.advanceTimersByTimeAsync(2000));
     expect(result.current.disconnected).toBe(true); expect(result.current.session?.answer).toBe(session.answer);
     act(() => hidden(true)); await act(() => vi.advanceTimersByTimeAsync(10000));
-    expect(detail).toHaveBeenCalledTimes(1); expect(result.current.disconnected).toBe(true);
+    expect(detail).toHaveBeenCalledTimes(1); expect(result.current.disconnected).toBe(false);
     act(() => hidden(false)); await flush(); expect(detail).toHaveBeenCalledTimes(2);
   });
   it('represents unknown and invalid sessions distinctly without requesting malformed IDs', async () => {
@@ -119,12 +119,12 @@ it('freezes clock renders while hidden and refreshes once on return', async () =
   expect(result.current).toBeGreaterThan(before);
   unmount();
 });
-it('does no initial work when mounted hidden', async () => {
+it('loads immediately when mounted hidden and keeps 10s snapshots', async () => {
   hidden(true);
   const task = vi.fn().mockResolvedValue(undefined);
   const stop = startPolling(task);
   await act(() => vi.advanceTimersByTimeAsync(20000));
-  expect(task).not.toHaveBeenCalled();
-  hidden(false); await flush(); expect(task).toHaveBeenCalledTimes(1);
+  expect(task).toHaveBeenCalledTimes(3);
+  hidden(false); await flush(); expect(task).toHaveBeenCalledTimes(4);
   stop();
 });

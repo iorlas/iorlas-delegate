@@ -1,19 +1,17 @@
 import { styles } from './styles';
 import { duration } from './humanize';
-import { end, attention } from './model';
+import { attention, conversations, compactTime, live, recent } from './model';
 import { Meter } from './ui/Meter';
 import { useEffect, useRef, useState } from 'react';
-import { History, ConversationGroups, TimelineDefinitions } from './components';
+import { History, ConversationGroups, SessionRow as WorkerRow, WorkerColumns, TimelineDefinitions } from './components';
 import { api } from './api';
-import { live } from './model';
 import { useClock, useConsoleData } from './polling';
-import { useOpened } from './storage';
+import { useOpened, useSaved } from './storage';
 import { SessionView } from './SessionView';
 import { Spend } from './Spend';
 import type { Overview, SessionRow } from './types';
-import { useTabState } from './watchSignals';
+import { useTabState, useFleetNotifications } from './watchSignals';
 import { WatchView } from './WatchView';
-
 function route() {
   const hash = location.hash;
   if (hash === '#/ledger') {
@@ -32,16 +30,7 @@ function route() {
   }
   // Preserve existing links shared by the delegate tools.
   if (/^#[a-f0-9]{32}$/i.test(hash)) return { view: 'session', id: hash.slice(1) };
-  return { view: 'overview', attention: new URLSearchParams(hash.split('?')[1]).get('attention') === '1' };
-}
-function useSaved(name: string, fallback: string) {
-  const [value, set] = useState(() => {
-    try { return localStorage.getItem(`delegate.${name}`) ?? fallback; } catch { return fallback; }
-  });
-  useEffect(() => {
-    try { localStorage.setItem(`delegate.${name}`, value); } catch { /* optional preference */ }
-  }, [name, value]);
-  return [value, set] as const;
+  return { view: 'overview' };
 }
 function useTheme() {
   const [theme, setTheme] = useSaved('theme', 'system');
@@ -69,39 +58,60 @@ function Navigation({ view }: { view: string }) {
       aria-current={view === name.toLowerCase() ? 'page' : undefined}>{name}</a>)}
   </nav>;
 }
-export function OverviewPage({ data, running, now, opened, reviewing = false }: {
-  data: Overview; running: SessionRow[]; now: number; opened: string[]; reviewing?: boolean;
+export function OverviewPage({ data, running, now, opened, disconnected = false, clear }: {
+  data: Overview; running: SessionRow[]; now: number; opened: string[]; disconnected?: boolean; clear?: (ids: string[]) => void;
 }) {
-  const recent = data.rows.filter(row => !live(row)).sort((a, b) => end(b, now) - end(a, now)).slice(0, 3);
-  const rows = [...running, ...recent], review = rows.filter(row => attention(row, now, data.issues).review).length;
-  const reading = data.quota?.codex;
-  const window = reading?.windows.filter(w => Number.isFinite(w.used) && w.used >= 80 && w.used <= 100)
-    .sort((a, b) => b.used - a.used)[0];
-  const stale = reading && (now - reading.at >= 300 || window?.resets_at != null && window.resets_at <= now);
+  const [expanded, setExpanded] = useState(false);
+  const rows = data.rows.filter(row => live(row) || recent(row, now));
+  const need = rows.filter(row => attention(row, now, data.issues, opened).review)
+    .sort((a, b) => attention(a, now, data.issues).tier - attention(b, now, data.issues).tier
+      || b.created_at - a.created_at || a.session_id.localeCompare(b.session_id));
+  const fresh = rows.filter(row => !live(row) && !opened.includes(row.session_id)).length;
+  const names = new Map(conversations(data.rows).flatMap(g => g.workers.map(row => [row.session_id, g.label] as const)));
   return <div className={`${styles.page} grid grid-cols-1 gap-6`}>
-    <header><h1 className="text-sm! font-medium!">Overview</h1>
-      <p className="mt-2 flex items-center gap-2 text-base"><strong>{running.length} live</strong> ·
-        {/* biome-ignore lint/a11y/useSemanticElements: Hash link preserves the filter across navigation. */}
-        <a href={reviewing ? '#/' : '#/?attention=1'} role="button" aria-pressed={reviewing}
-          className={review ? 'text-warning' : ''}>{review} to review</a></p>
-      {window && <a href="#/spend" className="mt-2 block max-w-[240px] text-xs text-warning"
-        title={`${window.label}: ${window.used}% used; ${window.resets_at
-          ? `reset ${new Date(window.resets_at * 1000).toLocaleString()}` : 'reset unknown'}`}>
-        {window.label[0]!.toUpperCase() + window.label.slice(1)} {100 - window.used}% left{stale && ' · stale'}
-        <Meter label={`Codex ${window.label} used`} value={window.used}/></a>}
+    <header className="flex flex-wrap items-center gap-2 text-sm">
+      <strong>{running.length} running</strong> · <strong className={need.length ? 'text-warning' : ''}>
+        {need.length} need you</strong> · <span>{fresh} new</span>
     </header>
+    <WorkerColumns/>
+    {need.length > 0 && <section className="need-you" aria-label="Need you">
+      <div className="flex items-center justify-between text-xs"><span>{need.length} need you</span>
+        {clear && need.some(row => !live(row)) && <button type="button" onClick={() => clear(need.map(row => row.session_id))}>
+          Clear</button>}</div>
+      {need.slice(0, expanded ? need.length : 5).map(row => <WorkerRow key={row.session_id} row={row} now={now} opened={opened}
+        issues={data.issues} disconnected={disconnected} conversation={names.get(row.session_id)}/>)}
+      {need.length > 5 && <button type="button" onClick={() => setExpanded(!expanded)}>
+        {expanded ? 'Show less' : `+${need.length - 5} more`}</button>}</section>}
     <section aria-label="Current workers">
-      <ConversationGroups rows={reviewing ? rows.filter(row => attention(row, now, data.issues).review) : rows}
-        identities={data.rows} now={now} opened={opened} issues={data.issues}/>
+      <ConversationGroups rows={rows.filter(row => !need.includes(row))} identities={data.rows} counts={rows} headings={false}
+        now={now} opened={opened} issues={data.issues} disconnected={disconnected}/>
       {!data.rows.length && <p className="text-dim">Ask your agent to delegate a task.</p>}
-      {reviewing && !review && <p className="text-dim">No workers need review.</p>}
     </section>
   </div>;
 }
-
-function Page({ current, state, now, running, opened, back, search }: {
+function QuotaBar({ data, now }: { data?: Overview; now: number }) {
+  const reading = data?.quota?.codex;
+  return <a href="#/spend" className="quota-bar flex gap-3 text-xs" aria-label="Codex quota">
+    {['5h', 'weekly'].map((label, i) => {
+      const window = reading?.windows.find(w => i ? /week/i.test(w.label) : /5|hour/i.test(w.label));
+      const known = window && Number.isFinite(window.used) && window.used >= 0 && window.used <= 100;
+      const stale = reading && (now - reading.at >= 300 || window?.resets_at != null && window.resets_at <= now);
+      const left = known ? 100 - window.used : null;
+      return <span key={label} className={`quota-mini ${!known ? 'quota-unknown' : stale ? 'quota-stale'
+        : left! < 20 ? 'text-warning' : ''}`} title={`${window?.label ?? label}: ${left ?? 'unknown'}% left${stale ? '; stale' : ''}`
+        + (window?.resets_at ? `; reset ${new Date(window.resets_at * 1000).toLocaleString()}` : '')}>
+        {label === 'weekly' ? 'wk' : label} {left == null ? '—' : `${left}%`}{stale && ' · stale'}
+        <Meter label={`${label} remaining`} value={left ?? undefined} remaining/>
+        {left != null && left < 20 && window?.resets_at != null && <small>
+          {window.resets_at > now ? `resets ${compactTime(window.resets_at - now)}` : 'reset passed'}</small>}
+      </span>;
+    })}
+  </a>;
+}
+function Page({ current, state, now, running, opened, back, search, clear }: {
   current: ReturnType<typeof route>; state: ReturnType<typeof useConsoleData>; now: number;
-  running: SessionRow[]; opened: string[]; back: string; search: [string, string, (q: string, f: string) => void];
+  clear: (ids: string[]) => void; running: SessionRow[]; opened: string[]; back: string;
+  search: [string, string, (q: string, f: string) => void];
 }) {
   if (state.loading && !state.session) return <div className={styles.center}><p>Loading your sessions…</p></div>;
   if (current.view === 'session' || current.view === 'watch') {
@@ -121,18 +131,16 @@ function Page({ current, state, now, running, opened, back, search }: {
   return current.view === 'history'
     ? <History rows={state.overview.rows} omitted={state.overview.history_omitted} now={now} opened={opened}
       issues={state.overview.issues} search={search}/> : current.view === 'spend' ? <Spend overview={state.overview}/>
-    : <OverviewPage data={state.overview} running={running} now={now} opened={opened} reviewing={current.attention}/>;
+    : <OverviewPage data={state.overview} running={running} now={now} opened={opened} disconnected={state.disconnected} clear={clear}/>;
 }
 export default function App() {
   const [current, setRoute] = useState(route);
   const [search, setSearch] = useState(['', 'All']);
   const theme = useTheme();
-  const [density, setDensity] = useSaved('density', 'comfortable');
-  useEffect(() => { document.documentElement.dataset.density = density; }, [density]);
   const state = useConsoleData(current.id);
   const now = useClock(state.overview?.now, state.disconnected);
   const wallNow = useClock();
-  const { opened, mark } = useOpened();
+  const { opened, mark } = useOpened(state.overview?.rows);
   const origin = useRef('#/');
   const main = useRef<HTMLElement>(null);
   const saved = useRef(new Map<string, { scroll: number; focus: string }>());
@@ -147,18 +155,21 @@ export default function App() {
   }, [state.disconnected]);
   useEffect(() => {
     const onHash = () => { setRoute(route()); };
-    addEventListener('hashchange', onHash);
-    return () => removeEventListener('hashchange', onHash);
+    addEventListener('hashchange', onHash); return () => removeEventListener('hashchange', onHash);
   }, []);
   useEffect(() => {
-    if (current.id && state.session?.session_id === current.id && !document.hidden && !opened.includes(current.id)) mark(current.id);
+    if (current.id && state.session?.session_id === current.id && !live(state.session)
+      && !document.hidden && !opened.includes(current.id)) mark(current.id);
   }, [state.session, current.id, opened, mark]);
   const running = state.overview?.rows.filter(live) ?? [];
-  useTabState(running.length, current.view === 'watch' ? state.session : undefined, state.disconnected);
+  const need = state.overview?.rows.filter(row => attention(row, now, state.overview?.issues, opened).review).length ?? 0;
+  useTabState(need, state.disconnected);
+  const notifications = useFleetNotifications(state.overview, opened);
   const settings = <details className="settings relative ml-auto text-xs"><summary className="py-3">Settings</summary>
     <div className="absolute right-0 z-20 w-[240px] border bg-muted p-4 shadow-lg">
       <Preference label="Theme" value={theme.theme} change={theme.setTheme} options={['system', 'light', 'dark']}/>
-      <Preference label="Density" value={density} change={setDensity} options={['comfortable', 'compact']}/>
+      <button type="button" onClick={() => void notifications.toggle()} aria-pressed={notifications.enabled}>
+        Notify {notifications.enabled ? 'on' : 'off'}</button><p role="status">{notifications.notice}</p>
       <small>{version ? `v${version}` : 'Version unknown'}</small>
     </div></details>;
   const list = ['overview', 'history', 'spend'].includes(current.view);
@@ -182,9 +193,10 @@ export default function App() {
     <TimelineDefinitions/>
     <div className="flex h-dvh min-h-[400px] flex-col">
       {current.view !== 'watch' && <header
-        className={`topbar h-[52px] shrink-0 border-b ${current.view === 'overview' ? 'phone-overview' : ''}`}>
+        className="topbar h-[52px] shrink-0 border-b">
         <div className="mx-auto flex h-full max-w-[1200px] items-center gap-6 px-6 lg:px-8">
           <span className="font-semibold">Delegate</span><Navigation view={current.view}/>
+          <QuotaBar data={state.overview} now={state.disconnected ? wallNow : now}/>
           {state.disconnected && <span className="text-xs text-warning">Disconnected</span>}{settings}
         </div></header>}
       <main ref={main} id="main" tabIndex={-1}
@@ -198,9 +210,9 @@ export default function App() {
         <div className="empty:hidden" role="status"
           aria-live="off">{state.disconnected && <p className="border-b bg-muted px-4 py-3 text-sm text-warning">
           Connection lost. Last response {duration(Math.max(.001, wallNow - state.lastResponseAt / 1000))} ago.
-          Showing the last known data. Retrying every 2 seconds while this tab is visible.
+          Showing the last known data. Retrying every 2 seconds, or 10 seconds in the background.
         </p>}</div>
-        <Page current={current} state={state} now={now} running={running} opened={opened} back={origin.current}
+        <Page current={current} state={state} now={now} running={running} opened={opened} back={origin.current} clear={mark}
           search={[search[0]!, search[1]!, (q, f) => setSearch([q, f])]}/>
       </main>
       {list && <div className="bottomnav shrink-0 border-t px-4"><Navigation view={current.view}/></div>}

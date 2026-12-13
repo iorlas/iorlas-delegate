@@ -1,4 +1,3 @@
-import { Range } from './ui/Range';
 import { styles } from './styles';
 import { duration, modelLabel, stateLabel, sessionTitle, reasonLabel, percentage, share,
   speedLabel, modelDisplay, exact, exactTime, clockTime, plural } from './humanize';
@@ -13,11 +12,10 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Activity, Overview, Session, SessionRow as Worker } from './types';
 import { activityKey, benign, conversations, end, failed, live, start, steps, attention, compactTime } from './model';
-import { Icon, stateIcon } from './icons';
+import { Icon } from './icons';
 import { RecordedOutput } from './RecordedOutput';
 import { barLayout, stripSummary } from './polish';
 import { box, commandIntervals, gaps, position, turnSpeeds } from './geometry';
-
 export const SafeMarkdown = memo(function SafeMarkdown({ text }: { text: string }) {
   return <div className="markdown max-w-[70ch]"><Markdown remarkPlugins={[remarkGfm]} components={{
     img: ({ alt }) => <span className="text-dim">[image omitted{alt ? `: ${alt}` : ''}]</span>,
@@ -36,7 +34,6 @@ export function Usage({ row }: { row: Worker }) {
 export function Tokens({ row }: { row: Worker }) {
   if (!row.tokens) return <span>unknown token usage</span>;
   const { in: input, cached, out } = row.tokens;
-
   const lower = row.usage_incomplete === true ? " · incomplete (lower bound)" : "";
   return <span title={`Input: ${exact(input)}; cached: ${exact(cached)}; output: ${exact(out)}`}>
     <Num value={input}/> input ({share(cached, input)} cached) / <Num value={out}/> output{lower}</span>;
@@ -77,31 +74,26 @@ export function QuotaLimits({ quota, now, heading = 'Codex limits' }: {
     </div>) : <Empty>Limit data is unavailable.</Empty>}
   </section>;
 }
-export function Metrics({ data }: { data: Overview; now?: number }) {
-  return <section className="text-xs" aria-label="Measured speed"><h2>Measured speed · last 7 days</h2>
-    {data.speed.filter(s => s.turns > 0 && s.tokens_per_s != null && Number.isFinite(s.tokens_per_s)
-      && s.tokens_per_s >= 0).map(s => <p className="my-2" key={`${s.harness}:${s.model}`}
-        title={`${s.model} · ${s.harness}: ${s.tokens_per_s} tokens/s`}>
-        {modelDisplay(s.model, s.harness)} · <strong>{speedLabel(s.tokens_per_s)} median</strong>
-        <small>{plural(s.turns, 'turn')} · last {plural(s.window_days, 'day')}</small></p>)}
-  </section>;
-}
-
 interface TreeProps {
   rows: Worker[]; identities?: Worker[]; now: number; opened: string[]; issues?: Overview['issues'];
+  disconnected?: boolean; counts?: Worker[]; headings?: boolean;
 }
-export function SessionRow({ row, now, issues = [] }: {
-  row: Worker; now: number; opened: string[]; issues?: Overview['issues'];
+export function SessionRow({ row, now, opened, issues = [], disconnected = false, conversation }: {
+  row: Worker; now: number; opened: string[]; issues?: Overview['issues']; disconnected?: boolean; conversation?: string;
 }) {
-  const seconds = end(row, now) - start(row), state = attention(row, now, issues);
+  const seconds = end(row, now) - start(row), state = attention(row, now, issues, opened);
   const href = `#/session/${row.session_id}`, label = stateLabel(row);
   const age = row.last_activity_at == null ? null : Math.max(0, now - row.last_activity_at);
+  const unread = !live(row) && !opened.includes(row.session_id);
   return <div className="worker-row relative" data-worker={row.session_id}>
     <a className={`worker-state state-${row.state} ${state.silence ? 'text-warning' : ''}`}
       href={row.state === 'failed' ? `${href}?cmd=error` : href} aria-label={label} title={label}>
-      <span className={live(row) && !state.silence && !state.denied ? 'healthy' : ''}>
-        <Icon name={state.silence ? 'quiet' : stateIcon(row.state)}/></span></a>
-    <a className="worker-title min-w-0 truncate font-medium no-underline" href={href}>{sessionTitle(row)}</a>
+      <span className={row.state === 'running' && age != null && age < 60 && !disconnected ? 'healthy' : ''}>
+        <Icon name={row.state}/></span></a>
+    <a className={`worker-title min-w-0 truncate no-underline ${unread ? 'unread font-semibold' : 'font-medium'}`}
+      href={href} aria-label={sessionTitle(row)}>
+      {unread && <span className="unread-dot" role="img" aria-label="Unread result"/>}{sessionTitle(row)}
+      {conversation && <span className="lane-owner text-xs text-dim">{conversation}</span>}</a>
     <span className="worker-evidence flex items-center gap-2 text-xs tabular">
       {state.denied && <a href={`${href}?cmd=denied`} className="text-warning" aria-label="Open denied operation"
         title="At least one denial recorded"><Icon name="denied"/> ≥1</a>}
@@ -122,27 +114,34 @@ export function SessionRow({ row, now, issues = [] }: {
     <span className="worker-tokens text-xs tabular"><Usage row={row}/></span>
   </div>;
 }
-export function ConversationGroups({ rows, identities = rows, issues = [], ...props }: TreeProps) {
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  return <div className="worker-groups"><div className="worker-columns worker-row text-xs text-dim" aria-hidden="true">
+export function WorkerColumns() {
+  return <div className="worker-columns worker-row text-xs text-dim" aria-hidden="true">
     {['State', 'Worker', 'Evidence', 'Model', 'Elapsed', 'Activity', 'Tokens'].map(text => <span key={text}>{text}</span>)}
-  </div>{conversations(identities).map(group => {
+  </div>;
+}
+export function ConversationGroups({ rows, identities = rows, counts = rows, headings = true, issues = [], ...props }: TreeProps) {
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  return <div className="worker-groups">{headings && <WorkerColumns/>}{conversations(identities).map(group => {
     const workers = group.workers.filter(row => rows.some(visible => visible.session_id === row.session_id))
-      .sort((a, b) => attention(a, props.now, issues).tier - attention(b, props.now, issues).tier);
+      .sort((a, b) => Number(live(b)) - Number(live(a)) || (live(a) ? start(b) - start(a)
+        : Number(!props.opened.includes(b.session_id)) - Number(!props.opened.includes(a.session_id))
+          || end(b, props.now) - end(a, props.now)));
     if (!workers.length) return null;
-    const review = workers.filter(row => attention(row, props.now, issues).review).length;
+    const totals = group.workers.filter(row => counts.includes(row));
+    const fresh = totals.filter(row => !live(row) && !props.opened.includes(row.session_id)).length;
+    const review = totals.filter(row => attention(row, props.now, issues, props.opened).review).length;
     return <details aria-label={`Conversation ${group.label} ${group.short}`} className="conversation-group" key={group.id}
       open={expanded[group.id] ?? true} onToggle={event => {
         const value = event.currentTarget.open;
         setExpanded(previous => (previous[group.id] ?? true) === value ? previous : { ...previous, [group.id]: value });
       }}>
-      <summary className="conversation-heading text-xs">
+      <summary className="conversation-heading text-xs" title={`${review} need you`}>
         <Icon name={(expanded[group.id] ?? true) ? 'expanded' : 'collapsed'}/>
         <span className="min-w-0 truncate"><strong>{group.label}</strong> <span className="text-dim">{group.host}</span>
-          {' '}<span className="conversation-id text-dim" title={group.id}>{group.short}</span></span>
-        <span className="text-right text-dim">{workers.filter(live).length} live · {review} to review</span>
+          {' '}<span className="conversation-id text-dim" title={group.id}>{group.short}</span>
+          {group.id && <CopyButton text={group.id} label="Copy launcher ID"/>}</span>
+        <span className="text-right text-dim">{totals.filter(live).length} running · {fresh} new</span>
       </summary>
-      {group.id && <CopyButton text={group.id} label="Copy launcher ID"/>}
       {(expanded[group.id] ?? true) && <div className="group-workers">{workers.map(row =>
         <SessionRow key={row.session_id} row={row} issues={issues} {...props}/>)}</div>}
     </details>;
@@ -156,7 +155,7 @@ export function History({ rows, omitted = 0, search, ...props }: TreeProps & {
   const change = (q: string, f: string) => search ? search[2](q, f) : setLocal([q, f]);
   const history = rows.filter(row => !live(row));
   const matches = history.filter(row => `${row.title} ${row.owner_label} ${row.owner} ${row.parent_id} ${row.session_id}`.toLowerCase()
-    .includes(query.toLowerCase()) && (filter === 'All' || (filter === 'Problems' ? attention(row, props.now, props.issues).review
+    .includes(query.toLowerCase()) && (filter === 'All' || (filter === 'Problems' ? attention(row, props.now, props.issues).problem
       : filter === 'Finished' ? row.state === 'done' : row.state === 'stopped')))
     .sort((a, b) => end(b, props.now) - end(a, props.now));
   return <section className={styles.page} aria-label="History">
@@ -191,7 +190,7 @@ export const CommandRow = memo(function CommandRow({ item, offset, sessionId, se
       const value = e.currentTarget.open;
       if (value !== open) { setTouched(true); setOpen(value); }
     }}>
-    <summary className="flex flex-wrap items-center gap-2 px-3 py-3 compact:py-2">
+    <summary className="flex flex-wrap items-center gap-2 px-3 py-3">
       <code className="min-w-0 flex-1 bg-transparent p-0 wrap-anywhere">{item.t}</code>
       {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: Keep existing accessible markup. */}<span title={label} aria-label={label}
         className={failed(item) ? 'text-destructive' : item.reason === 'ok' ? 'text-success' : 'text-dim'}>
@@ -289,7 +288,6 @@ export function Timeline({ row, activity = [], from, to, detail = false, onComma
     </text>}
   </svg>;
 }
-
 export function TimelineDefinitions() {
   return <svg className="absolute size-0 overflow-hidden" aria-hidden="true"><defs>
     <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse">
@@ -297,39 +295,10 @@ export function TimelineDefinitions() {
     </pattern>
   </defs></svg>;
 }
-export function Swimlanes({ rows, now, session, onCommand }: {
-  rows: Worker[]; now: number; session?: Session; onCommand?: (item: Activity) => void;
-}) {
-  const [range, setRange] = useState(1800);
-  const from = now - range;
-  const visible = rows.filter(row => live(row) || (row.ended_at ?? row.last_activity_at ?? 0) >= from);
-  return <section className="mb-6 min-w-0 lg:col-span-2 compact:mb-4" aria-label="Shared clock">
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <h2>Shared clock</h2>
-      <Range label="Timeline range" value={range} onChange={setRange}
-        options={[[1800, '30 min'], [7200, '2 hours'], [43200, '12 hours']]}/>
-    </div>
-    <div className="md:pl-[196px]"><Axis from={from} to={now}/></div>
-    <div className="relative border-r border-primary">
-      <span className="absolute -top-6 right-1 text-xs text-primary">now</span>
-      {visible.map(row => <div className="grid items-center border-t py-2 compact:py-1 md:grid-cols-[180px_minmax(0,1fr)] md:gap-4"
-        key={row.session_id}>
-        <a className="text-xs font-medium wrap-anywhere" href={`#/session/${row.session_id}`}>
-          {sessionTitle(row)}
-          {session?.session_id === row.session_id && <small>{stateLabel(row)}</small>}
-        </a>
-        <Timeline row={row} from={from} to={now} activity={session?.session_id === row.session_id ? session.activity : []}
-          detail={session?.session_id === row.session_id} onCommand={onCommand}/>
-      </div>)}
-    </div>
-    {!visible.length && <p className="text-dim">No workers in this range.</p>}
-
-  </section>;
-}
 export function SessionStrip({ session, now, onCommand }: { session: Session; now: number; onCommand: (item: Activity) => void }) {
   const from = start(session), to = Math.max(from, end(session, now));
   const summary = stripSummary(session.activity, from, to);
-  return <section aria-label="Session strip" className="session-strip mb-6 [&>h2]:mb-3 [&>p]:mt-2 compact:mb-4">
+  return <section aria-label="Session strip" className="session-strip mb-6 [&>h2]:mb-3 [&>p]:mt-2">
     <h2>Session strip</h2><Axis from={from} to={to} elapsed/>
     <Timeline row={session} activity={session.activity} from={from} to={to} detail onCommand={onCommand}/>
     <p className={styles.meta}>

@@ -6,7 +6,7 @@ import { Disclosure } from './ui/Disclosure';
 import { Num } from './ui/Num';
 import { useEffect, useState } from 'react';
 import { api } from './api';
-import { Metrics, QuotaLimits, Swimlanes } from './components';
+import { QuotaLimits } from './components';
 import { Ledger } from './Ledger';
 import { startPolling } from './polling';
 import { aggregateVolume, concentration, groupSpend, lowerBound, percent, volume } from './spendModel';
@@ -22,7 +22,7 @@ export function Spend({ overview }: { overview: Overview }) {
   const [by, setBy] = useState<Grouping>('model');
   const [data, setData] = useState<SpendData>();
   const [error, setError] = useState(false);
-  const [coverage, setCoverage] = useState(false), [timing, setTiming] = useState(false);
+  const [coverage, setCoverage] = useState(false);
   const [sort, setSort] = useState<string>('Tokens');
   const [ascending, setAscending] = useState(false);
   useEffect(() => startPolling(async signal => {
@@ -57,7 +57,7 @@ export function Spend({ overview }: { overview: Overview }) {
   });
   const max = Math.max(1, ...daily.map(entries => aggregateVolume(entries) ?? 0));
   const total = data ? volume(data.totals) : null, top = data ? concentration(data) : null;
-  return <div className={`${styles.page} grid min-w-0 gap-6 compact:gap-4`}>
+  return <div className={`${styles.page} grid min-w-0 gap-6`}>
     <header className="flex flex-wrap items-center justify-between gap-2">
       <h1>Spend</h1><div className="flex flex-wrap items-center gap-2">
         <Range label="Spend period" value={days} onChange={setDays} options={[[7, '7 days'], [30, '30 days']]}/>
@@ -134,8 +134,6 @@ export function Spend({ overview }: { overview: Overview }) {
       </Table>
     </section>}
     {data && !groups.length && <p>No sessions in this period.</p>}
-    <div><Metrics data={overview}/><Disclosure title="Compare timing" onToggle={e => setTiming(e.currentTarget.open)}>
-      {timing && <Swimlanes rows={overview.rows} now={overview.now}/>}</Disclosure></div>
     <Disclosure title="Command minutes coverage · last 7 days" onToggle={event => setCoverage(event.currentTarget.open)}>
       {coverage && <Ledger data={overview}/>}</Disclosure>
   </div>;

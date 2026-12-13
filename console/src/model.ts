@@ -22,7 +22,6 @@ export function appendSession(previous: Session | undefined, incoming: Session):
     activity: [...lines.values()].sort((a, b) => a.n - b.n), capped: incoming.capped || !!previous?.capped,
   };
 }
-
 const launcherId = (row: Pick<SessionRow, 'parent_id'>) => row.parent_id && row.parent_id !== 'unscoped' ? row.parent_id : '';
 export function shortId(id: string, ids: string[]) {
   let length = 8;
@@ -41,18 +40,21 @@ export function conversations(rows: SessionRow[]) {
     const suffix = ` · ${id.slice(0, 6)}`, fallback = newest.owner_label;
     const label = named?.owner?.trim() || (fallback.endsWith(suffix) ? fallback.slice(0, -suffix.length) : fallback);
     return { id, label: id ? label : 'Unidentified launcher', host: newest.host, workers,
-      short: shortId(id, [...groups.keys()]) };
+      short: shortId(id, [...groups.keys()]),
+      at: Math.max(...(workers.some(live) ? workers.filter(live).map(start) : workers.map(row => end(row, 0)))) };
   }).sort((a, b) => Number(b.workers.some(live)) - Number(a.workers.some(live))
-    || b.workers[0]!.created_at - a.workers[0]!.created_at || a.id.localeCompare(b.id));
+    || b.at - a.at || a.id.localeCompare(b.id));
 }
-
+export const recent = (row: SessionRow, now: number) => !live(row) && end(row, now) >= now - 86400 && end(row, now) <= now;
 // One worker, one attention decision; command failures alone do not imply a failed worker.
-export function attention(row: SessionRow, now: number, issues: Issue[] = []) {
+export function attention(row: SessionRow, now: number, issues: Issue[] = [], opened: string[] = []) {
   const denied = issues.some(issue => issue.session === row.session_id && issue.kind === 'denied');
-  const silence = live(row) && row.last_activity_at != null && now - row.last_activity_at >= 120
+  const silence = live(row) && row.last_activity_at != null && now - row.last_activity_at >= 60
     ? now - row.last_activity_at : 0;
-  const review = row.state === 'failed' || denied || silence > 0;
-  return { denied, silence, review, tier: review ? live(row) ? 0 : row.state === 'failed' ? 1 : 2 : live(row) ? 3 : 4 };
+  const died = ['failed', 'interrupted', 'unknown'].includes(row.state);
+  const problem = live(row) ? denied || silence > 0 : died || row.state === 'done' && denied;
+  const review = problem && (live(row) || recent(row, now) && !opened.includes(row.session_id));
+  return { denied, silence, problem, review, tier: review ? live(row) ? 0 : died ? 1 : 2 : live(row) ? 3 : 4 };
 }
 export const compactTime = (seconds: number) => seconds < 1 ? '<1s'
   : seconds < 60 ? `${Math.round(seconds)}s` : seconds < 3600 ? `${Math.round(seconds / 60)}m`

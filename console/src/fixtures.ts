@@ -1,4 +1,5 @@
 import overviewFixture from '../fixtures/overview.json';
+import fleetFixture from '../fixtures/fleet.json';
 import sessionFixture from '../fixtures/session.json';
 import spendFixture from '../fixtures/spend.json';
 import { add, calendarDays } from './spendModel';
@@ -7,7 +8,9 @@ import { live, start } from './model';
 // Opt-in development only. All timestamps move together so the sample remains useful.
 export function installFixtures() {
   const original = window.fetch.bind(window);
-  const data = structuredClone(overviewFixture) as Overview;
+  const params = new URLSearchParams(location.search);
+  const data = structuredClone(params.get('fixture') === 'fleet' ? fleetFixture : overviewFixture) as Overview;
+  let snapshots = 0;
   const delta = Date.now() / 1000 - data.now;
   data.now += delta;
   for (const row of data.rows) for (const field of ['created_at', 'started_at', 'ended_at', 'last_activity_at'] as const) {
@@ -39,7 +42,10 @@ export function installFixtures() {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.origin);
     if (init?.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     if (url.pathname === '/api/ping') return json({ root: data.root, version: 'fixture' });
-    if (url.pathname === '/api/overview') return json({ ...data, now: Date.now() / 1000 });
+    if (url.pathname === '/api/overview') {
+      if (params.has('disconnected') && snapshots++ > 0) throw new Error('Fixture disconnected');
+      return json({ ...data, now: Date.now() / 1000 });
+    }
     if (url.pathname === '/api/spend') {
       const days = Math.max(1, Math.min(30, Number(url.searchParams.get('days') ?? 30)));
       const dates = calendarDays(Date.now() / 1000, days);

@@ -94,8 +94,7 @@ function LedgerBars({ title, entries, percent }: { title: string; entries: Entry
     const label = `${entry.title}: ${exact(entry.observed)} observed minutes, ${exact(entry.unobserved)} unobserved minutes`;
     const observedShare = share(entry.observed, entry.total);
     const unobservedShare = share(entry.unobserved, entry.total);
-    return <div className={"grid grid-cols-[minmax(110px,1fr)_minmax(0,2fr)] items-center gap-3 border-b py-2 "
-      + "compact:py-1"} key={entry.key}>
+    return <div className="grid grid-cols-[minmax(110px,1fr)_minmax(0,2fr)] items-center gap-3 border-b py-2" key={entry.key}>
       <div className="min-w-0 text-xs wrap-anywhere [&_a]:font-medium [&_a]:no-underline">
         {entry.href ? <a href={entry.href}>{entry.title}</a> : <strong title={entry.key}>{entry.title}</strong>}
         <small className="block text-dim">

@@ -1,14 +1,15 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import App from './App';
 import { api } from './api';
 import { WatchView } from './WatchView';
-import { favicon, notifyCompletion, useTabState } from './watchSignals';
+import { favicon, notifyCompletion, useFleetNotifications, useTabState } from './watchSignals';
 import sessionFixture from '../fixtures/session.json';
 import overviewFixture from '../fixtures/overview.json';
 import type { Overview, Session } from './types';
 const session = { ...sessionFixture, state: 'running' } as Session;
 const overview = overviewFixture as Overview;
+beforeEach(() => localStorage.setItem('delegate.baseline', '0'));
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); location.hash = ''; });
 it('opens watch without navigation and Escape returns to the session', async () => {
   location.hash = `#/watch/${session.session_id}`;
@@ -20,24 +21,17 @@ it('opens watch without navigation and Escape returns to the session', async () 
   expect(screen.queryByRole('navigation')).toBeNull();
   expect(screen.getByRole('link', { name: /Exit watch/ })).toHaveAttribute('href', `#/session/${session.session_id}`);
   expect(screen.getByLabelText('Keyboard shortcuts')).toBeVisible();
-  await waitFor(() => expect(document.title).toBe(`Working · ${session.title}`));
+  await waitFor(() => expect(document.title).toBe('(5) Delegate'));
   fireEvent.keyDown(window, { key: 'Escape' });
   expect(location.hash).toBe(`#/session/${session.session_id}`);
 });
-it('updates selected tab title and all inline favicon states, including disconnect', () => {
+it('pushes the fleet need count into the tab title and favicon', () => {
   const icon = document.createElement('link'); icon.id = 'favicon'; document.head.append(icon);
-// biome-ignore lint/correctness/noComponentHookFactories: Test-local component fixture.
-  function Tab({ data, disconnected = false }: { data?: Session; disconnected?: boolean }) {
-    useTabState(0, data, disconnected); return null;
-  }
-  const { rerender } = render(<Tab/>);
-  expect(icon.href).toBe(favicon('idle'));
-  rerender(<Tab data={session}/>); expect(icon.href).toBe(favicon('running'));
-  rerender(<Tab data={{ ...session, state: 'done', problems: [] }}/>);
-  expect(icon.href).toBe(favicon('done')); expect(document.title).toBe(`Finished · ${session.title}`);
-  rerender(<Tab data={{ ...session, state: 'failed' }}/>); expect(icon.href).toBe(favicon('failed'));
-  rerender(<Tab data={session} disconnected/>);
-  expect(icon.href).toBe(favicon('disconnected')); expect(document.title).toContain('Disconnected');
+  // biome-ignore lint/correctness/noComponentHookFactories: Test-local hook fixture.
+  function Tab({ count }: { count: number }) { useTabState(count); return null; }
+  const { rerender } = render(<Tab count={0}/>);
+  expect(icon.href).toBe(favicon('idle')); expect(document.title).toBe('Delegate');
+  rerender(<Tab count={3}/>); expect(icon.href).toBe(favicon('notes')); expect(document.title).toBe('(3) Delegate');
   icon.remove();
 });
 it('pulses only for appended activity, stops in silence and on finish, and respects reduced motion', () => {
@@ -71,37 +65,35 @@ it('pulses only for appended activity, stops in silence and on finish, and respe
     rerender(<WatchView session={next(4)} now={overview.now} disconnected/>); expect(pulse()).toBeNull();
   } finally { unmount(); vi.useRealTimers(); }
 });
-it('requests notification permission only on opt-in and deduplicates completion across remounts', async () => {
-  const requestPermission = vi.fn().mockResolvedValue('granted');
-  const delivered = vi.fn();
+it('opts in once and notifies fleet transitions without a Watch screen', async () => {
+  const requestPermission = vi.fn().mockResolvedValue('granted'), delivered = vi.fn();
   class BrowserNotification {
     static permission = 'granted'; static requestPermission = requestPermission;
     constructor(title: string) { delivered(title); }
   }
   vi.stubGlobal('Notification', BrowserNotification);
-  const { rerender, unmount } = render(<WatchView session={session} now={overview.now} disconnected={false}/>);
-  const toggle = screen.getByRole('checkbox');
-  expect(toggle).not.toBeChecked(); expect(requestPermission).not.toHaveBeenCalled();
-  fireEvent.click(toggle);
-  await waitFor(() => expect(toggle).toBeChecked()); expect(requestPermission).toHaveBeenCalledOnce();
-  expect(localStorage.getItem('delegate.watch.notify')).toBe('true');
-  const done = { ...session, state: 'done' } as Session;
-  rerender(<WatchView session={done} now={overview.now} disconnected={false}/>);
+  const fleet = renderHook(({ row, now }) => useFleetNotifications({ ...overview, now, rows: [row], issues: [] }),
+    { initialProps: { row: { ...session, last_activity_at: overview.now }, now: overview.now } });
+  expect(requestPermission).not.toHaveBeenCalled(); expect(delivered).not.toHaveBeenCalled();
+  await act(() => fleet.result.current.toggle());
+  expect(fleet.result.current.enabled).toBe(true); expect(requestPermission).toHaveBeenCalledOnce();
+  fleet.rerender({ row: { ...session, last_activity_at: overview.now }, now: overview.now + 61 });
   await waitFor(() => expect(delivered).toHaveBeenCalledOnce());
-  await notifyCompletion(done); expect(delivered).toHaveBeenCalledOnce();
-  unmount(); render(<WatchView session={done} now={overview.now} disconnected={false}/>);
-  expect(screen.getByRole('checkbox')).toBeChecked(); expect(delivered).toHaveBeenCalledOnce();
-  const other = { ...done, session_id: 'b'.repeat(32) };
-  localStorage.setItem(`delegate.watch.notified.${other.session_id}`, '1');
-  await notifyCompletion(other); expect(delivered).toHaveBeenCalledOnce();
+  fleet.rerender({ row: { ...session, last_activity_at: overview.now }, now: overview.now + 62 });
+  expect(delivered).toHaveBeenCalledOnce();
+  const done = { ...session, last_activity_at: overview.now, state: 'done' as const };
+  fleet.rerender({ row: done, now: overview.now + 63 });
+  await waitFor(() => expect(delivered).toHaveBeenCalledTimes(2));
+  await notifyCompletion(done); expect(delivered).toHaveBeenCalledTimes(2);
+  fleet.unmount();
+  const again = renderHook(() => useFleetNotifications({ ...overview, rows: [done] }));
+  expect(again.result.current.enabled).toBe(true); expect(delivered).toHaveBeenCalledTimes(2);
 });
-it('handles denied permission without enabling notifications', async () => {
-  class Denied { static requestPermission = vi.fn().mockResolvedValue('denied'); }
-  vi.stubGlobal('Notification', Denied);
-  render(<WatchView session={session} now={overview.now} disconnected={false}/>);
-  fireEvent.click(screen.getByRole('checkbox'));
-  expect(await screen.findByText(/permission was denied/)).toBeVisible();
-  expect(screen.getByRole('checkbox')).not.toBeChecked();
+it('handles notification permission denial without enabling delivery', async () => {
+  vi.stubGlobal('Notification', { requestPermission: vi.fn().mockResolvedValue('denied') });
+  const { result } = renderHook(() => useFleetNotifications(overview));
+  await act(() => result.current.toggle());
+  expect(result.current.enabled).toBe(false); expect(result.current.notice).toContain('permission was denied');
 });
 
 it('folds command starts and finishes into one wrapping preview with an outcome and original link', () => {
@@ -168,17 +160,14 @@ it('freezes all evidence and clocks while disconnected and catches up on reconne
   rerender(<WatchView session={changed} now={overview.now + 60} disconnected={false}/>);
   expect(screen.getByText('New observation')).toBeVisible();
 });
-it('uses shared theme colors and distinct terminal semantics in favicons', () => {
+it('uses theme colors and distinct need and disconnected favicons', () => {
   const root = document.documentElement;
-  for (const [token, color] of Object.entries({ ok: '#17683d', warn: '#895500', bad: '#b32938', dim: '#555f6d' })) {
-    root.style.setProperty(`--${token}`, color);
-  }
-  expect(decodeURIComponent(favicon('done'))).toContain('#17683d');
-  for (const state of ['notes', 'interrupted', 'unknown', 'disconnected'] as const) {
+  root.style.setProperty('--warn', '#895500'); root.style.setProperty('--dim', '#555f6d');
+  expect(decodeURIComponent(favicon('idle'))).toContain('#555f6d');
+  for (const state of ['notes', 'disconnected'] as const) {
     expect(decodeURIComponent(favicon(state))).toContain('#895500');
-    expect(favicon(state)).not.toBe(favicon('failed'));
+    expect(favicon(state)).not.toBe(favicon('idle'));
   }
-  expect(decodeURIComponent(favicon('failed'))).toContain('#b32938');
-  expect(decodeURIComponent(favicon('stopped'))).toContain('#555f6d');
+  expect(favicon('notes')).not.toBe(favicon('disconnected'));
   root.removeAttribute('style');
 });

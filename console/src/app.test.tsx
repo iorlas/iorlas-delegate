@@ -1,5 +1,5 @@
 import { within, act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import App, { OverviewPage } from './App';
 import { api } from './api';
 import { installFixtures } from './fixtures';
@@ -7,6 +7,7 @@ import overviewFixture from '../fixtures/overview.json';
 import sessionFixture from '../fixtures/session.json';
 import type { Overview, Session } from './types';
 const overview = overviewFixture as Overview, session = sessionFixture as Session;
+beforeEach(() => localStorage.setItem('delegate.baseline', '0'));
 afterEach(() => { vi.restoreAllMocks(); location.hash = ''; });
 it('opens old deep links, remembers only the viewed session, and updates title and current links', async () => {
   location.hash = `#${session.session_id}`;
@@ -18,12 +19,14 @@ it('opens old deep links, remembers only the viewed session, and updates title a
   expect(await screen.findByRole('heading', { level: 1, name: session.title })).toBeInTheDocument();
   expect(await screen.findByText(`${session.harness} 0.1.0 · behind`)).toHaveAttribute('title', 'codex update');
   await waitFor(() => expect(JSON.parse(localStorage.getItem('delegate.opened')!)).toEqual([session.session_id]));
-  expect(document.title).toBe('(4 running) Delegate');
+  expect(document.title).toBe('(4) Delegate');
   fireEvent.click(screen.getByRole('link', { name: 'Skip to content' }));
   expect(screen.getByRole('main')).toHaveFocus();
   expect(await screen.findAllByText('v9.8.7-test')).toHaveLength(1);
   act(() => { location.hash = '#/'; fireEvent(window, new HashChangeEvent('hashchange')); });
-  expect(await screen.findByText('4 live')).toBeInTheDocument();
+  expect(await screen.findByText('4 running')).toBeInTheDocument();
+  expect(screen.getAllByText('4 need you')[0]).toBeVisible();
+  expect(screen.getByRole('region', { name: 'Need you' }).querySelector(`[data-worker="${session.session_id}"]`)).toBeNull();
   expect(screen.getAllByRole('link', { name: 'Overview' })[0]!).toHaveAttribute('aria-current', 'page');
 });
 it('uses hash routes for unknown sessions and rejects malformed IDs without detail fetches', async () => {
@@ -71,31 +74,30 @@ it('shows elapsed stale time in the Disconnected notice and clears it after reco
   const { unmount } = render(<App/>);
   try {
     await act(() => vi.advanceTimersByTimeAsync(2000));
-    expect(screen.getAllByRole('status')[0]).toHaveTextContent('Connection lost. Last response 2 secs ago');
+    expect(screen.getByRole('main').querySelector('[role=status]')).toHaveTextContent('Connection lost. Last response 2 secs ago');
     await act(() => vi.advanceTimersByTimeAsync(1000));
-    expect(screen.getAllByRole('status')[0]).toHaveTextContent('Last response 3 secs ago');
+    expect(screen.getByRole('main').querySelector('[role=status]')).toHaveTextContent('Last response 3 secs ago');
     await act(() => vi.advanceTimersByTimeAsync(1000));
-    expect(screen.getAllByRole('status')[0]).toBeEmptyDOMElement();
+    expect(screen.getByRole('main').querySelector('[role=status]')).toBeEmptyDOMElement();
   } finally { unmount(); vi.useRealTimers(); }
 });
 
 it('keeps recent outcomes in their conversations with clear worker counts', () => {
   const running = overview.rows.filter(row => ['running', 'launching'].includes(row.state));
   const { rerender } = render(<OverviewPage data={overview} running={running} now={overview.now + 3} opened={[]}/>);
-  expect(screen.getByText('4 live')).toBeInTheDocument();
-  expect(screen.getByText('3 to review')).toBeInTheDocument();
+  expect(screen.getByText('4 running')).toBeInTheDocument();
+  expect(screen.getAllByText('5 need you')[0]).toBeInTheDocument();
   const workers = screen.getByRole('region', { name: 'Current workers' });
-  expect(within(workers).getAllByLabelText('Elapsed')).toHaveLength(7);
-  expect(workers.querySelectorAll('[data-worker]')).toHaveLength(7);
+  expect(within(workers).getAllByLabelText('Elapsed')).toHaveLength(5);
+  expect(workers.querySelectorAll('[data-worker]')).toHaveLength(5);
   const group = screen.getByRole('group', { name: /Conversation Console release 5807c46f-1/ });
   const links = [...group.querySelectorAll('.worker-title')];
   expect(links.slice(0, 3).map(a => a.textContent)).toEqual(
-    ['Review API boundaries', 'Validate network preflight', 'Check CSP and rendering']);
-  expect(links).toHaveLength(7);
+    ['Inspect slow startup', 'Measure command coverage', 'Build the delegate console']);
+  expect(links).toHaveLength(4);
   expect(screen.queryByRole('region', { name: 'Recently ended' })).toBeNull();
-  expect(screen.queryByText('Compare timing')).toBeNull();
   rerender(<OverviewPage data={{ ...overview, rows: [], issues: [] }} running={[]} now={overview.now} opened={[]}/>);
-  expect(screen.getByText('0 live')).toBeInTheDocument();
+  expect(screen.getByText('0 running')).toBeInTheDocument();
   expect(screen.getByText('Ask your agent to delegate a task.')).toBeInTheDocument();
 });
 
@@ -110,18 +112,6 @@ it('parses durable command routes independently of the session ID', async () => 
   expect(detail).toHaveBeenCalledWith(session.session_id, 0, expect.any(AbortSignal));
 });
 
-it('persists compact density and restores it on remount', async () => {
-  vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: 'test' });
-  vi.spyOn(api, 'overview').mockResolvedValue(overview);
-  const first = render(<App/>);
-  fireEvent.change(screen.getByLabelText('Density'), { target: { value: 'compact' } });
-  expect(document.documentElement).toHaveAttribute('data-density', 'compact');
-  expect(localStorage.getItem('delegate.density')).toBe('compact');
-  first.unmount();
-  render(<App/>);
-  expect(screen.getByLabelText('Density')).toHaveValue('compact');
-  await screen.findByText('4 live');
-});
 
 it('resolves system theme changes and preserves an explicit saved preference', async () => {
   const media = new EventTarget();
@@ -139,7 +129,7 @@ it('resolves system theme changes and preserves an explicit saved preference', a
     expect(localStorage.getItem('delegate.theme')).toBe('light');
     act(() => query.dispatchEvent(new Event('change')));
     expect(document.documentElement).toHaveAttribute('data-theme', 'light');
-    await screen.findByText('4 live');
+    await screen.findByText('4 running');
   } finally { unmount(); vi.unstubAllGlobals(); localStorage.removeItem('delegate.theme'); }
 });
 
@@ -182,6 +172,33 @@ it('excludes unidentified launchers from known conversation counts', () => {
   const running = overview.rows.filter(row => ['running', 'launching'].includes(row.state))
     .map(row => ({ ...row, parent_id: 'unscoped' }));
   render(<OverviewPage data={{ ...overview, rows: running }} running={running} now={overview.now} opened={[]}/>);
-  expect(screen.getByText('4 live')).toBeInTheDocument();
-  expect(screen.getByText('Unidentified launcher')).toBeInTheDocument();
+  expect(screen.getByText('4 running')).toBeInTheDocument();
+  expect(screen.getByRole('group', { name: /Conversation Unidentified launcher/ })).toBeInTheDocument();
+});
+
+it('serves forty fixture workers in five conversations and freezes after the disconnected snapshot', async () => {
+  const original = window.fetch;
+  history.replaceState(null, '', '/?fixture=fleet&disconnected=1');
+  try {
+    installFixtures(); const data = await api.overview();
+    expect(data.rows).toHaveLength(40); expect(new Set(data.rows.map(row => row.parent_id)).size).toBe(5);
+    await expect(api.overview()).rejects.toThrow('Fixture disconnected');
+  } finally { window.fetch = original; history.replaceState(null, '', '/'); }
+});
+it('distinguishes healthy, unavailable and stale quota without inventing headroom', async () => {
+  vi.useFakeTimers();
+  vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: 'test' });
+  vi.spyOn(api, 'overview').mockResolvedValueOnce({ ...overview, quota: {} })
+    .mockResolvedValueOnce({ ...overview, now: overview.now + 2, quota: { codex: { at: overview.now + 2, reached: null,
+      windows: [{ label: 'weekly', used: 41, resets_at: overview.now + 86400 }] } } })
+    .mockResolvedValue({ ...overview, now: overview.now + 4, quota: { codex: { at: overview.now - 500, reached: null,
+      windows: [{ label: 'weekly', used: 41, resets_at: overview.now + 86400 }] } } });
+  const { container, unmount } = render(<App/>);
+  try {
+    await act(() => vi.advanceTimersByTimeAsync(0)); expect(container.querySelectorAll('.quota-unknown')).toHaveLength(2);
+    await act(() => vi.advanceTimersByTimeAsync(2000)); expect(container.querySelectorAll('.quota-unknown')).toHaveLength(1);
+    expect(container.querySelector('.quota-bar')).toHaveTextContent('wk 59%');
+    expect(container.querySelector('.quota-bar small')).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(2000)); expect(container.querySelector('.quota-stale')).toHaveTextContent('stale');
+  } finally { unmount(); vi.useRealTimers(); }
 });

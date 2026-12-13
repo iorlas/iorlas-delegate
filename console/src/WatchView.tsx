@@ -4,9 +4,8 @@ import { activityKey, benign, end, failed, live, start, steps } from './model';
 import { Usage } from './components';
 import { Disclosure } from './ui/Disclosure';
 import { TimeAgo } from './ui/TimeAgo';
-import { useActivityArrival, useCompletionNotification } from './watchSignals';
+import { useActivityArrival } from './watchSignals';
 import type { Activity, Session } from './types';
-
 const outcomeMark = (item: Activity) => item.s === 'running' ? '…' : failed(item) ? '×'
   : item.reason === 'ok' ? '✓' : benign(item) ? '−' : '?';
 export function WatchView({ session, now, disconnected }: { session: Session; now: number; disconnected: boolean }) {
@@ -14,7 +13,6 @@ export function WatchView({ session, now, disconnected }: { session: Session; no
   if (!disconnected) snapshot.current = { session, now };
   ({ session, now } = snapshot.current);
   const arrival = useActivityArrival(session, disconnected);
-  const notification = useCompletionNotification(session);
   const href = `#/session/${session.session_id}`;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -34,15 +32,9 @@ export function WatchView({ session, now, disconnected }: { session: Session; no
     <header className="flex flex-wrap items-center gap-x-6 gap-y-2 text-base">
       <a className="inline-flex min-h-11 items-center" href={href}>← Exit watch</a>
       <h1 className="min-w-[200px] flex-1 text-base font-medium wrap-anywhere">{sessionTitle(session)}</h1>
-      <label className="inline-flex min-h-11 cursor-pointer items-center gap-2"
-        title="Optional browser completion notification; the existing macOS notifier may also notify you.">
-        <input type="checkbox" aria-label="Browser completion notification" checked={notification.enabled}
-          onChange={() => void notification.toggle()}/>Notify on completion
-      </label>
       <Disclosure title="Esc" summaryLabel="Keyboard shortcuts" className="py-3 md:py-2">
         <p><kbd>Esc</kbd> returns to the session.</p>
       </Disclosure>
-      {notification.notice && <p className="w-full text-dim" role="status">{notification.notice}</p>}
     </header>
     <section className="flex min-w-0 flex-col justify-center gap-8 py-8" aria-label={terminal ? 'Terminal outcome' : 'Live activity'}>
       <div className="grid gap-6">

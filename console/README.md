@@ -29,8 +29,9 @@ frame-ancestors 'none'; base-uri 'none'; form-action 'none'`. Inline styles supp
 server's HMR requires Vite's development CSP allowances; those are not needed by dist.
 
 Quota uses the existing `quota.snapshot` shape (`codex.windows[].used`). Session responses do not include `now`: the immediately preceding
-overview's `now` is the detail freshness watermark. All polling and the visual clock pause while the tab is hidden; the cursor catches up
-immediately on return. Worker Markdown allows GFM but no raw HTML execution or images. HTML source appears as inert text.
+overview's `now` is the detail freshness watermark. Overview polls every 2 seconds in the foreground and 10 seconds hidden; the visual clock
+pauses hidden.
+Detail cursors catch up on return. Worker Markdown allows GFM but no raw HTML execution or images. HTML source appears as inert text.
 
 Overview timelines show spans and hatched unobserved time. Failure counts have no event timestamps in overview: their pins are explicitly
 located at last activity, never presented as exact failure times. Opening a session adds its command intervals and message ticks. Unknown
@@ -49,8 +50,11 @@ input + output and is labelled as of known usage. Missing observations leave num
 multiple fallback model groups; regrouped session counts sum those memberships.
 
 Overview and History group workers by launching conversation. Explicit names can change; full launcher IDs define identity.
-Attention comes first within each conversation: live silence/denial, failed workers, then completed denials.
-Other live workers follow, then recent completions; ordering is stable within each tier.
+A pinned need-you lane shows live silence/denial and unopened terminal problems from the last 24 hours.
+It shows five rows; +N more expands in place, and Clear acknowledges all current rows (live evidence remains).
+Each launcher has one group: running workers first, then results from the last 24 hours, unread first.
+Groups with running work come first by newest running start; result-only groups follow by newest result.
+Older results remain in History. A fresh browser records its unread baseline; earlier results start opened.
 Info shows copyable launcher identity without a worker link.
 
 Settings reads the installed plugin version from `/api/ping`; the console package has a fixed private version.
@@ -62,7 +66,7 @@ The `?` disclosure lists these shortcuts. Typing, modifier keys and selected tex
 Output previews show a bounded tail; “Show full tail” reveals up to 1,500 recorded characters, not omitted output.
 Recognizable unified diffs retain their `+`/`-` signs and offer a plain-text view.
 
-Density (comfortable/compact) and theme are persisted locally. Density reduces spacing while retaining type and control sizes.
+Theme is persisted locally; spacing uses one density.
 Spend bars use one accent and a lighter cache texture across all groupings. The top-three-session token share uses server-computed known
 session sums over the whole period,
 including partial observations. Unknown counts are reported separately and do not erase measured usage.
@@ -70,8 +74,8 @@ Table speed uses overview’s model median over seven days; owner/role speeds ha
 
 Watch one worker with its session’s Watch action (`#/watch/<id>`); Exit watch or Esc returns to the session.
 The ? hint documents the shortcut. Motion marks newly received activity only and respects reduced motion.
-Browser completion notifications default off; the toggle requests permission and remembers the preference locally.
-Notifications require an observed live-to-terminal transition and are deduplicated per session across tabs
+Browser notifications default off; Settings provides a remembered opt-in.
+Overview transitions into need-you or finished notify across all views, deduplicated across tabs
 (using Web Locks when available). The existing macOS notifier is independent.
 
 Session command summaries keep the command, outcome and duration together. Expanded evidence contains offsets, exit codes,
@@ -83,16 +87,17 @@ The formatter and import organizer are disabled to retain the compact source lay
 the structural Blueprint formatter checkpoint checks the config and gate command,
 not whether formatting is enabled. The source line limit is enforced by the Python gate.
 
-Overview shows `N live · M to review`; `M to review` toggles `#/?attention=1` in the existing live + three recent outcomes scope.
-Overview and History use the same attention classifier. Completed command failures alone do not count as attention.
-Lists have glyph states, independent evidence links and no notes, diagnostics, title dots or expanding worker rows.
-One desktop grid uses State, Worker, Evidence, Model, Elapsed, Activity and Tokens; phones use two lines and omit model/tokens.
-Only healthy working glyphs rotate; reduced motion disables rotation. A frozen snapshot stops the clock and shows Disconnected.
-`?cmd=denied|failed|latest|error|policy` resolves recorded evidence on arrival; numeric command links still use the first recorded line.
-Denials show `≥1`: overview exposes a typed denial observation, not the number of denied operations. Session has the full recording.
-Failed-command links open the first failure; `f` reaches all remaining failures. Latest links also support message anchors.
-Finished row links open the answer. Terminal errors retain their exact recorded text. Generic observations are in Info’s Raw fields.
-Overview quota appears only at 80% used or above. The most constrained window supplies its name, percentage and reset tooltip together.
-Compare timing lives beside measured speed in Spend. Measured speed lists only valid samples; unknown speed stays unknown in usage tables.
+Overview shows running, need-you and unread result counts. Opening a finished worker clears its accent dot and bold title.
+The shared attention classifier excludes ordinary command failures on completed workers.
+Lists have glyph states and independent evidence links; no notes, diagnostics or expanding worker rows.
+Desktop uses State, Worker, Evidence, Model, Elapsed, Activity and Tokens; phones omit model/tokens.
+Working glyphs rotate only with activity under 60 seconds; disconnect and reduced motion stop rotation.
+Silent work keeps a still amber LoaderCircle and a Clock duration chip. Failed/interrupted/unknown share CircleX.
+`?cmd=denied|failed|latest|error|policy` resolves recorded evidence; numeric links use the first recorded line.
+Denials show `≥1`; command failures use X with failed/total counts. Finished links open the answer.
+Two top-bar quota meters always show 5h and weekly observations, with distinct stale and unavailable states.
+Each window shows its own reset inline only below 20% remaining. Speed stays in the Spend usage table.
+Stop requires a separate inline confirmation and is never fixed in the phone thumb bar.
+Use `?fixture=fleet` with fixtures enabled for 40 workers in five conversations; add `&disconnected=1` to freeze after one snapshot.
 Info omits absent fields, duplicate names, unknown usage blocks and live end times; host session IDs are copyable.
 Command cards omit recorded-character counts and repeated outcome paragraphs; metadata and recorded output remain available.
