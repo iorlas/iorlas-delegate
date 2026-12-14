@@ -211,6 +211,8 @@ class SavedWeb(TypedDict, total=False):
     port: int
     version: list[int]
     identity: ProcessIdentity
+    moved_from: int
+    move_reason: str
 
 
 class Content(TypedDict):

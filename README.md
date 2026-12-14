@@ -100,8 +100,9 @@ replaced when older. A changed or unreadable lock keeps the running code and add
 The stdin/JSON-RPC loop in `server.py` also needs a reconnect to change.
 
 Live page: one shared, detached loopback server (`python -m delegate.web`, started lazily by the first tool call)
-keeps one port (prefers 47853, `DELEGATE_WEB_PORT` overrides, any free port when taken; recorded in `<data>/web.json`),
-so the link is the same across sessions until the server exits. One server per data directory (`web.lock`); a different server
+reuses its recorded port across restarts and upgrades (default 57391 in the private range; `DELEGATE_WEB_PORT` overrides).
+If the port stays busy for five seconds, it picks a free port and records `moved_from` and `move_reason` in `<data>/web.json`;
+that port is reused on later starts. One server per data directory (`web.lock`); a different server
 on the same port, such as a VM's forwarded one, is recognised by its data directory and ignored. The page serves the built React console
 from `console/dist` (committed; no Node needed at runtime); an absent build returns 503, `console not built`.
 The console shows Codex's reported plan limits, sessions by owner, activity, tokens, observed model speed and issues, and can stop a run.

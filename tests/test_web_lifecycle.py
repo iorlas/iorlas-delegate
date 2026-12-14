@@ -1,6 +1,8 @@
 """Socket-free replacement tests: full ownership and acceptable listener versions."""
 
+import errno
 import json
+import os
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -8,16 +10,68 @@ import hermetic  # noqa: F401
 from stream_proc import ProcessObservation
 
 from delegate import upgrade, web
+from delegate.records import SavedWeb
 from delegate.registry import Registry
 
 IDENTITY = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "previous-boot"}
 
 
 class Replacement(unittest.TestCase):
+    def test_port_preference_and_saved_fallback(self):
+        registry = Registry()
+        with patch.dict(os.environ, {}, clear=True), patch("delegate.web.saved", return_value={}):
+            self.assertEqual(web.Hub(registry).port, web.PORT)
+        record: SavedWeb = {"port": 55123}
+        with patch("delegate.web.saved", return_value=record), patch.dict(os.environ, DELEGATE_WEB_PORT="55234"):
+            self.assertEqual(web.Hub(registry).port, 55234)
+            record.update(moved_from=55234, move_reason="Address already in use")
+            hub = web.Hub(registry)
+            self.assertEqual(hub.port, 55123)
+            self.assertEqual(hub.moved["moved_from"], 55234)
+
+    def test_busy_port_waits_before_fallback(self):
+        busy = OSError(errno.EADDRINUSE, "Address already in use")
+        hub = web.Hub(Registry(), 55123)
+        with (
+            patch("delegate.web.Loopback", side_effect=[busy, busy, MagicMock(server_port=55234)]) as listener,
+            patch("delegate.web.time.monotonic", side_effect=[0, 1, 6]),
+            patch("delegate.web.time.sleep") as sleep,
+            patch("delegate.web.threading.Thread"),
+        ):
+            self.assertEqual(hub.start(), "http://127.0.0.1:55234/")
+        self.assertEqual([call.args[0][1] for call in listener.call_args_list], [55123, 55123, 0])
+        sleep.assert_called_once_with(0.1)
+        self.assertEqual(hub.moved["moved_from"], 55123)
+
+    def test_temporarily_busy_port_is_retained(self):
+        hub = web.Hub(Registry(), 55123)
+        with (
+            patch("delegate.web.Loopback", side_effect=[OSError(errno.EADDRINUSE, "busy"), MagicMock(server_port=55123)]),
+            patch("delegate.web.time.monotonic", side_effect=[0, 1]),
+            patch("delegate.web.time.sleep"),
+            patch("delegate.web.threading.Thread"),
+        ):
+            self.assertEqual(hub.start(), "http://127.0.0.1:55123/")
+        self.assertEqual(hub.moved, {})
+
+    def test_bind_denial_is_reported_without_fallback(self):
+        hub = web.Hub(Registry(), 55123)
+        with (
+            patch("delegate.web.Loopback", side_effect=PermissionError(errno.EACCES, "denied")) as listener,
+            self.assertRaises(PermissionError),
+        ):
+            hub.start()
+        listener.assert_called_once()
+
+    def test_non_object_record_is_stale(self):
+        registry = Registry()
+        registry.root.mkdir(parents=True, exist_ok=True)
+        web.state_file(registry).write_text("null")
+        self.assertEqual(web.saved(registry), {})
+
     def test_boot_mismatch_never_signals(self):
         with patch("stream_proc.owned.proctable.boot_id", return_value="new-boot"), patch("delegate.web.stop_pid") as stop:
-            with self.assertRaisesRegex(RuntimeError, "identity different_process"):
-                web.replace_server(IDENTITY)
+            web.replace_server(IDENTITY)
             stop.assert_not_called()
 
     def test_surviving_process_is_explicit_failure(self):
@@ -56,11 +110,29 @@ class Replacement(unittest.TestCase):
             patch("delegate.web.replace_server"),
             patch("delegate.web.reachable", return_value=False),
             patch("delegate.web.subprocess.Popen"),
-            patch("delegate.web.time.monotonic", side_effect=[0, 6]),
+            patch("delegate.web.ProcessLock.acquire_exclusive"),
+            patch("delegate.web.time.monotonic", side_effect=[0, 11]),
             self.assertRaisesRegex(RuntimeError, "did not start"),
         ):
             manager.start()
         self.assertEqual(manager.url, "")
+
+    def test_replacement_waits_for_new_identity_publication(self):
+        registry = Registry()
+        old = {"port": 55123, "version": [0], "identity": IDENTITY}
+        new = old | {"identity": IDENTITY | {"pid": 7654322}}
+        with (
+            patch("delegate.web.saved_url", return_value="http://127.0.0.1:55123/"),
+            patch("delegate.web.saved", side_effect=[old, old, new]),
+            patch("delegate.web.replace_server"),
+            patch("delegate.web.reachable", return_value=True),
+            patch("delegate.web.subprocess.Popen"),
+            patch("delegate.web.ProcessLock.acquire_exclusive"),
+            patch("delegate.web.time.monotonic", side_effect=[0, 0, 1]),
+            patch("delegate.web.time.sleep") as sleep,
+        ):
+            self.assertEqual(web.Manage(registry).start(), "http://127.0.0.1:55123/")
+        sleep.assert_called_once_with(0.1)
 
     def test_ping_refuses_non_loopback_and_non_http_urls(self):
         registry = Registry()
