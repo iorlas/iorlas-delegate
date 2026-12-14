@@ -43,4 +43,4 @@ Sandbox experiments below are historical; current enforcement lives only in
 
 ## Release
 
-`just release-check` green -> bump `.claude-plugin/plugin.json` -> same version in `iorlas-marketplace` -> tag `vX.Y.Z` -> `claude plugin marketplace update` and `claude plugin update iorlas-delegate@iorlas-marketplace`; sessions restart to load it.
+`dev/release.py X.Y.Z` does the gate, bumps, PR, tag and marketplace entry; then `claude plugin marketplace update` and `claude plugin update iorlas-delegate@iorlas-marketplace`; sessions restart to load it.

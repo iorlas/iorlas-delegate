@@ -80,9 +80,8 @@ Console screenshots: `just console shot [overview|fleet]` from any repo subdirec
 ## Conventions & Patterns
 
 - Python 3.12+, dependencies installed through uv; macOS, Linux (also in containers), POSIX only.
-- Bump `.claude-plugin/plugin.json` and the iorlas-marketplace entry on every release.
-- Before every release (bump, push, tag), run `just release-check`: the `justfile` owns the gates.
-  `just check` runs all adopted gates, including pytest, console and Blueprint; release adds full unittest discovery.
+- Release with `dev/release.py X.Y.Z` (`--dry-run` first): it runs `just release-check` itself, bumps plugin.json and the
+  marketplace entry, writes CHANGELOG.md, opens and merges the PR, tags. Never release by hand.
 - Workers iterate with `just check` or one test file; run `just release-check` once, at the end, never in a loop.
   Measured 2026-12-14: one worker re-ran the 2-minute gate 4 times (75% of its command time). Its `console-check`
   step fails while `console/dist` is uncommitted; that is expected, report it and stop.
