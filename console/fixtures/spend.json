@@ -12,6 +12,7 @@
       "in": 1000,
       "cached": 600,
       "out": 200,
+      "reasoning": 50,
       "unknown_sessions": 0,
       "parent_id": "5807c46f-1111-4444-8888-000000000001"
     },

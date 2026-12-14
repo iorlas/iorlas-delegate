@@ -111,10 +111,23 @@ def speed(rows: list[Session], now: float) -> list[Record]:
     ]
 
 
+def attempt_counts(attempt: Session) -> Counts:
+    used = usage(attempt)
+    if not used:
+        return {"in": None, "cached": None, "out": None, "reasoning": None, "usage_incomplete": True}
+    return {
+        "in": used.input,
+        "cached": used.cached,
+        "out": used.output,
+        "reasoning": used.reasoning,
+        "usage_incomplete": used.incomplete,
+    }
+
+
 def spend_counts(values: list[Counts]) -> Counts:
     """Sum observations for aggregation views without changing session/attempt null propagation."""
-    result: Counts = {"in": None, "cached": None, "out": None, "usage_incomplete": None}
-    for field in ("in", "cached", "out"):
+    result: Counts = {"in": None, "cached": None, "out": None, "reasoning": None, "usage_incomplete": None}
+    for field in ("in", "cached", "out", "reasoning"):  # reasoning is summed when reported; absent never marks usage unknown
         known = [count for value in values if (count := value[field]) is not None]
         result[field] = sum(known) if known or not values else None
     missing = any(value[field] is None for value in values for field in ("in", "cached", "out"))
@@ -141,6 +154,7 @@ def spend_rows(groups: dict[tuple[str, ...], SpendGroup]) -> list[SpendRow]:
                 "in": counts["in"],
                 "cached": counts["cached"],
                 "out": counts["out"],
+                "reasoning": counts["reasoning"],
                 "usage_incomplete": counts["usage_incomplete"],
             }
         )
@@ -210,13 +224,7 @@ class Data:
                 if key not in seen:
                     row["sessions"] += 1
                     seen.add(key)
-                used = usage(attempt)
-                counts: Counts = {
-                    "in": used.input if used else None,
-                    "cached": used.cached if used else None,
-                    "out": used.output if used else None,
-                    "usage_incomplete": used.incomplete if used else True,
-                }
+                counts = attempt_counts(attempt)
                 if any(counts[field] is None for field in ("in", "cached", "out")):
                     row["unknown_sessions"].add(sessions)
                     unknown_sessions.add(sessions)
@@ -237,6 +245,7 @@ class Data:
                 "in": total["in"],
                 "cached": total["cached"],
                 "out": total["out"],
+                "reasoning": total["reasoning"],
                 "usage_incomplete": total["usage_incomplete"],
                 "sessions": sessions,
                 "unknown_sessions": len(unknown_sessions),

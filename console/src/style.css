@@ -154,10 +154,8 @@ a[aria-label=Watch]{border-color:var(--edge);border-radius:6px;}
 .command>summary::before{content:'▸';position:absolute;left:8px;top:12px;}
 .command[open]>summary::before{content:'▾';}
 .token-cache{background:repeating-linear-gradient(135deg,var(--side),var(--side) 2px,transparent 2px,transparent 4px);}
-.sort-usage,.more,.io-output{display:none;}
+.sort-usage,.more{display:none;}
 .usage tr>*{vertical-align:top;white-space:normal;}
-@media(min-width:721px) and (max-width:1040px){
-.usage tr>:nth-child(6){display:none;}.io-output{display:block;}}
 @media(max-width:720px){
 .usage table{table-layout:fixed;}.usage th:first-child{width:48%;min-width:0;max-width:none;}
 .usage tr>:nth-child(n+4),.group-name{display:none;}

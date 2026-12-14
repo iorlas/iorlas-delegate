@@ -17,7 +17,7 @@ from unittest.mock import patch
 from any_agent import sum_usage
 
 from delegate import console, upgrade, web
-from delegate.records import ActivitySummary, ConsoleRow, Session
+from delegate.records import ActivitySummary, ConsoleRow, Counts, Session
 from delegate.registry import Record, Registry, Request, owner_label
 
 NATIVE = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "fixture"}
@@ -176,6 +176,7 @@ class Console(unittest.TestCase):
                     "in": 300,
                     "cached": 90,
                     "out": 30,
+                    "reasoning": None,
                     "sessions": 2,
                     "usage_incomplete": True,
                     "unknown_sessions": 1,
@@ -214,6 +215,7 @@ class Console(unittest.TestCase):
                 "in": 20,
                 "cached": 6,
                 "out": 4,
+                "reasoning": None,
                 "sessions": 1,
                 "usage_incomplete": None,
                 "unknown_sessions": 0,
@@ -241,6 +243,7 @@ class Console(unittest.TestCase):
                 "in": 100,
                 "cached": 30,
                 "out": 60,
+                "reasoning": None,
                 "sessions": 3,
                 "unknown_sessions": 2,
                 "top_session_tokens": [160, 0],
@@ -250,7 +253,15 @@ class Console(unittest.TestCase):
         same = next(row for row in result["rows"] if row["model"] == "same")
         self.assertEqual((same["in"], same["out"], same["unknown_sessions"]), (100, 20, 2))
         self.assertEqual(same["sessions"], 3)
-        self.assertIsNone(console.spend_counts([{"in": None, "cached": None, "out": None, "usage_incomplete": True}])["in"])
+        blank: Counts = {"in": None, "cached": None, "out": None, "reasoning": None, "usage_incomplete": True}
+        self.assertIsNone(console.spend_counts([blank])["in"])
+
+        def full(reasoning: int | None) -> Counts:
+            return {"in": 5, "cached": 1, "out": 3, "reasoning": reasoning, "usage_incomplete": False}
+
+        both = console.spend_counts([full(2), full(1), full(None)])
+        self.assertEqual((both["reasoning"], both["usage_incomplete"]), (3, False))  # unreported reasoning is not unknown
+        self.assertIsNone(console.spend_counts([full(None)])["reasoning"])
         # Session records continue to propagate missing attempt fields.
         self.assertIsNone(sum_usage([console.usage(known), console.usage(missing)]).input)
 
@@ -268,6 +279,7 @@ class Console(unittest.TestCase):
                 "in": 75000,
                 "cached": 30000,
                 "out": 15000,
+                "reasoning": None,
                 "sessions": 87,
                 "unknown_sessions": 12,
                 "top_session_tokens": [1200, 1200, 1200],

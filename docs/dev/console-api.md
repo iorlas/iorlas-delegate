@@ -52,15 +52,17 @@ The React console (console/, built to console/dist, committed) is the only clien
   - `period_start`: epoch seconds of the first bucket’s local midnight, for filtering session contributors.
   - `calendar_days`: ordered ISO dates (`YYYY-MM-DD`) for every bucket, including empty days, in the server’s local calendar.
     Clients use these keys directly, without browser timezone conversion.
-  - `rows`: `[{"day": "YYYY-MM-DD", "role", "model", "harness", "parent_id", "owner_label", "sessions", "in", "cached", "out", "usage_incomplete", "unknown_sessions"}]`.
+  - `rows`: `[{"day": "YYYY-MM-DD", "role", "model", "harness", "parent_id", "owner_label", "sessions", "in", "cached", "out", "reasoning", "usage_incomplete", "unknown_sessions"}]`.
     Usage is attributed to each attempt's actual model (requested model when unavailable), including failed attempts.
     Missing role is `unknown`, missing model is `default`; owner uses the newest explicit conversation name or overview fallback. A session counts once per distinct
     day/role/model/harness/parent_id group, including when it reports no usage. Repeated attempts in the same group count once.
-  - `totals`: `{"in", "cached", "out", "sessions", "usage_incomplete", "unknown_sessions", "top_session_tokens"}`.
+  - `totals`: `{"in", "cached", "out", "reasoning", "sessions", "usage_incomplete", "unknown_sessions", "top_session_tokens"}`.
     Sessions are distinct across the response; summing group sessions can exceed this count when fallback spans models.
     Client regrouping sums group memberships and labels that limitation.
     Spend aggregation sums the known observations of each token field, including partial and failed attempts.
     A field is null only when every included attempt lacks that observation; an empty aggregate is measured zero.
+    `reasoning` (part of `out`) is summed the same way but is null when no attempt reported it; it never makes usage
+    unknown or incomplete. Spend rows show `tokenText` (fresh + cached in / out + reasoning), the same helper as sessions.
     `usage_incomplete` is true when any count is missing or an attempt is explicitly incomplete, null when completeness
     is unknown, otherwise false. Numeric aggregates marked incomplete are lower bounds and displayed with `≥`.
     `unknown_sessions` counts distinct sessions with at least one missing input, cached or output count, once even across
