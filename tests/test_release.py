@@ -1,6 +1,8 @@
 """The release script's pure parts: the version bump and the changelog entry."""
 
 import importlib.util
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -35,3 +37,16 @@ class Changelog(unittest.TestCase):
         second = release.render_changelog(first, "0.3.0", ["c"], "2026-12-15")
         self.assertLess(second.index("0.3.0"), second.index("0.2.0"))
         self.assertEqual(second.count("# Changelog"), 1)
+
+
+class Cli(unittest.TestCase):
+    def run_script(self, *args):
+        return subprocess.run([sys.executable, str(ROOT / "dev" / "release.py"), *args], capture_output=True, text=True, check=False)
+
+    def test_help_exits_zero_and_prints_usage(self):
+        done = self.run_script("--help")
+        self.assertEqual(done.returncode, 0)
+        self.assertIn("usage", done.stdout)
+
+    def test_unknown_flag_exits_two(self):
+        self.assertEqual(self.run_script("--nope").returncode, 2)
