@@ -4,6 +4,7 @@ import json
 import math
 import os
 import time
+import uuid
 from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
@@ -15,6 +16,7 @@ from process_lock import ProcessLock
 from .evidence import failure_text
 from .records import Session
 from .registry import TERMINAL, Registry, owner_label
+from .watch_state import command
 
 STUCK_AFTER = 600.0
 HISTORY = 1800.0
@@ -64,6 +66,13 @@ def owner_registry(owner: str | None) -> Registry:
     registry = Registry()
     if owner is None:
         return registry
+    try:
+        uuid.UUID(owner)
+        return Registry(owner)
+    except ValueError:
+        pass
+    if registry.safe(registry.root / "sessions" / owner).is_dir():
+        return Registry(owner)
     parents = {row["parent_id"] for row in registry.list_all() if owner in (row["parent_id"], row.get("owner"), owner_label(row))}
     if len(parents) > 1:
         raise ValueError("ambiguous owner label; use an owner id")
@@ -117,11 +126,30 @@ def watch(
     began, deadline = clock(), monotonic() + timeout
     beat = monotonic() + interval
     registry = owner_registry(owner)
+    with ProcessLock.acquire_exclusive(registry.safe(registry.base / "watch.armed.lock")):
+        return poll(registry, began, deadline, beat, interval, follow, clock, monotonic, sleep)
+
+
+def poll(
+    registry: Registry,
+    began: float,
+    deadline: float,
+    beat: float,
+    interval: float,
+    follow: bool,
+    clock: Callable[[], float],
+    monotonic: Callable[[], float],
+    sleep: Callable[[float], None],
+) -> int:
     rows = registry.list()
     quiet = {row["session_id"] + ":stuck" for row in rows if is_stuck(row, began)}
     watching: set[str] | None = None
     while True:
         now = clock()
+        atomic_write_json(
+            registry.safe(registry.base / "watch.armed.json"),
+            {"pid": os.getpid(), "mode": "follow" if follow else "oneshot", "started_at": began, "polled_at": now},
+        )
         active = [row for row in rows if row["state"] in ("running", "launching", "verifying")]
         ids = {row["session_id"] for row in active}
         if follow and ids and ids != watching:
@@ -129,7 +157,8 @@ def watch(
         watching = ids
         found = claim(registry, rows, began, now, quiet)
         if found:
-            print("; ".join(event_line(row, state, now) for row, state in found), flush=True)
+            line = "; ".join(event_line(row, state, now) for row, state in found)
+            print(line + ("" if follow else "; then re-run: " + command(registry)), flush=True)
             if not follow:
                 return int(any(state in ("failed", "stuck") for _, state in found))
         if follow and not active:

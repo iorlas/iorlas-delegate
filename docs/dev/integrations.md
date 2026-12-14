@@ -123,6 +123,19 @@ MCP list file metadata follows the session filter described in the [README](../.
 
 ## Completion delivery
 
+The plugin's `hooks/hooks.json` registers one Stop command for Claude Code and local Codex.
+[Claude's hook reference](https://code.claude.com/docs/en/hooks#stop) documents `session_id`, `transcript_path`,
+`stop_hook_active` and the exit-0 JSON `{decision: "block", reason: "..."}` contract.
+[Codex's hook reference](https://developers.openai.com/codex/hooks) documents the same Stop contract,
+plugin `hooks/hooks.json` discovery and `CLAUDE_PLUGIN_ROOT` compatibility. Codex requires hook review/trust.
+The existing worker policy installer uses invocation-local Codex `hooks.PreToolUse` with plugins disabled;
+it protects tool execution and does not install coordinator hooks. The bundled Stop hook guards enabled plugin hosts.
+`hooks/stop.py` validates a UUID owner from stdin, then runs only that owner's `watch-check` offline with a 700 ms deadline.
+It never opens `transcript_path`. A repeated Stop pass warns on stderr instead of blocking, and every error fails open.
+Other hosts retain result warnings plus watch/follow. Actual host continuation needs verification after plugin install;
+the CLI protocol tests alone do not establish that the host honors the decision.
+
+
 The [README Watch flow](../../README.md#watch-flow) owns the agent recipe and measured host support.
 `server.py watch [--owner ID-OR-LABEL] [--timeout SECONDS]` uses the same owner resolution as `sessions scope=this`.
 Watch polls at most once per second and prints one line containing every event in that poll.

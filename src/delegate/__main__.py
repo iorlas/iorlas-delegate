@@ -9,7 +9,8 @@ from collections.abc import Sequence
 from .evidence import result_text, verification_text
 from .registry import ANSWER, TERMINAL, Registry, owner_label
 from .verification import current
-from .watch import event_line, is_stuck, watch
+from .watch import event_line, is_stuck, owner_registry, watch
+from .watch_state import block_reason
 from .worker import stop
 
 
@@ -69,8 +70,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     watching.add_argument("--timeout", type=float, help="seconds; default 21600, or 1800 with --follow")
     watching.add_argument("--follow", action="store_true")
     watching.add_argument("--heartbeat", type=float, default=0, help="minutes; off by default, minimum 5; requires --follow")
+    checking = commands.add_parser("watch-check")
+    checking.add_argument("--owner")
+    checking.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
+        if args.command == "watch-check":
+            registry = owner_registry(args.owner)
+            reason = block_reason(registry)
+            if reason:
+                print(json.dumps({"decision": "block", "reason": reason}) if args.json else reason)
+            return 2 if reason else 0
         if args.command == "stop":
             report = stop(args.session)
             survivors = ",".join(map(str, report["survivors"])) or "none"
