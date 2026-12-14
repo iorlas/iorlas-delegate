@@ -32,7 +32,7 @@ def problems_text(row: Session) -> str:
 
 
 def result_text(row: Session) -> str:
-    """Shared closing diagnostics for sessions and the background Notify command."""
+    """Shared closing diagnostics for sessions and task completion."""
     parts: list[str] = []
     outcome = row.get("outcome")
     if outcome:

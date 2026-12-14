@@ -1,7 +1,6 @@
 """Provider slots across native supervisors; fake agents never call a model."""
 
 import fcntl
-import io
 import json
 import os
 import signal
@@ -9,7 +8,7 @@ import subprocess
 import sys
 import time
 import unittest
-from contextlib import closing, redirect_stdout
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 from typing import override
@@ -20,7 +19,6 @@ from app_dirs import config_dir
 from rebuild.network_cases import wait_for
 
 from delegate import console, limits, routing, worker
-from delegate.__main__ import wait
 from delegate.process import invoke
 from delegate.registry import Registry, Request
 from delegate.server import describe, sessions_text
@@ -154,10 +152,6 @@ class ProviderLimits(unittest.TestCase):
         console_row = console.Data(registry).row(row)
         self.assertIn(reason, console_row["problems"])
         self.assertTrue(console_row["title"].startswith(reason))
-        output = io.StringIO()
-        with redirect_stdout(output):
-            self.assertEqual(wait(directory.name, 0.6), 2)
-        self.assertIn(reason, output.getvalue())
         self.assertFalse(self.event("second", "start").exists())
         self.release("second")
         self.release("first")

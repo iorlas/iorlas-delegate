@@ -63,8 +63,8 @@ The four dispositions remain accepted/rejected/unverified/superseded. `passed` i
 
 ## Surfaces and limits
 
-`wait` prints the verdict on its second outcome line, for example `✓ accepted · python3 gate.py · exit 0 · tree 91ac630e · 1 files`.
-`sessions` adds `accepted@91ac630e` (or the other disposition). Explicit inspection and wait rehash current content; historical
+Task completion includes the verdict, for example `✓ accepted · python3 gate.py · exit 0 · tree 91ac630e · 1 files`.
+`sessions` adds `accepted@91ac630e` (or the other disposition). Explicit inspection and tasks/get rehash current content; historical
 list rows do not scan checkouts or rewrite `result.json`. Console JSON exposes `verification` and `verification_text` through
 existing Info Raw fields. The finished header badge is deferred because the console source and bundle caps are full; no budgets
 were raised or unrelated UI removed. The four MCP schemas/descriptions and token budget are unchanged.

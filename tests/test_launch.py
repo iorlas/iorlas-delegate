@@ -34,10 +34,10 @@ class Launcher(unittest.TestCase):
         self.record = self.base / "record.json"
         self.env = dict(os.environ, PATH=str(self.bin), XDG_CACHE_HOME=str(self.base / "cache"), RECORD=str(self.record))
 
-    def run_launcher(self, *args: str) -> subprocess.CompletedProcess[str]:
+    def run_launcher(self) -> subprocess.CompletedProcess[str]:
         return invoke(
             subprocess.run,
-            ["/bin/sh", str(self.install / "launch.sh"), *args],
+            ["/bin/sh", str(self.install / "launch.sh")],
             env=self.env,
             capture_output=True,
             text=True,
@@ -61,9 +61,9 @@ sys.exit(23)
         self.assertEqual(result.returncode, 127)
         self.assertIn("uv is required", result.stderr)
 
-    def test_spaces_arguments_lock_and_status(self):
+    def test_spaces_lock_and_status(self):
         self.fake_uv()
-        result = self.run_launcher("wait", "id with spaces", "--timeout", "7")
+        result = self.run_launcher()
         self.assertEqual(result.returncode, 23, result.stderr)
         first = json.loads(self.record.read_text())
         self.assertEqual(
@@ -79,10 +79,6 @@ sys.exit(23)
                 "python",
                 "-B",
                 str(self.install / "src/delegate/server.py"),
-                "wait",
-                "id with spaces",
-                "--timeout",
-                "7",
             ],
         )
         (self.install / "uv.lock").write_text("second lock\n")

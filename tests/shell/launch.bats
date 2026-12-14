@@ -28,10 +28,10 @@ setup() {
     [ ! -e "$LAUNCH_CAPTURE" ]
 }
 
-@test "exec forwards exact arguments, locked runtime and exit status" {
-    run env PATH="$launcher_path" UV_STUB_STATUS=23 /bin/sh "$project/launch.sh" 'two words' '--flag=value'
+@test "exec uses the locked runtime and preserves exit status" {
+    run env PATH="$launcher_path" UV_STUB_STATUS=23 /bin/sh "$project/launch.sh"
     [ "$status" -eq 23 ]
-    [[ "$output" == *$'arg:run\narg:--project\narg:'"$project"*$'arg:--locked\narg:--no-dev\narg:--python\narg:3.12\narg:python\narg:-B\narg:'"$project/src/delegate/server.py"*$'arg:two words\narg:--flag=value' ]]
+    [[ "$output" == *$'arg:run\narg:--project\narg:'"$project"*$'arg:--locked\narg:--no-dev\narg:--python\narg:3.12\narg:python\narg:-B\narg:'"$project/src/delegate/server.py" ]]
     [[ "$output" == *'bytecode:1'* ]]
 }
 

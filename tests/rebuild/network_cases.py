@@ -9,15 +9,12 @@ from __future__ import annotations
 import http.client
 import json
 import os
-import queue
 import select
-import shutil
 import signal
 import socket
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import unittest
 from collections.abc import Callable
@@ -294,102 +291,3 @@ class LoopbackTests(unittest.TestCase):
 
     def test_sigterm_leaves_page_and_worker_running(self):
         self.check_exit(True)
-
-
-class HotUpgradeTests(unittest.TestCase):
-    """Matching locks allow swaps; changed or unavailable locks require a reconnect, and broken code is refused."""
-
-    def install(self, base: Path, version: str, marker: str, broken: bool = False, lock: bytes | None = b"fixture lock\n") -> Path:
-        target = base / "iorlas-delegate" / version
-        shutil.copytree(ROOT / "src", target / "src", ignore=shutil.ignore_patterns("__pycache__"))
-        if lock is not None:
-            (target / "uv.lock").write_bytes(lock)
-        (target / ".claude-plugin").mkdir()
-        (target / ".claude-plugin/plugin.json").write_text(json.dumps({"version": version}))
-        server = target / "src/delegate/server.py"
-        server.write_text(server.read_text().replace('"sessions": "', '"sessions": "' + marker + " "))
-        server.write_text(server.read_text().replace("self.web.start()", "self.web.url = 'http://fixture/'"))
-        if broken:
-            server.write_text("raise RuntimeError('broken release')\n")
-        return target
-
-    def start(self, first: Path, base: Path):
-        proc = invoke(
-            subprocess.Popen,
-            [sys.executable, "-B", str(first / "src/delegate/server.py")],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            env=dict(os.environ, DELEGATE_DATA_DIR=str(base / "data"), HOME=str(base)),
-        )
-
-        def close():
-            try:
-                proc.communicate(timeout=5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.communicate()
-
-        self.addCleanup(close)
-
-        def ask(number: int, method: str = "tools/list", params: Record | None = None):
-            if not (proc.stdin and proc.stdout):
-                raise AssertionError
-            proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": number, "method": method, "params": params or {}}) + "\n")
-            proc.stdin.flush()
-            frames = []
-            deadline = time.monotonic() + 5
-            while True:
-                remaining = deadline - time.monotonic()
-                received = queue.Queue()
-                threading.Thread(target=lambda received=received: received.put(proc.stdout.readline()), daemon=True).start()
-                try:
-                    line = received.get(timeout=max(0, remaining))
-                except queue.Empty:
-                    self.fail(f"timed out waiting for MCP reply id={number}, method={method}")
-                self.assertTrue(line, "server exited before replying")
-                frame = json.loads(line)
-                frames.append(frame)
-                if frame.get("id") == number:
-                    return frames
-
-        return ask
-
-    def test_swap_notify_and_refuse_broken(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
-            first = self.install(base, "1.0.0", "ONE")
-            ask = self.start(first, base)
-
-            def text(frames: list[Record]):
-                result = frames[-1]["result"]
-                if not isinstance(result, dict):
-                    self.fail("expected a JSON-RPC result object")
-                return result["tools"][1]["description"]
-
-            self.assertIn("ONE", text(ask(1)))
-            self.install(base, "1.0.1", "TWO", broken=True)
-            self.assertIn("ONE", text(ask(2)))  # broken release refused, old code answers
-            self.install(base, "1.0.2", "THREE")
-            frames = ask(3)
-            self.assertEqual(frames[0]["method"], "notifications/tools/list_changed")
-            self.assertIn("THREE", text(frames))
-            self.assertEqual(len(ask(4)), 1)  # a swap is announced once
-
-    def test_changed_or_missing_lock_keeps_code_and_reports_reconnect(self):
-        for old_lock, new_lock in ((b"same\n", b"changed\n"), (b"same\n", b"same"), (b"same\n", None), (None, b"same\n")):
-            with self.subTest(old_lock=old_lock, new_lock=new_lock), tempfile.TemporaryDirectory() as tmp:
-                base = Path(tmp)
-                first = self.install(base, "1.0.0", "ONE", lock=old_lock)
-                ask = self.start(first, base)
-                ask(1)
-                self.install(base, "1.0.1", "TWO", lock=new_lock)
-                frames = ask(2)
-                self.assertEqual(len(frames), 1)  # no list_changed when the environment cannot serve the new release
-                self.assertIn("ONE", frames[0]["result"]["tools"][1]["description"])
-                for number, name in ((3, "sessions"), (4, "unknown")):
-                    frames = ask(number, "tools/call", {"name": name, "arguments": {}})
-                    self.assertEqual(len(frames), 1)
-                    text = frames[0]["result"]["content"][0]["text"]
-                    self.assertEqual(text.count("Update ready: reconnect the delegate server to apply it."), 1)

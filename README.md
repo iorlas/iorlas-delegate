@@ -31,7 +31,7 @@ except explicitly requested Pi models.
 Provider caps apply across all Delegate sessions sharing the data directory. Models accept aliases, cataloged IDs or
 `harness:model-id`; each model belongs to at most one provider. Provider names use letters, digits, `_` or `-` (1–160 characters).
 `parallel` must be an integer >=1; unknown config keys and models fail at load. Unconfigured models run without a cap.
-Busy providers keep the session `launching` with `queued: provider local-m5 busy (1 of 1)` visible in sessions, wait and console.
+Busy providers keep the session `launching` with `queued: provider local-m5 busy (1 of 1)` visible in sessions and console.
 Queue time does not count toward worker inactivity limits; stop cancels a queued session. Admission is not FIFO.
 Default tier lists live in `routing.TIERS`; no configuration is required.
 Sandbox modes and enforcement differ by harness; see [Worker policy](docs/dev/integrations.md#worker-policy).
@@ -60,53 +60,15 @@ Pi is an explicit lane: use `model="pi"` for its native provider/model or `model
 It is absent from default tiers. The Qwen aliases are explicit-only, even when listed in local tiers.
 Pi readiness and access limits are documented under [Pi integration](docs/dev/integrations.md#pi-integration).
 
-### Watch flow
+### Completion
 
-1. After `run` or `resume`, use the watch command in its result. In Claude Code with `Monitor`, monitor
-   the command with `--follow --timeout 1800`: each stdout line becomes a notification. Act on each event;
-   the stream ends with `all quiet: no active sessions` when this owner has no active workers.
-2. On expiry (`watch ended: no more events (timeout)`, exit 2), re-arm Monitor if work remains.
-   Follow defaults to 30 minutes; failed/stuck events are printed without ending the stream. Quiet exit is 0.
-   It prints a status on startup and active-session ID changes (at most 160 characters), with no periodic output.
-   Optional `--heartbeat MIN` adds silence summaries, at most every MIN minutes (minimum 5).
-3. On hosts without Monitor, including Codex, run one-shot `watch` in the background; act on its line
-   and re-run after every exit. It exits on the first event batch: 0 for done/stopped/interrupted,
-   1 for failed/stuck, 2 for timeout (`no events`). Its `--timeout SECONDS` defaults to six hours.
-
-The enabled plugin ships a Stop guard for Claude Code and local Codex (review/trust it in Codex's `/hooks`).
-When this owner has active sessions without a live watch, the guard asks the agent to arm one before ending its turn.
-A second Stop pass only warns; errors fail open. It reads the hook's `session_id`, never its transcript.
-The guard runs offline with a 700 ms check deadline; before the plugin environment is installed it fails open.
-Other hosts use result warnings and the watch flow above. All `run`, `resume` and `sessions` results report watch state.
-`watch-check [--owner ID-OR-LABEL] [--json]` is silent with exit 0 when quiet or armed, otherwise prints the reason and exits 2.
-The watch holds an exclusive owner lock for its lifetime; the OS releases it even on SIGKILL.
-Metadata (`watch.armed.json`) records its mode and last poll, without establishing liveness.
-
-Monitor delivery was measured by the coordinator in the Claude Desktop Code tab on 2026-12-14.
-The local follow CLI was checked with two real Luna scouts on 2026-12-14; Monitor delivery from this
-Codex worker and other hosts was not measured.
-Both modes watch the calling owner (`scope=this`), including sessions launched later while waiting.
-`--owner ID-OR-LABEL` selects another owner; ambiguous labels require an id.
-Each poll reports all newly completed, failed, stopped/interrupted or stuck sessions on one flushed line.
-Recent unreported completions (30 minutes) are included on startup; already-stuck sessions are inspected
-with `sessions` or `wait ID`. Both modes share a durable per-owner cursor, preventing repeated events.
-Stuck means no `activity.jsonl` progress for ten minutes, shortened to 90% of the harness silence limit
-(or first-event limit while launching). Provider queues never count; a long tool call can count as stuck.
-`DELEGATE_STUCK_AFTER_S` overrides the threshold for diagnostics. Stuck is an observation; it does not stop the worker.
-The retained `Notify: <project-python> -B <server.py> wait <id>` command follows one session and also exits 1 when stuck.
-`wait --timeout SECONDS` exits 2 while still active; otherwise 0 for done and 1 for any other end.
-Before each tool call, a completion prefix reports this owner's newly finished runs.
-See [Completion delivery](docs/dev/integrations.md#completion-delivery) for acknowledgement and delivery limits.
-For a done answer longer than 4000 characters, Notify and single-session descriptions expose
-`full answer: <path>`; copy its `summary.text` into a project file when authorized.
-Read-only recovery is described in [Worker policy](docs/dev/integrations.md#worker-policy).
-
-Updates: a running session swaps to a newer installed version at its next request only when the `uv.lock` bytes match
-(all `delegate` modules are imported fresh;
-a failed import keeps the old code and logs to stderr) and announces `tools/list_changed`; the shared page server is
-replaced when older. A changed or unreadable lock keeps the running code and adds
-"Update ready: reconnect the delegate server to apply it." to tool results.
-The stdin/JSON-RPC loop in `server.py` also needs a reconnect to change.
+Clients advertising the [MCP Tasks extension](https://modelcontextprotocol.io/extensions/tasks/overview)
+receive a durable task immediately from `run` and `resume`. The host polls without model inference and
+can wake the model with the terminal answer, diagnostics and receipt. Task IDs are full session IDs;
+`tasks/get` survives reconnects and MCP restarts, and `tasks/cancel` uses the same identity-validated stop path.
+Other clients receive the launch result and live link; call `sessions` for status.
+Single-session descriptions expose `full answer: <path>` for done answers longer than 4000 characters.
+Updates take effect when the host reconnects the MCP process.
 
 Live page: one shared, detached loopback server (`python -m delegate.web`, started lazily by the first tool call)
 reuses its recorded port across restarts and upgrades (default 57391 in the private range; `DELEGATE_WEB_PORT` overrides).
@@ -133,7 +95,7 @@ The quota meter says “observed limit use, not cost”. Command minutes coverag
 `sessions` lists the newest 10 runs within seven days, one line per run: short id, state, model, title, compact tokens and
 the first problem (at most 60 characters), or only the outcome reason for a failure. It counts older runs omitted;
 `scope=all` lists all owners and history, newest first. List rows omit transcript paths, full-answer paths and recovery guidance;
-single-session run/resume results and Notify retain detailed diagnostics. The page keeps its own history.
+single-session results and task completion retain detailed diagnostics. The page keeps its own history.
 
 Console API: `GET /api/spend?days=30` aggregates attempt tokens by day, role, model, harness and owner.
 `GET /api/ping` identifies the data root and plugin version; `GET /api/overview` returns limits, live sessions plus

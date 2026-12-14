@@ -137,7 +137,6 @@ class Session(TypedDict, total=False):
     launch_error: str
     resumed_by: str
     session_dir: str
-    reported: bool
     answer_preview: str
     full_answer: str | None
     transcript: Transcript
@@ -249,10 +248,26 @@ class Tool(TypedDict):
     inputSchema: ToolSchema
 
 
+class RPCError(TypedDict):
+    code: int
+    message: str
+
+
 class Reply(TypedDict, total=False):
     content: list[Content]
     isError: bool
-    _meta: Meta
+    _meta: Meta | Record
+    resultType: str
+    supportedVersions: list[str]
+    taskId: str
+    status: str
+    statusMessage: str
+    createdAt: str
+    lastUpdatedAt: str
+    ttlMs: int | None
+    pollIntervalMs: int
+    result: Reply
+    error: RPCError
     tools: list[Tool]
     protocolVersion: object
     capabilities: Record

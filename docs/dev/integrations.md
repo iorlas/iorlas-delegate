@@ -42,7 +42,7 @@ it does not reroute. Generic OpenCode has an empty model suggestion (native defa
 All shelf sources share the immutable
 `any-agent-v0.35.0` tag: it contains app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
 process-lock 0.7.0, stream-proc 0.20.1 and any-shell-policy 0.2.2, keeping workspace dependency sources coherent.
-Any-agent's `run` uses `harness.limits` from `Limits.for_harness`; results, wait and console retain the hung detail, while sessions lists `hung`.
+Any-agent's `run` uses `harness.limits` from `Limits.for_harness`; results, tasks and console retain the hung detail, while sessions lists `hung`.
 
 ## Project instructions
 
@@ -84,7 +84,7 @@ The supervisor retains its slot through fallback attempts on the same provider, 
 and closes it on completion or cancellation. Descriptors are not inherited by harness workers; supervisor death releases
 its lock through the OS. Lock files remain as empty coordination points, without PID records or stale-lock cleanup.
 A surviving worker after supervisor SIGKILL remains subject to the custody limitation below.
-While queued, `state=launching` retains the existing `reason` field; sessions, wait and console expose it.
+While queued, `state=launching` retains the existing `reason` field; sessions, tasks and console expose it.
 The watchdog starts only inside `agent.run`, after acquisition. Waiting never advances the fallback queue.
 Stop marks a queued session for cancellation; its supervisor observes that flag on the next poll and publishes `stopped`.
 No providers configured means no concurrency cap. Ordering is not guaranteed FIFO.
@@ -123,59 +123,21 @@ MCP list file metadata follows the session filter described in the [README](../.
 
 ## Completion delivery
 
-The plugin's `hooks/hooks.json` registers one Stop command for Claude Code and local Codex.
-[Claude's hook reference](https://code.claude.com/docs/en/hooks#stop) documents `session_id`, `transcript_path`,
-`stop_hook_active` and the exit-0 JSON `{decision: "block", reason: "..."}` contract.
-[Codex's hook reference](https://developers.openai.com/codex/hooks) documents the same Stop contract,
-plugin `hooks/hooks.json` discovery and `CLAUDE_PLUGIN_ROOT` compatibility. Codex requires hook review/trust.
-The existing worker policy installer uses invocation-local Codex `hooks.PreToolUse` with plugins disabled;
-it protects tool execution and does not install coordinator hooks. The bundled Stop hook guards enabled plugin hosts.
-`hooks/stop.py` validates a UUID owner from stdin, then runs only that owner's `watch-check` offline with a 700 ms deadline.
-It never opens `transcript_path`. A repeated Stop pass warns on stderr instead of blocking, and every error fails open.
-Other hosts retain result warnings plus watch/follow. Actual host continuation needs verification after plugin install;
-the CLI protocol tests alone do not establish that the host honors the decision.
+The [README](../../README.md#completion) owns the host workflow.
+The server implements [July 2026 discovery and capability negotiation](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)
+and the [Tasks extension](https://modelcontextprotocol.io/extensions/tasks/overview).
+`run`/`resume` return `resultType: "task"` only with the per-request tasks capability.
+`tasks/get` projects registry state: queued/running/unknown are working, done is completed,
+failed/interrupted are failed with an error, stopped is cancelled. Terminal completion embeds
+the closing answer and receipts; cancellation calls the existing stop path. No notification cursors are needed.
+Legacy `initialize` remains for hosts without Tasks; MCP processes load updates on reconnect.
+`upgrade.version()` remains shared with the page listener; dependency-aware MCP module swaps are removed.
 
-
-The [README Watch flow](../../README.md#watch-flow) owns the agent recipe and measured host support.
-`server.py watch [--owner ID-OR-LABEL] [--timeout SECONDS]` uses the same owner resolution as `sessions scope=this`.
-Watch polls at most once per second and prints one line containing every event in that poll.
-One-shot exits on the first batch; `--follow` shares the same claim loop and cursor, continuing until quiet or timeout.
-Follow reports active-ID changes, bounds status lines to 160 characters, and optionally emits `--heartbeat MIN` summaries
-(minimum five minutes). It exits 0 when no active sessions remain, or 2 at its default 30-minute timeout; event failures do not end it.
-It reports terminal transitions after startup plus unreported terminal results from the preceding 30 minutes.
-Already-stuck sessions at startup remain silent until activity resumes and they become stuck again.
-An owner-locked atomic `sessions/<parent>/watch.json` cursor stores session-id/state event ids and a time floor.
-It retains at most 1024 ids and advances the floor before eviction, preventing replay after re-arming.
-Watch claims are independent of MCP's `reported` markers; a completion observed after startup still qualifies if MCP reported it.
-A cursor claim before stdout has the same crash-before-delivery limitation as completion markers below.
-Exit 0 means done/stopped/interrupted; 1 means failed/stuck (including mixed batches); 2 means timeout (`no events`, default six hours).
-
-`watch.stuck` is the shared pure predicate for Watch, wait, sessions and the console JSON `stuck` boolean.
-Running, nonqueued launching and verification phases qualify after ten minutes without activity-file progress,
-capped at 90% of the harness silence limit (first-event limit for launching). Queued provider sessions never qualify.
-`DELEGATE_STUCK_AFTER_S` is a positive finite diagnostic override. File modification time, falling back to admission/creation time,
-is the activity clock; long tool calls and capped activity logs can therefore be judged stuck. No worker is stopped automatically.
-`wait ID` prints the same stuck line and exits 1. MCP schemas/descriptions and worker execution are unchanged.
-
-Completion also has the retained background Notify and the script-owned
-``Finished since you last looked: ... Run `sessions` for details.`` prefix checked before every tool call, including errors
-and `scope=models`. An unreported run is terminal (`done`, `failed`, `stopped`, `interrupted`), has the calling registry's
-`parent_id` (the `scope=this` key), ended within seven days and strictly after the owner's `since` timestamp,
-and has no session-directory `reported` marker. On the first tool call, `Registry.since` atomically writes the current time
-to `sessions/<parent>/since` under an owner lock; competing servers preserve the same seed. Earlier completions stay silent,
-while runs started before the seed but ended afterward qualify. Each owner has its own independent seed.
-Reconciled interruptions use `interrupted_at` when `ended_at` is absent. The prefix uses shared problems text,
-caps each entry at 160 characters and excludes full-answer paths and recovery prose. Full diagnostics and paths remain in
-sessions and Notify output. It lists at most five runs and counts the remainder with ` +N more`.
-It cannot include the run the call is about to launch;
-stop still returns its ordinary session description. The prefix is independent of the session-list filter;
-a newly ended, older-created run can appear there alone.
-`Registry.reported` checks and atomically writes the marker under the session lock before the result returns;
-concurrent callers cannot claim the same prefix entry. Notify's `wait` marks only terminal output, never `unknown` or a timeout.
-Resume creates a new directory and clears its marker; the prior run's acknowledgement remains intact.
-There is a delivery race: a process crash or lost response after marking but before the host receives the result can lose
-the notice. No host acknowledgement exists; `sessions` still retains the run. A completion after the initial scan waits
-for the next tool call. Neither channel changes tool descriptions, schemas or the standing token budget.
+`stuck.is_stuck` serves sessions and the console JSON `stuck` boolean only.
+Active sessions qualify after ten minutes without activity, capped at 90% of the harness silence limit
+(first-event limit while launching). Provider queues never qualify. `DELEGATE_STUCK_AFTER_S` overrides
+this diagnostic threshold. Activity-file mtime falls back to start/creation time; long tool calls can appear stuck.
+This observation never stops a worker or changes its task status.
 
 ## Console integration
 
@@ -280,11 +242,10 @@ deduplicated, complete and at most 600 characters; secret-path text, credential/
 excluded, with at most 300 retained commands. The corpus checks that stream classification never ends a run; separate pre-execution
 tests still deny known writes and foreign-process kills.
 Heredoc source, printed text and search expressions do not count as secret path arguments. Sessions and console show the stop detail.
-`evidence.result_text` shares closing diagnostics between `server.describe` and `__main__.wait`: outcome reason, detail, problems,
+`evidence.result_text` shares closing diagnostics between session descriptions and task completion: outcome reason, detail, problems,
 and read-only recovery guidance. That guidance warns that commands may already have executed, asks for inspection before an authorized
 new build run, offers final text for analysis, and states that plain resume keeps the restriction. Resume cannot change roles.
 
-The launcher environment and hot-upgrade behavior are described in the [README](../../README.md).
-This pin bump changes the lock bytes, so running sessions must restart to load it.
-Workers and the page server inherit `sys.executable`; Notify commands quote it for the shell.
+Launcher and update behavior are described in the [README](../../README.md).
+Workers and the page server inherit `sys.executable`.
 Shell parsing/classification lives in `any_shell_policy`; there are no local `shell.py` or `matchers.py` modules.

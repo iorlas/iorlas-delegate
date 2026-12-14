@@ -215,7 +215,7 @@ class Evidence(unittest.TestCase):
         self.registry.finish(self.directory, {"state": "failed", "summary": {"res": {"tokens": None}}})
         self.assertEqual(self.registry.status(self.directory.name)["tokens"], {"in": None, "cached": None, "out": None})
 
-    def test_hook_receipts_reach_sessions_and_wait_with_fake_agent(self):
+    def test_hook_receipts_reach_sessions_and_tasks_with_fake_agent(self):
         cases: list[tuple[bool, bool, bool, list[str]]] = [
             (True, False, True, ["1 blocked by policy (rm file)"]),
             (False, True, True, ["1 of 2 commands failed"]),
@@ -360,8 +360,7 @@ class Evidence(unittest.TestCase):
         self.assertFalse(result["isError"])
         text = result["content"][0]["text"]
         self.assertEqual(text.count("read_only"), 10)
-        self.assertEqual(len(text.splitlines()), 13)
-        self.assertTrue(text.splitlines()[-1].startswith("WARNING: no watch armed, 0 active: "))
+        self.assertEqual(len(text.splitlines()), 12)
         self.assertIn("+30 older; scope=all for more", text)
         self.assertLess(len(text), 1500)
         for excluded in ("Commands may already have executed", "detail", "problem", "/fixture", rows[0]["session_id"]):

@@ -6,8 +6,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
-from io import StringIO
 from pathlib import Path
 from typing import override
 from unittest.mock import patch
@@ -15,7 +13,6 @@ from unittest.mock import patch
 import any_agent as agent
 import hermetic  # noqa: F401
 
-from delegate import __main__ as cli
 from delegate import console, harnesses, worker
 from delegate.process import invoke
 from delegate.registry import Record, Registry, Request
@@ -55,7 +52,6 @@ class Idle(unittest.TestCase):
             with self.subTest(scenario=scenario):
                 self.fake(scenario)
                 registry = Registry()
-                registry.since()
                 directory = registry.create(Request("claude", "fake", "high", str(self.home), str(self.brief), str(self.exe), timeout=8))
                 with patch.object(agent.ClaudeHarness, "limits", agent.Limits(first_event_s=5, silence_s=limit)):
                     worker.execute(directory)
@@ -79,10 +75,7 @@ class Idle(unittest.TestCase):
                     text = server.call("sessions", {})["content"][0]["text"]
                 self.assertIn(" · hung", text)
                 self.assertIn(message, describe(registry.status(directory.name)))
-                output = StringIO()
-                with redirect_stdout(output):
-                    self.assertEqual(cli.wait(directory.name, 1), 1)
-                self.assertIn(message, output.getvalue())
+                self.assertIn(message, Server().task(directory.name)["error"]["message"])
                 self.assertIn(message, console.Data(registry).row(registry.status(directory.name))["problems"])
 
     def test_real_stdio_hung_session(self):
