@@ -66,7 +66,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     waiting.add_argument("--timeout", type=float, default=0, help="seconds; 0 waits until the session ends")
     watching = commands.add_parser("watch")
     watching.add_argument("--owner")
-    watching.add_argument("--timeout", type=float, default=21600)
+    watching.add_argument("--timeout", type=float, help="seconds; default 21600, or 1800 with --follow")
+    watching.add_argument("--follow", action="store_true")
+    watching.add_argument("--heartbeat", type=float, default=0, help="minutes; off by default, minimum 5; requires --follow")
     args = parser.parse_args(argv)
     try:
         if args.command == "stop":
@@ -77,7 +79,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "wait":
             return wait(args.session, args.timeout)
         if args.command == "watch":
-            return watch(args.owner, args.timeout)
+            return watch(args.owner, args.timeout, follow=args.follow, heartbeat=args.heartbeat)
         registry = Registry()
         records = registry.list_all() if args.all else registry.list(parent=args.parent)
         if args.json:

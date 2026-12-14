@@ -61,11 +61,96 @@ class Watch(unittest.TestCase):
         self.elapsed += seconds
         self.action()
 
-    def run_watch(self, timeout: float = 3, owner: str | None = None):
+    def run_watch(self, timeout: float | None = 3, owner: str | None = None, *, follow: bool = False, heartbeat: float = 0):
         output = StringIO()
         with redirect_stdout(output):
-            rc = watch(owner, timeout, clock=lambda: self.now + self.elapsed, monotonic=lambda: self.elapsed, sleep=self.sleep)
+            rc = watch(
+                owner,
+                timeout,
+                follow=follow,
+                heartbeat=heartbeat,
+                clock=lambda: self.now + self.elapsed,
+                monotonic=lambda: self.elapsed,
+                sleep=self.sleep,
+            )
         return rc, output.getvalue().rstrip()
+
+    def test_follow_events_continue_until_quiet(self):
+        first, second = self.create(), self.create()
+
+        def finish():
+            if self.elapsed == 1:
+                self.finish(first, "failed")
+            if self.elapsed == 2:
+                self.finish(second)
+
+        self.action = finish
+        rc, output = self.run_watch(follow=True)
+        lines = output.splitlines()
+        self.assertEqual(rc, 0)
+        self.assertTrue(lines[0].startswith("watching: 2 running"))
+        self.assertTrue(lines[1].startswith("watching: 1 running"))
+        self.assertTrue(lines[2].startswith("failed " + first.name[:8]))
+        self.assertTrue(lines[3].startswith("done " + second.name[:8]))
+        self.assertEqual(lines[4:], ["all quiet: no active sessions"])
+        self.assertEqual(self.elapsed, 2)
+        self.assertEqual(self.run_watch(timeout=0), (2, "no events"))
+
+    def test_follow_cursor_after_one_shot_and_owner_scope(self):
+        first = self.create()
+        self.finish(first)
+        self.assertEqual(self.run_watch()[0], 0)
+        second = self.create(parent="owner-b", owner="Other")
+        self.assertEqual(self.run_watch(follow=True), (0, "all quiet: no active sessions"))
+        rc, output = self.run_watch(follow=True, owner="Other", timeout=0)
+        self.assertEqual(rc, 2)
+        self.assertIn(second.name[:8], output)
+        self.assertNotIn(first.name[:8], output)
+
+    def test_follow_only_id_changes_emit_status_and_bound_titles(self):
+        first = self.create()
+        self.registry.update(first, title="word\n" * 100)
+        self.create(state="launching")
+
+        def progress():
+            self.registry.update(first, title="changed", state="verifying")
+
+        self.action = progress
+        rc, output = self.run_watch(follow=True)
+        lines = output.splitlines()
+        self.assertEqual(rc, 2)
+        self.assertEqual(len(lines), 2)
+        self.assertLessEqual(len(lines[0]), 160)
+        self.assertEqual(lines[-1], "watch ended: no more events (timeout)")
+
+    def test_follow_queue_and_heartbeat_floor(self):
+        directory = self.create(state="launching")
+        self.registry.update(directory, reason="queued: provider busy")
+        rc, output = self.run_watch(follow=True, timeout=601, heartbeat=1)
+        self.assertEqual(rc, 2)
+        self.assertIn("watching: 0 running", output)
+        self.assertIn("1 queued", output)
+        self.assertEqual(
+            [line for line in output.splitlines() if line.startswith("still running:")],
+            ["still running: 1, oldest silent 5 min", "still running: 1, oldest silent 10 min"],
+        )
+
+    def test_follow_defaults_and_stuck_event_does_not_end_stream(self):
+        directory = self.create()
+        with patch.dict(os.environ, {"DELEGATE_STUCK_AFTER_S": "2"}):
+            rc, output = self.run_watch(follow=True, timeout=None)
+        self.assertEqual(rc, 2)
+        self.assertEqual(self.elapsed, 1800)
+        self.assertEqual(sum(line.startswith("stuck " + directory.name[:8]) for line in output.splitlines()), 1)
+        self.assertNotIn("still running:", output)
+
+    def test_follow_empty_and_invalid_heartbeat(self):
+        self.assertEqual(self.run_watch(follow=True), (0, "all quiet: no active sessions"))
+        for heartbeat in (-1, float("inf"), float("nan")):
+            with self.assertRaises(ValueError):
+                self.run_watch(follow=True, heartbeat=heartbeat)
+        with self.assertRaisesRegex(ValueError, "requires --follow"):
+            self.run_watch(heartbeat=5)
 
     def test_fake_agent_completion_while_armed(self):
         directory = self.registry.create(

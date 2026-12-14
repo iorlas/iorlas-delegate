@@ -295,7 +295,7 @@ class Server:
         if name in ("run", "resume") and selected and not error:
             command = shlex.join([sys.executable, "-B", str(Path(__file__).resolve()), "wait", selected])
             text += (" Notify: " if upgrade.pending else ". Notify: ") + command
-            text += "\nWatch: " + shlex.join([sys.executable, "-B", str(Path(__file__).resolve()), "watch"])
+            text += "\nWatch: " + shlex.join([sys.executable, "-B", str(Path(__file__).resolve()), "watch"]) + "; stream: add --follow"
         return {
             "content": [{"type": "text", "text": text}],
             "isError": error,
