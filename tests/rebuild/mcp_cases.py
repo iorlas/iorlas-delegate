@@ -199,6 +199,29 @@ class MCP(unittest.TestCase):
         self.assertNotEqual(task["taskId"], directory.name)
         self.assertEqual(self.registry.request(self.registry.path(task["taskId"])).previous_session, directory.name)
 
+    def test_assignment_survives_resume_without_result(self):
+        caps: Record = {"io.modelcontextprotocol/clientCapabilities": {"extensions": {"io.modelcontextprotocol/tasks": {}}}}
+        for role in ("scout", "think", "build"):
+            with self.subTest(role=role):
+                registry = Registry("parent_a")
+                first = registry.create(Request("claude", "model", "high", str(self.home), str(self.brief), role=role))
+                registry.update(first, vendor_ref="vendor-1", launcher=None, state="interrupted")
+                ids, previous = [first.name], first
+                for _ in range(2):
+                    with patch("delegate.worker.spawn", side_effect=self.spawn_fixture):
+                        task = self.server.handle(
+                            {"method": "tools/call", "params": {"name": "resume", "arguments": {"session": previous.name}, "_meta": caps}}
+                        )
+                    previous = registry.path(task["taskId"])
+                    registry.update(previous, state="interrupted", launcher=None)
+                    ids.append(previous.name)
+                    self.assertEqual(task["assignmentId"], first.name)
+                self.assertEqual(len(set(ids)), 3)
+                for name in ids:
+                    self.assertEqual(registry.status(name)["assignment"], first.name)
+                    self.assertEqual(registry.status(name)["vendor_ref"], "vendor-1")
+                    self.assertEqual(self.server.task(name)["assignmentId"], first.name)
+
     def test_owner_label_and_notice(self):
         row = {"owner": "", "host": "Codex", "cwd": "/x/repo", "parent_id": "abcdef123"}
         self.assertEqual(owner_label(row), "Codex · repo · abcdef")

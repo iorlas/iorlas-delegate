@@ -106,6 +106,7 @@ class Request:
     fallback: tuple[tuple[str, str], ...] = ()
     harness_root: str = ""
     previous_session: str = ""
+    assignment: str = ""  # first session's id; resumes inherit
     floor: tuple[int, ...] = ()  # access of the first launch; no later attempt may be weaker
 
     def __post_init__(self) -> None:
@@ -170,6 +171,7 @@ class Registry:
         brief = self.file(directory, "brief.txt")
         atomic_write_text(brief, Path(request.brief).read_text())
         raw = asdict(request) | {"cwd": str(Path(request.cwd).resolve()), "brief": str(brief)}
+        raw["assignment"] = request.assignment or directory.name
         self.put(directory, "request.json", raw)
         self.put(
             directory,

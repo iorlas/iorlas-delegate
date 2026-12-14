@@ -240,7 +240,7 @@ def execute(directory: Path) -> None:
         registry.put(directory, "state.json", state)
     request = registry.request(directory)
     before = git.snapshot(request.cwd, files=not request.write)
-    receipt = verification.freeze(request, directory, registry) if request.role == "build" else None
+    receipt = verification.freeze(request) if request.role == "build" else None
     brief = registry.safe(Path(request.brief)).read_text()
     sink = ActivitySink(registry, directory, state["attempt_id"], request.activity_cap)
     attempts = []
