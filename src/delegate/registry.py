@@ -105,6 +105,7 @@ class Request:
     fallback: tuple[tuple[str, str], ...] = ()
     harness_root: str = ""
     previous_session: str = ""
+    assignment: str = ""  # first session's id; resumes inherit
 
     def __post_init__(self) -> None:
         if self.harness == "codex" and (not self.write or self.role in ("scout", "think")):
@@ -166,6 +167,7 @@ class Registry:
         brief = self.file(directory, "brief.txt")
         atomic_write_text(brief, Path(request.brief).read_text())
         raw = asdict(request) | {"cwd": str(Path(request.cwd).resolve()), "brief": str(brief)}
+        raw["assignment"] = request.assignment or directory.name
         self.put(directory, "request.json", raw)
         self.put(
             directory,

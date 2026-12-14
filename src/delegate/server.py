@@ -299,6 +299,7 @@ class Server:
         task: Reply = {
             "resultType": "task" if creating else "complete",
             "taskId": session,
+            "assignmentId": row.get("assignment", session),
             "status": status,
             "createdAt": datetime.fromtimestamp(row["created_at"], UTC).isoformat(),
             "lastUpdatedAt": datetime.fromtimestamp(row.get("ended_at") or row["updated_at"], UTC).isoformat(),

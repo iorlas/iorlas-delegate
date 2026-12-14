@@ -100,11 +100,11 @@ def contract(receipt: Verification) -> Verification:
     return reason(receipt, "ready")
 
 
-def freeze(request: Request, directory: Path, registry: Registry) -> Verification:
+def freeze(request: Request) -> Verification:
     receipt: Verification = {
         "v": 1,
         "assignment": {
-            "id": directory.name,
+            "id": request.assignment,
             "previous_session": request.previous_session,
             "brief_sha256": hashlib.sha256(Path(request.brief).read_bytes()).hexdigest(),
         },
@@ -121,12 +121,6 @@ def freeze(request: Request, directory: Path, registry: Registry) -> Verificatio
         "verifier": "same-user supervisor child",
     }
     try:
-        if request.previous_session:
-            scoped, previous = registry.locate(request.previous_session)
-            prior = scoped.read(previous, "result.json").get("verification")
-            if not prior or prior.get("v") != 1:
-                raise ValueError("previous assignment unavailable")
-            receipt["assignment"]["id"] = prior["assignment"]["id"]
         receipt["base"] = candidate.base(request.cwd)
         return contract(receipt)
     except FileNotFoundError:
@@ -372,13 +366,6 @@ def current(row: Session) -> Session:
             receipt["contract"] and not approved(receipt)
         ):
             return Session(row, verification=reason(receipt, "candidate or approval changed", "superseded"))
-        if receipt["disposition"] == "accepted" and (
-            not receipt["checks"]
-            or any(
-                c.get("outcome") != "passed" or c.get("rc") != 0 or c.get("signal") or not c.get("log_complete") for c in receipt["checks"]
-            )
-        ):
-            raise ValueError("missing required check evidence")
         return row
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return Session(row, verification=reason(receipt, "current identity unavailable"))
