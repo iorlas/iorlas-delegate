@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import http.client
 import http.server
 import json
@@ -26,7 +27,7 @@ from .process import invoke
 from .records import ProcessIdentity, SavedWeb
 from .registry import Registry, identity
 
-PORT = 47853
+PORT = 57391
 IDLE_SECONDS = 3600.0
 DIST = Path(__file__).resolve().parents[2] / "console" / "dist"
 
@@ -177,10 +178,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
 class Hub:
     """The listener itself; lives in the detached server process."""
 
-    def __init__(self, registry: Registry, port: int = 0) -> None:
+    def __init__(self, registry: Registry, port: int | None = None) -> None:
         self.registry = registry
         self.data = console.Data(registry)
-        self.port = port
+        record = saved(registry)
+        previous = record.get("port")
+        preferred = int(os.environ.get("DELEGATE_WEB_PORT", previous or PORT))
+        if preferred == record.get("moved_from"):
+            preferred = previous or preferred
+        self.port = port if port is not None else preferred or previous or 0
+        self.moved: SavedWeb = (
+            {"moved_from": record["moved_from"], "move_reason": record["move_reason"]}
+            if self.port == previous and "moved_from" in record and "move_reason" in record
+            else {}
+        )
         self.httpd: Loopback | None = None
         self.thread: threading.Thread | None = None
         self.url = ""
@@ -190,10 +201,20 @@ class Hub:
     def start(self):
         if self.httpd:
             return self.url
-        try:
-            self.httpd = Loopback(("127.0.0.1", self.port), Handler)
-        except OSError:  # the preferred port is taken (another tool, or a VM's forwarded port): any free one will do
-            self.httpd = Loopback(("127.0.0.1", 0), Handler)
+        deadline = time.monotonic() + 5
+        while True:
+            try:
+                self.httpd = Loopback(("127.0.0.1", self.port), Handler)
+                break
+            except OSError as exc:
+                if exc.errno != errno.EADDRINUSE:
+                    raise
+                if time.monotonic() < deadline:
+                    time.sleep(0.1)
+                    continue
+                self.moved = {"moved_from": self.port, "move_reason": str(exc)}
+                self.httpd = Loopback(("127.0.0.1", 0), Handler)
+                break
         self.httpd.owner = self
         self.port = self.httpd.server_port
         self.origin = f"http://127.0.0.1:{self.port}"
@@ -233,7 +254,8 @@ def reachable(url: str, registry: Registry) -> bool:
 
 def saved(registry: Registry) -> SavedWeb:
     try:
-        return cast(SavedWeb, json.loads(state_file(registry).read_text()))
+        record = json.loads(state_file(registry).read_text())
+        return cast(SavedWeb, record) if isinstance(record, dict) else {}
     except (OSError, ValueError):
         return {}
 
@@ -247,7 +269,7 @@ def replace_server(raw: ProcessIdentity) -> None:
     """Signal only the recorded process, and require its exit before replacement."""
     owned = OwnedProcess(raw["pid"], raw["pgid"], raw["start"], raw["boot"])
     seen = observe_owned(owned).kind
-    if seen == "gone":
+    if seen in {"gone", "different_process"}:
         return
     if seen != "matching":
         raise RuntimeError("cannot replace live page server: process identity " + seen)
@@ -264,13 +286,18 @@ class Manage:
         self.url = ""
 
     def start(self) -> str:
+        with ProcessLock.acquire_exclusive(self.registry.root / "web-start.lock", timeout=15):
+            return self._start()
+
+    def _start(self) -> str:
         url = saved_url(self.registry)
         record = saved(self.registry)
-        if tuple(record.get("version") or ()) < upgrade.version() and record.get("identity"):
+        live = bool(url) and reachable(url, self.registry)
+        override_port = int(os.environ["DELEGATE_WEB_PORT"]) if "DELEGATE_WEB_PORT" in os.environ else None
+        changed = bool(override_port) and override_port not in {record.get("port"), record.get("moved_from")}
+        if record.get("identity") and (not live or changed or tuple(record.get("version") or ()) < upgrade.version()):
             replace_server(record["identity"])
             live = False
-        else:
-            live = bool(url) and reachable(url, self.registry)
         if not live:
             env = dict(os.environ, DELEGATE_DATA_DIR=str(self.registry.root), PYTHONPATH=str(Path(__file__).resolve().parents[1]))
             invoke(
@@ -282,10 +309,10 @@ class Manage:
                 env=env,
                 start_new_session=True,
             )
-            deadline = time.monotonic() + 5
+            deadline = time.monotonic() + 10
             while time.monotonic() < deadline:
                 url = saved_url(self.registry)
-                if url and reachable(url, self.registry):
+                if saved(self.registry).get("identity") != record.get("identity") and url and reachable(url, self.registry):
                     break
                 time.sleep(0.1)
             else:
@@ -302,9 +329,9 @@ def serve() -> int:
         lock = ProcessLock.acquire_exclusive(registry.root / "web.lock", timeout=0)
     except LockHeldError:
         return 0  # another page server of this data directory is already running
-    hub = Hub(registry, int(os.environ.get("DELEGATE_WEB_PORT", PORT)))
+    hub = Hub(registry)
     hub.start()
-    record = {"port": hub.port, "version": list(upgrade.version()), "identity": identity(os.getpid())}
+    record = {"port": hub.port, "version": list(upgrade.version()), "identity": identity(os.getpid()), **hub.moved}
     atomic_write_json(state_file(registry), record)
     while True:
         time.sleep(30)

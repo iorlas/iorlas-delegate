@@ -21,6 +21,7 @@ import threading
 import time
 import unittest
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import override
 from unittest.mock import patch
@@ -153,7 +154,66 @@ class LoopbackTests(unittest.TestCase):
         second = json.loads(shared.read_text())
         self.assertNotEqual(first["identity"]["pid"], second["identity"]["pid"])
         self.assertTrue(reachable(again, Registry()))
-        self.assertTrue(url)
+        self.assertEqual(url, again)
+
+    def shared_manager(self):
+        registry = Registry()
+
+        def cleanup():
+            record = json.loads((registry.root / "web.json").read_text())
+            who = record["identity"]
+            stop_pid(who["pid"], who["start"])
+
+        self.addCleanup(cleanup)
+        return Manage(registry)
+
+    def test_busy_foreign_port_falls_back_once_then_sticks(self):
+        with patch.dict(os.environ, DELEGATE_DATA_DIR=str(self.home / "foreign")):
+            foreign = Hub(Registry(), 0)
+        foreign.start()
+        self.addCleanup(foreign.close)
+        os.environ["DELEGATE_WEB_PORT"] = str(foreign.port)
+        manager = self.shared_manager()
+        url = manager.start()
+        shared = Registry().root / "web.json"
+        first = json.loads(shared.read_text())
+        self.assertNotEqual(first["port"], foreign.port)
+        self.assertEqual(first["moved_from"], foreign.port)
+        self.assertIn("in use", first["move_reason"].lower())
+        self.assertEqual(manager.start(), url)
+        shared.write_text(json.dumps(first | {"version": [0]}))
+        self.assertEqual(manager.start(), url)
+        self.assertTrue(reachable(foreign.url, foreign.registry))
+
+    def test_explicit_port_wins_over_saved_port(self):
+        manager = self.shared_manager()
+        old = manager.start()
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            preferred = probe.getsockname()[1]
+        os.environ["DELEGATE_WEB_PORT"] = str(preferred)
+        self.assertEqual(manager.start(), f"http://127.0.0.1:{preferred}/")
+        self.assertNotEqual(manager.url, old)
+
+    def test_dead_identity_restarts_on_saved_port(self):
+        manager = self.shared_manager()
+        url = manager.start()
+        shared = Registry().root / "web.json"
+        first = json.loads(shared.read_text())
+        who = first["identity"]
+        stop_pid(who["pid"], who["start"])
+        self.assertEqual(manager.start(), url)
+        self.assertNotEqual(json.loads(shared.read_text())["identity"], who)
+
+    def test_concurrent_starts_share_server(self):
+        manager = self.shared_manager()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            pending = [pool.submit(Manage(manager.registry).start) for _ in range(2)]
+            urls = [future.result() for future in pending]
+        self.assertEqual(urls[0], urls[1])
+        first = json.loads((manager.registry.root / "web.json").read_text())
+        self.assertEqual(manager.start(), urls[0])
+        self.assertEqual(json.loads((manager.registry.root / "web.json").read_text())["identity"], first["identity"])
 
     def start_stdio(self):
         identity(os.getpid())  # Never fake native identity for process lifetime tests.
