@@ -20,7 +20,8 @@ and one-hour cache (including offline misses); it never changes admission.
 Attempts and results retain `harness_version` (stream evidence first, readiness fallback) and typed `harness_update` evidence.
 Unsupported-model failures retain the vendor error and report the installed CLI, exact upgrade command and retry advice.
 Readiness is checked again before each launch;
-a newly unavailable candidate advances through the fallback queue. The queue stores `(harness, model)` pairs,
+a newly unavailable candidate in a role-only request advances through the fallback queue.
+Explicit requests have no fallback; the attempt checks that its harness/model matches the requested selector before execution. The queue stores `(harness, model)` pairs,
 including alternates on the same harness; only quota/credit execution failures advance it. Other failures stop.
 `finish_attempt` owns execution classification, transcript export and cleanup. Delegate projects its typed problems
 into JSON with stage, exception type and message, retaining the existing human diagnostics and policy reason remapping.

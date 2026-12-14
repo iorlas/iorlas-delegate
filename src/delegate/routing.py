@@ -140,18 +140,20 @@ def select(role: str, env: dict[str, str] | None = None, selector: str = "") -> 
     env = dict(os.environ) if env is None else env
     effective = tiers(env)
     tier, _effort = ROLES[role]
-    named = resolve(selector) if selector else None
-    if named:
-        # A shared model explicitly named selects its highest tier; role-only runs keep the role's tier.
-        tier = next((t for a, t in EXPLICIT_TIERS.items() if CATALOG[a] == named), "") or next(
-            (name for name in reversed(effective) if any(CATALOG[a] == named for a in effective[name])), ""
-        )
-        if not tier and named in CATALOG.values() and named[0] != "pi":
+    if selector:
+        named = resolve(selector)
+        if (
+            named in CATALOG.values()
+            and named[0] != "pi"
+            and not any(CATALOG[a] == named for aliases in effective.values() for a in aliases)
+        ):
             raise ValueError(f"model {selector!r} unavailable: not in any tier")
-        tier = tier or ROLES[role][0]
-    candidates = [(alias, CATALOG[alias]) for alias in effective[tier] if alias not in EXPLICIT_TIERS and CATALOG[alias] != named]
-    if named:
-        candidates.insert(0, (selector, named))
+        ready, detail, probe = harnesses.ready(*named, env)
+        if not ready:
+            upgrade = f"; upgrade: {probe.harness_version.upgrade}" if probe.harness_version else ""
+            raise ValueError(f"model {selector} is not ready: {detail}{upgrade}")
+        return (named,)
+    candidates = [(alias, CATALOG[alias]) for alias in effective[tier] if alias not in EXPLICIT_TIERS]
     ready_models: list[tuple[str, str]] = []
     reasons: list[str] = []
     for alias, pair in candidates:
