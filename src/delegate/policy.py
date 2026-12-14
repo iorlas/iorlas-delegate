@@ -20,6 +20,7 @@ from any_shell_policy import git_write, parse, read_only_check, shell_text
 from stream_proc import stop_pid
 
 from delegate import policy_blocks
+from delegate.harnesses import AUTH_FILE_RE, INSTRUCTION_FILES
 from delegate.process import invoke
 from delegate.registry import Request
 
@@ -27,7 +28,7 @@ from delegate.registry import Request
 # accidents and lazy injections, not a boundary: a determined worker can spell a path so it does not match.
 SECRET_RE = re.compile(
     r"\.ssh\b|\.gnupg\b|\.aws\b|\.azure\b|\.config/gh\b|\.docker/config\.json|\.netrc\b|\.git-credentials\b|"
-    r"\.codex/auth\.json|Library/Keychains|(?<![\w.-])\.env(?:\.(?!(?:example|sample|template|dist)\b)[\w-]+)?(?![\w.-])"
+    rf"{AUTH_FILE_RE}|Library/Keychains|(?<![\w.-])\.env(?:\.(?!(?:example|sample|template|dist)\b)[\w-]+)?(?![\w.-])"
 )
 
 READ_ONLY_HELP = (
@@ -209,7 +210,7 @@ def instructions(cwd: str, write: bool) -> str:
         folder = folder.parent
         chain.append(folder)
     for folder in reversed(chain):
-        for name in ("AGENTS.md", "CLAUDE.md"):
+        for name in INSTRUCTION_FILES:
             path = folder / name
             if path.is_file():
                 parts.append(f"\n{path}:\n" + path.read_text())

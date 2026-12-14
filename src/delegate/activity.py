@@ -15,6 +15,7 @@ from any_agent.activity import Timeline, encode
 from any_agent.command import command_exit
 from any_agent.events import HarnessEvent, Msg
 
+from .harnesses import REDACT_FORMATS
 from .records import Record
 
 if TYPE_CHECKING:
@@ -28,7 +29,7 @@ _INLINE = re.compile(
     re.IGNORECASE,
 )
 _BEARER = re.compile(r"(\b(?:Authorization\s*:\s*)?Bearer\s+)[^\s\"'\\,;]+", re.IGNORECASE)
-_TOKEN = re.compile(r"(?<![\w-])(?:hf_[A-Za-z0-9]{16,}|sk-[A-Za-z0-9_-]{16,})(?![\w-])")
+_TOKEN = re.compile(r"(?<![\w-])(?:" + REDACT_FORMATS + r")(?![\w-])")
 
 
 def redact(text: str) -> str:

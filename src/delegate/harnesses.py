@@ -13,6 +13,13 @@ class ObservedPi(agent.PiHarness):
     secret_event: type = object
 
 
+# Vendor facts the protection code consumes: config directories, credential file, project instruction files, token formats.
+CONFIG_DIRS = (".codex", ".claude", ".opencode")
+AUTH_FILE_RE = r"\.codex/auth\.json"
+INSTRUCTION_FILES = ("AGENTS.md", "CLAUDE.md")
+REDACT_FORMATS = r"hf_[A-Za-z0-9]{16,}|sk-[A-Za-z0-9_-]{16,}"
+
+
 @dataclass(frozen=True)
 class Adapter:
     cli: type[agent.CodexHarness | agent.ClaudeHarness | agent.OpenCodeHarness | agent.PiHarness]

@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from typing import cast
 
+from .harnesses import CONFIG_DIRS
 from .policy import SECRET_RE
 from .process import invoke
 from .records import Candidate, Record
@@ -69,7 +70,7 @@ def read(root: Path, name: bytes) -> tuple[bytes, str] | None:
     if SECRET_RE.search(str(root / os.fsdecode(name))):
         raise ValueError("unsupported snapshot: credential path")
     if any(
-        p in ("", ".", "..", ".git", ".ssh", ".aws", ".codex", ".claude", ".opencode")
+        p in ("", ".", "..", ".git", ".ssh", ".aws", *CONFIG_DIRS)
         or p.casefold() in ("credentials", "keychain", "tokens", "id_rsa", "id_ed25519")
         or (p.startswith(".env") and p not in (".env.example", ".env.sample"))
         for p in parts
