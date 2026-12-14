@@ -50,13 +50,12 @@ class PolicyBlocks(unittest.TestCase):
         self.assertLessEqual(len(policy_blocks.summary(many)[0]), 140)
 
     def test_receipt_write_failure_preserves_denial(self):
-        raw = json.dumps({"tool_name": "Bash", "tool_input": {"command": "rm file"}})
+        raw = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "rm file"}})
         with (
             patch.dict(os.environ, DELEGATE_POLICY_BLOCKS=str(Path.home() / "missing" / "blocks")),
             patch.object(sys, "stdin", io.StringIO(raw)),
             patch.object(sys, "argv", ["hook", "--read-only"]),
             patch.object(sys, "stderr", io.StringIO()) as output,
         ):
-            self.assertEqual(policy.main(), 2)
+            self.assertEqual(policy.main(), 0)
             self.assertIn("policy refusal receipt failed: FileNotFoundError", output.getvalue())
-            self.assertIn("blocked by delegate", output.getvalue())

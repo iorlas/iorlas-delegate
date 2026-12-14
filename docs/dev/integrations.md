@@ -40,7 +40,7 @@ result and is instructed to inspect any partial work before continuing. Resume p
 it does not reroute. Generic OpenCode has an empty model suggestion (native default); named providers retain fixed IDs.
 
 All shelf sources share the immutable
-`any-agent-v0.36.0` tag: it contains app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
+`any-agent-v0.37.0` tag: it contains app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
 process-lock 0.7.0, stream-proc 0.20.1 and any-shell-policy 0.2.2, keeping workspace dependency sources coherent.
 Any-agent's `run` uses `harness.limits` from `Limits.for_harness`; results, tasks and console retain the hung detail, while sessions lists `hung`.
 
@@ -68,8 +68,7 @@ Pi has no built-in sandbox. Its only models.json mode is `open`; `sandboxed` is 
 Routing sends an empty LaunchInputs sandbox and explicit PiAccess; it grants no filesystem, network or process isolation.
 The adapter uses `--no-approve`, disables extensions/MCP/skills/prompt templates/themes and selects reading tools for scout/think,
 adding bash/edit/write for build. Project trust and these tool lists are not isolation. The role contract is unchanged.
-The factory broadens shelf's Tool-only policy event gate to include Cmd events, so bash and file-tool starts both reach delegate's
-after-the-fact stream filter. Pi tool arguments remain JSON in activity; policy extracts only their path, not content or search patterns.
+Shelf supplies command and file-tool events to delegate's after-the-fact stream filter with normalized paths.
 As for Codex, command text findings record problems; an actual secret-path argument requests stop; a foreign-process kill is unverifiable after the fact and is not observed.
 File edits are observations, not grounds to terminate. Reads may already have happened when a tool event is observed.
 Final file/ref snapshots still apply. Fresh/resumed launches retain the same access and role; native JSONL transcript lookup,
@@ -218,7 +217,7 @@ The interpreter and script must remain available. Re-run `tests/live/codex_hook.
 ### Observations after execution
 
 Role semantics remain independent of sandbox mode. Pre-execution denials let the worker adapt.
-`policy.stream_policy`, selected by `worker.run_attempt` for Codex and Pi, runs
+`policy.stream_policy`, selected by `worker.run_attempt` through harness.observation_only, runs
 after the command has already run: every read-only-filter finding, including redirection, substitution, unknown commands and write verbs,
 only records a problem and never ends the run. Git-write text findings likewise only record after execution, including for build.
 After-the-fact stops require an actual secret-path argument. Verified file changes record problems and leave state
@@ -227,7 +226,7 @@ and outcome unchanged. Signals go through stream-proc only; text filters are acc
 `any_shell_policy.read_only_check` returns fatal/unclassified/ok for pre-execution authorization. Heredoc bodies and quoted
 comparison operators are data. Executable substitutions are recursively checked with the same classifier. Assignments, shell keywords, case arms and bare
 globs are removed before classification; commands inside those constructs are still checked. The stream path records all non-ok results.
-Any-agent gates Codex's callback to `Cmd` events; file-change `Tool` events do not reach it. Tool reports alone are not verified writes.
+Shelf selects command and file observations per harness, including completed OpenCode tools. Tool reports alone are not verified writes.
 Read-only hard stops preserve reason `read_only`; build hard stops retain `secrets`.
 Foreign-process kills are denied only by the pre-execution hooks (a recoverable denial, never a stop). `kill PID` passes when
 the target's environment (`ps eww`) carries this attempt's `DELEGATE_POLICY_ATTEMPT`, which daemons inherit; `$!`/`%N` jobs pass; `pkill`/`killall` are refused.

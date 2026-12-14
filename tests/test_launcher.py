@@ -22,15 +22,15 @@ class Launcher(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.home = Path(temp.name)
-        self.patch = patch("delegate.launcher.Path.home", return_value=self.home)
+        self.patch = patch.dict(
+            os.environ, HOME=str(self.home), CLAUDE_CONFIG_DIR=str(self.home / ".claude"), CODEX_HOME=str(self.home / "custom-codex")
+        )
         self.patch.start()
         self.addCleanup(self.patch.stop)
         self.root = self.home / ".claude/projects/project"
         self.root.mkdir(parents=True)
         self.path = self.root / f"{ID}.jsonl"
         self.row = Session(parent_id=ID, host="Claude")
-        launcher.title.cache_clear()
-        launcher.transcripts.cache_clear()
 
     def record(self, name: str) -> str:
         return json.dumps({"type": "custom-title", "customTitle": name, "sessionId": ID}) + "\n"
@@ -38,11 +38,6 @@ class Launcher(unittest.TestCase):
     def test_last_matching_title_and_rename_cache(self):
         self.path.write_text(self.record("first") + self.record("exact title") + 'bad\n{"type":"message","text":"secret"}\n')
         self.assertEqual(launcher.launcher_name(self.row), "exact title")
-        with (
-            patch.object(Path, "open", side_effect=AssertionError("cached")),
-            patch.object(Path, "glob", side_effect=AssertionError("launcher already located")),
-        ):
-            self.assertEqual(launcher.launcher_name(self.row), "exact title")
         old = self.path.stat()
         self.path.write_text(self.record("other title"))
         os.utime(self.path, ns=(old.st_atime_ns, old.st_mtime_ns + 1))
@@ -52,7 +47,7 @@ class Launcher(unittest.TestCase):
         self.assertEqual(launcher.launcher_name(self.row), "same length")
 
     def test_tail_only_no_title_and_malformed(self):
-        self.path.write_bytes((self.record("outside tail") + "x" * (2 * launcher.TAIL) + "\n").encode())
+        self.path.write_bytes((self.record("outside tail") + "x" * (2 * (512 * 1024)) + "\n").encode())
         original = Path.open
         reads = []
 
@@ -64,9 +59,10 @@ class Launcher(unittest.TestCase):
             def __exit__(inner, *args: object):
                 inner.stream.close()
 
-            def seek(inner, offset: int):
-                self.assertGreaterEqual(offset, self.path.stat().st_size - launcher.TAIL)
-                return inner.stream.seek(offset)
+            def seek(inner, offset: int, whence: int = 0):
+                if not whence:
+                    self.assertGreaterEqual(offset, self.path.stat().st_size - (512 * 1024))
+                return inner.stream.seek(offset, whence)
 
             def readline(inner, limit: int):
                 reads.append(limit)
@@ -79,7 +75,7 @@ class Launcher(unittest.TestCase):
         with patch.object(Path, "open", return_value=Bounded()):
             self.assertIsNone(launcher.launcher_name(self.row))
         self.assertTrue(reads)
-        self.assertTrue(all(0 < limit <= launcher.TAIL for limit in reads))
+        self.assertTrue(all(0 < limit <= (512 * 1024) for limit in reads))
         with original(self.path, "ab") as stream:
             stream.write((self.record("tail title") + "\xff\n" + self.record("winner") + '{"torn":').encode())
         self.assertEqual(launcher.launcher_name(self.row), "winner")
@@ -105,7 +101,7 @@ class Launcher(unittest.TestCase):
         self.assertEqual(launcher.launcher_name(self.row), "moved")
 
     def test_codex_index_exact_name(self):
-        path = self.home / ".codex/session_index.jsonl"
+        path = Path(os.environ["CODEX_HOME"]) / "session_index.jsonl"
         path.parent.mkdir()
         path.write_text(json.dumps({"id": ID, "thread_name": "Exact Codex name"}) + "\n")
         self.assertEqual(launcher.launcher_name(Session(parent_id=ID, host="Codex")), "Exact Codex name")

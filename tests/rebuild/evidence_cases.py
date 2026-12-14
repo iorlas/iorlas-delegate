@@ -242,7 +242,7 @@ class Evidence(unittest.TestCase):
                     **kwargs: object,
                 ):
                     if blocked:
-                        payload = {"tool_name": "Bash", "tool_input": {"command": "rm file"}}
+                        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "rm file"}}
                         if matched:
                             payload["tool_use_id"] = "refused"
                         result = invoke(
@@ -254,7 +254,8 @@ class Evidence(unittest.TestCase):
                             env=spec.env,
                             check=False,
                         )
-                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
                         live.feed(events.CmdEnd(id="refused", text="rm file", exit=1, out=result.stderr))
                     live.feed(events.CmdEnd(id="ok", text="true", exit=0))
                     if failed:

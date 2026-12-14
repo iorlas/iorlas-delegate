@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal, Unpack, cast
 
-from any_agent import Summary, Usage, sum_usage
+from any_agent import Summary, Usage, host_conversation, sum_usage
 from app_dirs import data_dir
 from atomic_io import atomic_write_json, atomic_write_text
 from process_lock import ProcessLock
@@ -30,15 +30,6 @@ Activities = list[Record]
 Records = list[Session]  # `Registry.list` shadows the builtin inside the class body
 _MUTEX = threading.RLock()
 COMPONENT = re.compile(r"[A-Za-z0-9_-]{1,160}")
-
-
-def parent_id() -> str:
-    # CODEX_THREAD_ID is Codex's session id; unverified inside a Codex-launched MCP server.
-    return os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID") or "unscoped"
-
-
-def host_kind() -> str:
-    return "Claude" if os.environ.get("CLAUDE_CODE_SESSION_ID") else "Codex" if os.environ.get("CODEX_THREAD_ID") else "Unknown"
 
 
 def owner_label(row: Session) -> str:
@@ -129,7 +120,11 @@ def observation(raw: ProcessIdentity | None) -> str:
 class Registry:
     def __init__(self, parent: str | None = None) -> None:
         self.root = Path(os.environ.get("DELEGATE_DATA_DIR") or data_dir("delegate")).resolve()
-        self.parent = component(parent if parent is not None else parent_id())
+        host = host_conversation(os.environ)
+        self.host = os.environ.get("DELEGATE_HOST_KIND") or (host.kind.title() if host else "Unknown")
+        self.parent = component(
+            parent if parent is not None else os.environ.get("DELEGATE_PARENT_ID") or (host.parent_id if host else "unscoped")
+        )
         self.base = self.root / "sessions" / self.parent
 
     def safe(self, path: Path) -> Path:
@@ -178,7 +173,7 @@ class Registry:
                 "attempt_id": uuid.uuid4().hex,
                 "parent_id": self.parent,
                 "host_session_id": os.environ.get("CLAUDE_CODE_HOST_SESSION_ID"),
-                "host": host_kind(),
+                "host": self.host,
                 "state": "launching",
                 "sandbox": harnesses.ADAPTERS[request.harness].access(request.write, request.sandbox)[1],
                 "created_at": time.time(),

@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from any_agent.activity import Activity
+from any_agent.policy_hook import hook_input
 
 from .activity import redact
 
@@ -21,13 +22,12 @@ def record(raw: str, rule: str) -> None:
     if not path:
         return
     try:
-        data = json.loads(raw)
-        inputs = data.get("tool_input") or {}
+        call = hook_input(raw)
         row = {
-            "command": redact(str(inputs.get("command") or data.get("tool_name") or ""))[:120],
+            "command": redact(call.command or call.name)[:120],
             "rule": rule[:40],
             "at": time.time(),
-            "id": str(data.get("tool_use_id") or "")[:200],
+            "id": (call.id or "")[:200],
             "attempt": os.environ.get("DELEGATE_POLICY_ATTEMPT", "")[:200],
         }
         line = (json.dumps(row, ensure_ascii=True) + "\n").encode()

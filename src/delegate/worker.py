@@ -34,7 +34,8 @@ def spawn(request: Request) -> str:
     directory = registry.create(request)
     env = without_launcher_env(dict(os.environ))
     env["DELEGATE_DATA_DIR"] = str(registry.root)
-    env["CLAUDE_CODE_SESSION_ID"] = registry.parent
+    env["DELEGATE_PARENT_ID"] = registry.parent
+    env["DELEGATE_HOST_KIND"] = registry.host
     env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
     try:
         with _MUTEX, registry.lock(directory):
@@ -135,7 +136,7 @@ def run_attempt(
             errors.append(f"ref: {exc}")
 
     hooks.started, hooks.ref = started, ref
-    guard = policy.Filter(read_only=not request.write, after_fact=request.harness in ("codex", "pi"))
+    guard = policy.Filter(read_only=not request.write, after_fact=harness.observation_only)
 
     def execute() -> agent.RunOutcome:
         exe = request.exe or resolve_exe(request, env, result)

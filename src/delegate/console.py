@@ -12,10 +12,10 @@ from pathlib import Path
 from statistics import median
 from typing import cast
 
-from any_agent import RolloutTurn, rollout_turns
+from any_agent import RolloutTurn
 from any_agent.activity import decode
 
-from . import evidence, quota, verification
+from . import evidence, harnesses, quota, verification
 from .jsonl import complete_records
 from .launcher import launcher_name
 from .records import ActivitySummary, ConsoleRow, Counts, HistoryPage, Overview, Spend, SpendGroup, SpendRow
@@ -79,16 +79,16 @@ def number(value: object) -> float:
 
 
 @lru_cache(maxsize=512)
-def rollout(path: Path, signature: tuple[int, int]) -> tuple[RolloutTurn, ...]:
-    return rollout_turns(path)
+def rollout(kind: str, path: Path, signature: tuple[int, int]) -> tuple[RolloutTurn, ...]:
+    return harnesses.ADAPTERS[kind].cli(env={}).turns(path)
 
 
 def turns(row: Session) -> tuple[RolloutTurn, ...]:
     path = row.get("transcript", {}).get("path")
-    if row.get("harness") != "codex" or not path:
+    if row.get("harness") not in harnesses.ADAPTERS or not path:
         return ()
     try:
-        return rollout(Path(path), stamp(Path(path)))
+        return rollout(row["harness"], Path(path), stamp(Path(path)))
     except OSError:
         return ()
 
@@ -407,7 +407,8 @@ def issues(
         if len(group) >= 10:
             newest = max(group, key=lambda row: row["created_at"])
             found.append({"session": newest["session_id"], "kind": "spawns", "text": "10 or more sessions from one owner in 10 min"})
-    for window in ((limits or {}).get("codex") or {"at": 0, "reached": None, "windows": []})["windows"]:
-        if window["used"] >= 80:
-            found.append({"session": "", "kind": "limit", "text": f"Codex {window['label']} limit {window['used']:g}% used"})
+    for source, reading in (limits or {}).items():
+        for window in reading["windows"]:
+            if window["used"] >= 80:
+                found.append({"session": "", "kind": "limit", "text": f"{source.title()} {window['label']} limit {window['used']:g}% used"})
     return found

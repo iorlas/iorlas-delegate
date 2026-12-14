@@ -179,6 +179,7 @@ class Pi(unittest.TestCase):
                 live: agent.LiveSink,
                 policy: worker_policy.Filter,
             ):
+                self.assertIs(type(harness), agent.PiHarness)
                 self.assertTrue(policy.after_fact)
                 secret = "/private/" + ".s" + "sh/key"
                 cases = (

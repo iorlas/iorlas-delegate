@@ -6,6 +6,7 @@ from pathlib import Path
 
 import hermetic
 from any_agent.events import Cmd
+from any_agent.policy_hook import hook_input
 from harvest_read_only_corpus import SENSITIVE
 
 from delegate import evidence, policy
@@ -32,7 +33,13 @@ class ReadOnlyStream(unittest.TestCase):
     def test_preexecution_still_denies_known_writes_and_foreign_kills(self):
         for command in ("rm file", "echo x > file", "tee file", "git commit -m changed", "kill 123"):
             with self.subTest(command=command):
-                self.assertIsNotNone(policy.problem("Bash", {"command": command}, True, hook=True))
+                self.assertIsNotNone(
+                    policy.problem(
+                        hook_input(json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}})),
+                        True,
+                        hook=True,
+                    )
+                )
                 self.assertIsNotNone(policy.Filter(read_only=True)(Cmd(id="a", text=command)))
 
     def test_findings_are_deduplicated_bounded_and_summarized_once(self):
