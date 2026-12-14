@@ -23,6 +23,7 @@ from any_agent.procs import Worker
 from any_agent.readiness import Readiness
 from stream_proc import ProcessObservation
 
+from delegate import harnesses
 from delegate.__main__ import main
 from delegate.process import invoke
 from delegate.records import ProcessIdentity
@@ -118,7 +119,7 @@ class MachineRegistry(unittest.TestCase):
         self.assertFalse((directory / "result.json").exists())
 
     def test_harness_validation_uses_shared_names(self):
-        with patch("delegate.harnesses.NAMES", ("fixture",)):
+        with patch.dict("delegate.harnesses.ADAPTERS", {"fixture": harnesses.ADAPTERS["claude"]}, clear=True):
             with self.assertRaisesRegex(ValueError, "unknown harness"):
                 self.registry.create(self.request)
             request = Request(**(self.request.__dict__ | {"harness": "fixture"}))
@@ -326,7 +327,7 @@ class MachineRegistry(unittest.TestCase):
 
         with (
             patch("delegate.worker.identity", return_value=IDENTITY.copy()),
-            patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/claude"))),
+            patch("delegate.harnesses.Adapter.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/claude"))),
             patch("delegate.worker.agent.run", side_effect=run),
         ):
             execute(directory)
@@ -348,7 +349,7 @@ class MachineRegistry(unittest.TestCase):
 
         with (
             patch("delegate.worker.identity", return_value=IDENTITY.copy()),
-            patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/claude"))),
+            patch("delegate.harnesses.Adapter.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/claude"))),
             patch("delegate.worker.agent.run", side_effect=run),
         ):
             execute(directory)
@@ -372,7 +373,7 @@ class MachineRegistry(unittest.TestCase):
 
         with (
             patch("delegate.worker.identity", return_value=IDENTITY.copy()),
-            patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/claude"))),
+            patch("delegate.harnesses.Adapter.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/claude"))),
             patch("delegate.worker.agent.run", side_effect=run),
         ):
             execute(directory)

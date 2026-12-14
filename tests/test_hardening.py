@@ -86,7 +86,7 @@ class Hardening(unittest.TestCase):
         state = {"attempt_id": attempt}
         request = Request("claude", "", "", str(Path.home()), "/saved/brief.txt")
         for resume in (None, "original-vendor-reference"):
-            harness = harnesses.make("claude", {})
+            harness = harnesses.ADAPTERS["claude"].make({})
             self.addCleanup(harness.cleanup)
             spec = worker.launch_spec(harness, replace(request, resume=resume), state, {}, "claude", "task")
             if resume:
@@ -100,7 +100,7 @@ class Hardening(unittest.TestCase):
     def test_codex_compaction_and_brief_pin_on_fresh_and_resume(self):
         request = Request("codex", "", "", str(Path.home()), "/saved original/brief.txt")
         for resume in (None, "saved-ref"):
-            harness = harnesses.make("codex", {})
+            harness = harnesses.ADAPTERS["codex"].make({})
             self.addCleanup(harness.cleanup)
             spec = worker.launch_spec(harness, replace(request, resume=resume), {"attempt_id": "a"}, {}, "codex", "task")
             setting = spec.argv.index("model_auto_compact_token_limit=250000")

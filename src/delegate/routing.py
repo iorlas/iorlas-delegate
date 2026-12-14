@@ -8,30 +8,13 @@ from dataclasses import replace
 from app_dirs import config_dir
 
 from . import harnesses
-from .access import access, weaker
 from .registry import Request, component
 
 type Providers = dict[tuple[str, str], tuple[str, int]]
 
 LIMITS = {"rate_limited", "credit_exhausted"}
-# One catalog: alias -> (harness, model id). `fable` is the Claude-native name; its full id is not verified.
-CATALOG = {
-    "sol": ("codex", "gpt-6.1-sol"),
-    "luna": ("codex", "gpt-6-luna"),
-    "astra": ("codex", "gpt-6.3-astra"),
-    "sonnet": ("claude", "claude-sonnet-5-5"),
-    "haiku": ("claude", "claude-haiku-5-5"),
-    "opus": ("claude", "claude-opus-5-5"),
-    "fable": ("claude", "fable"),
-    "deepseek": ("deepseek", "opencode/deepseek-v4.1-flash-free"),
-    "grok": ("grok", "xai/grok-4.7"),
-    "glm": ("zai", "zai-coding-plan/glm-5.3"),
-    "opencode": ("opencode", ""),
-    "pi": ("pi", ""),
-    "qwen": ("pi", "m5/qwen4-oq4e"),
-    "qwen-open": ("pi", "m5/qwen4-uncensored"),
-}
-EXPLICIT_TIERS = {"qwen": "low", "qwen-open": "low"}
+CATALOG = {alias: (name, model) for name, adapter in harnesses.ADAPTERS.items() for alias, (model, _, _) in adapter.models.items()}
+EXPLICIT_TIERS = {alias: tier for adapter in harnesses.ADAPTERS.values() for alias, (_, tier, _) in adapter.models.items() if tier}
 ROLES = {"scout": ("low", "low"), "build": ("mid", "medium"), "think": ("high", "high")}
 TIERS = {
     "low": ["luna", "haiku", "deepseek", "grok", "glm"],
@@ -40,11 +23,9 @@ TIERS = {
     "high": ["sol", "opus", "astra", "fable"],
 }
 
-SANDBOX = {name: "sandboxed" if name in harnesses.PROFILES else "open" for name in harnesses.NAMES}
-
 
 def settings(env: Mapping[str, str] | None = None) -> tuple[dict[str, list[str]], dict[str, str], Providers]:
-    modes = dict(SANDBOX)
+    modes = {name: adapter.modes[0] for name, adapter in harnesses.ADAPTERS.items()}
     effective = {name: list(aliases) for name, aliases in TIERS.items()}
     path = config_dir("delegate", env=env) / "models.json"
     try:
@@ -85,11 +66,11 @@ def provider_overrides(value: dict[str, object]) -> Providers:
 def sandbox_overrides(value: dict[str, object]) -> dict[str, str]:
     modes: dict[str, str] = {}
     for name, mode in value.items():
-        if name not in harnesses.NAMES:
+        if name not in harnesses.ADAPTERS:
             raise ValueError("unknown sandbox harness: " + name)
         if not isinstance(mode, str) or mode not in ("open", "sandboxed"):
             raise ValueError("sandbox must be open or sandboxed: " + name)
-        if name != "codex" and mode != SANDBOX[name]:
+        if mode not in harnesses.ADAPTERS[name].modes:
             raise ValueError("sandbox mode unsupported by harness: " + name + ": " + mode)
         modes[name] = mode
     return modes
@@ -127,7 +108,7 @@ def resolve(selector: str) -> tuple[str, str]:
     if key.casefold() in CATALOG:
         return CATALOG[key.casefold()]
     head, _, tail = key.partition(":")
-    if tail and head.casefold() in harnesses.NAMES:
+    if tail and head.casefold() in harnesses.ADAPTERS:
         return head.casefold(), tail
     for harness, model in CATALOG.values():
         if model and model == key:
@@ -145,11 +126,11 @@ def select(role: str, env: dict[str, str] | None = None, selector: str = "") -> 
         named = resolve(selector)
         if (
             named in CATALOG.values()
-            and named[0] != "pi"
+            and not any(CATALOG[a] == named for a in EXPLICIT_TIERS)
             and not any(CATALOG[a] == named for aliases in effective.values() for a in aliases)
         ):
             raise ValueError(f"model {selector!r} unavailable: not in any tier")
-        ready, detail, probe = harnesses.ready(*named, env)
+        ready, detail, probe = harnesses.ADAPTERS[named[0]].ready(named[1], env)
         if not ready:
             upgrade = f"; upgrade: {probe.harness_version.upgrade}" if probe.harness_version else ""
             raise ValueError(f"model {selector} is not ready: {detail}{upgrade}")
@@ -158,7 +139,7 @@ def select(role: str, env: dict[str, str] | None = None, selector: str = "") -> 
     ready_models: list[tuple[str, str]] = []
     reasons: list[str] = []
     for alias, pair in candidates:
-        ready, detail, _exe = harnesses.ready(*pair, env)
+        ready, detail, _exe = harnesses.ADAPTERS[pair[0]].ready(pair[1], env)
         if ready:
             ready_models.append(pair)
         else:
@@ -171,12 +152,7 @@ def select(role: str, env: dict[str, str] | None = None, selector: str = "") -> 
 def apply(request: Request, pair: tuple[str, str], env: Mapping[str, str] | None = None) -> Request:
     harness, model = pair
     write = request.role == "build"
-    # Only Codex has a configurable mode; its read-only roles are clamped again by Request.
-    codex_open = harness == "codex" and sandbox(env)[harness] == "open"
-    vendor = "" if harness == "pi" else ("danger-full-access" if codex_open else "workspace-write") if write else "read-only"
-    level = access(harness, write, vendor)
-    if request.floor and (why := weaker(request.floor, level)):
-        raise ValueError(f"{harness}:{model or 'native'} skipped, {why}")
+    vendor, _label = harnesses.ADAPTERS[harness].access(write, sandbox(env)[harness])
     return replace(
         request,
         harness=harness,

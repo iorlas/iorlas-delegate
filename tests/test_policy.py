@@ -62,7 +62,7 @@ class Policy(unittest.TestCase):
 
     def test_codex_command_line_skips_the_git_trust_check(self):
         request = Request("codex", "gpt-6-luna", "low", str(Path(__file__).parent), "brief")
-        harness = harnesses.make("codex", {})
+        harness = harnesses.ADAPTERS["codex"].make({})
         self.addCleanup(harness.cleanup)
         spec = worker.launch_spec(harness, request, {"attempt_id": "a"}, {}, "codex", "brief")
         self.assertIn("--skip-git-repo-check", spec.argv)
@@ -100,7 +100,7 @@ class Policy(unittest.TestCase):
                 for role in routing.ROLES:
                     request = routing.apply(Request("", "", "", str(Path.home()), "", role=role), routing.CATALOG["sol"])
                     for resume in (None, "saved-ref"):
-                        harness = harnesses.make("codex", {})
+                        harness = harnesses.ADAPTERS["codex"].make({})
                         self.addCleanup(harness.cleanup)
                         spec = worker.launch_spec(harness, replace(request, resume=resume), {"attempt_id": "a"}, {}, "codex", "brief")
                         self.assertEqual(request.write, role == "build")
@@ -219,7 +219,7 @@ class Policy(unittest.TestCase):
 
             with (
                 patch("delegate.worker.agent.run", side_effect=run),
-                patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake"))),
+                patch("delegate.harnesses.Adapter.ready", return_value=(True, "", Readiness(state="ready", executable="/fake"))),
             ):
                 worker.run_attempt(registry, directory, request, {"attempt_id": "a"}, sink, "brief")
             self.assertEqual(checked, [False, False, False, True])
@@ -369,7 +369,7 @@ class Policy(unittest.TestCase):
             request = routing.apply(Request("", "", "", str(Path.home()), "", role=role), routing.CATALOG["sol"])
             for resumed in (False, True):
                 current = replace(request, role="", resume="saved") if resumed else request
-                harness = harnesses.make("codex", {})
+                harness = harnesses.ADAPTERS["codex"].make({})
                 self.addCleanup(harness.cleanup)
                 spec = worker.launch_spec(harness, current, {"attempt_id": "a"}, {}, "codex", "write a report")
                 if not (isinstance(spec.stdin, str)):

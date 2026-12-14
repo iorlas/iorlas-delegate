@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import any_agent as agent
 import hermetic  # noqa: F401
 from any_agent.readiness import Readiness
 from any_agent.version import harness_version
@@ -15,6 +16,7 @@ from rebuild.network_cases import ROOT, install_fake_claude
 
 from delegate import harnesses, routing
 from delegate.process import invoke
+from delegate.registry import Request
 from delegate.server import Server, run_request
 
 
@@ -24,11 +26,47 @@ class Routing(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(value))
 
+    def test_catalog_aliases_are_unique_and_profiles_share_cli_limits(self):
+        aliases = [alias for adapter in harnesses.ADAPTERS.values() for alias in adapter.models]
+        self.assertEqual(len(aliases), len(set(aliases)))
+        self.assertEqual(set(aliases), set(routing.CATALOG))
+        for name, adapter in harnesses.ADAPTERS.items():
+            with self.subTest(harness=name):
+                instance = adapter.make({}, Path.home() / name)
+                self.assertIsInstance(instance, adapter.cli)
+                self.assertEqual(instance.kind, adapter.cli.kind)
+                self.assertEqual(instance.limits, adapter.cli.limits)
+                if adapter.profile is not None:
+                    if not isinstance(instance, agent.OpenCodeHarness):
+                        raise AssertionError("profile requires its declared CLI")
+                    self.assertEqual(instance.profile, adapter.profile)
+
+    def test_adapter_access_derives_sandbox_and_short_label(self):
+        for name, adapter in harnesses.ADAPTERS.items():
+            for write in (False, True):
+                for mode in adapter.modes:
+                    with self.subTest(harness=name, write=write, mode=mode):
+                        sandbox, label = adapter.access(write, mode)
+                        if name == "codex":
+                            expected = "read-only" if not write else "danger-full-access" if mode == "open" else "workspace-write"
+                            self.assertEqual((sandbox, label), (expected, expected))
+                            self.assertEqual(adapter.access(write, sandbox), (sandbox, label))
+                        else:
+                            self.assertEqual(sandbox, "" if name == "pi" else "workspace-write" if write else "read-only")
+                            self.assertEqual(label, mode)
+        self.assertEqual(harnesses.ADAPTERS["codex"].access(False, "danger-full-access"), ("read-only", "read-only"))
+
+    def test_unknown_harness_names_raise(self):
+        with self.assertRaises(KeyError):
+            Request("unknown", "", "", ".", "")
+        with self.assertRaises(KeyError):
+            routing.apply(Request("", "", "", ".", "", role="scout"), ("unknown", ""))
+
     def test_defaults_and_tier_selection(self):
         self.assertEqual(routing.tiers(), routing.TIERS)
         self.models({"tiers": {}})
         self.assertEqual(routing.tiers(), routing.TIERS)
-        with patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake"))):
+        with patch("delegate.harnesses.Adapter.ready", return_value=(True, "", Readiness(state="ready", executable="/fake"))):
             for role, (tier, effort) in routing.ROLES.items():
                 with self.subTest(role=role):
                     request = run_request({"role": role}, ".")
@@ -40,13 +78,13 @@ class Routing(unittest.TestCase):
                     self.assertEqual(request.sandbox, "danger-full-access" if request.write else "read-only")
 
     def test_sandbox_defaults_overrides_and_role_permissions(self):
-        expected = {name: "sandboxed" if name in harnesses.PROFILES else "open" for name in harnesses.NAMES}
+        expected = {name: "sandboxed" if harnesses.ADAPTERS[name].profile is not None else "open" for name in harnesses.ADAPTERS}
         self.assertEqual(routing.sandbox(), expected)
         for mode in ("open", "sandboxed"):
             self.models({"sandbox": {"codex": mode}})
             self.assertEqual(routing.tiers(), routing.TIERS)
             self.assertEqual(routing.sandbox(), dict(expected, codex=mode))
-            with patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake"))):
+            with patch("delegate.harnesses.Adapter.ready", return_value=(True, "", Readiness(state="ready", executable="/fake"))):
                 for role in routing.ROLES:
                     request = run_request({"role": role}, ".")
                     self.assertEqual(request.write, role == "build")
@@ -58,7 +96,7 @@ class Routing(unittest.TestCase):
         self.models({"tiers": {"high": ["astra", "sol"], "low": []}})
         path = config_dir("delegate") / "models.json"
         before = path.read_bytes()
-        with patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake"))):
+        with patch("delegate.harnesses.Adapter.ready", return_value=(True, "", Readiness(state="ready", executable="/fake"))):
             self.assertEqual(routing.select("think"), (routing.CATALOG["astra"], routing.CATALOG["sol"]))
             self.assertEqual(routing.tiers()["mid"], routing.TIERS["mid"])
             with self.assertRaisesRegex(ValueError, "low.*empty"):
@@ -93,11 +131,12 @@ class Routing(unittest.TestCase):
             routing.tiers()
 
     def test_only_ready_models_count_and_errors_list_each_model(self):
-        def ready(n: str, m: str, e: dict[str, str]):
-            return n == "grok", "unavailable", Readiness(state="ready", executable="/fake")
+        def ready(n: harnesses.Adapter, m: str, e: dict[str, str]):
+            return n is harnesses.ADAPTERS["grok"], "unavailable", Readiness(state="ready", executable="/fake")
 
         with patch(
-            "delegate.harnesses.ready",
+            "delegate.harnesses.Adapter.ready",
+            autospec=True,
             side_effect=ready,
         ):
             self.assertEqual(routing.select("scout"), (routing.CATALOG["grok"],))
@@ -106,7 +145,7 @@ class Routing(unittest.TestCase):
             for alias in routing.TIERS["high"]:
                 self.assertIn(alias + ": unavailable", str(caught.exception))
         with patch("delegate.harnesses.readiness", return_value=Readiness(state="unverified", reason="unknown")):
-            self.assertFalse(harnesses.ready("codex", "", dict(os.environ))[0])
+            self.assertFalse(harnesses.ADAPTERS["codex"].ready("", dict(os.environ))[0])
 
     def test_readiness_admission_uses_typed_state(self):
         for name in ("codex", "deepseek", "pi"):
@@ -117,7 +156,7 @@ class Routing(unittest.TestCase):
                         "delegate.harnesses.readiness", return_value=Readiness(state=state, reason="same words", executable="/cli")
                     ) as probe,
                 ):
-                    ok, reason, exe = harnesses.ready(name, "model", {})
+                    ok, reason, exe = harnesses.ADAPTERS[name].ready("model", {})
                     self.assertEqual(ok, state == "ready" or (name == "pi" and state == "unverified"))
                     self.assertEqual(exe.executable, "/cli")
                     self.assertEqual(exe.state, state)
@@ -125,7 +164,7 @@ class Routing(unittest.TestCase):
                     self.assertEqual(probe.call_args.kwargs, {"model": "model"})
 
     def test_named_model_is_pinned_and_keeps_role_permissions(self):
-        with patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/bin/x"))):
+        with patch("delegate.harnesses.Adapter.ready", return_value=(True, "", Readiness(state="ready", executable="/bin/x"))):
             for selector in ("Opus", "claude-opus-5-5", "claude:claude-opus-5-5"):
                 named = run_request({"role": "build", "model": selector}, ".")
                 self.assertEqual((named.harness, named.model), routing.CATALOG["opus"])
@@ -147,7 +186,7 @@ class Routing(unittest.TestCase):
 
     def test_named_model_in_overridden_tiers_is_pinned(self):
         self.models({"tiers": {"high": ["sol"], "mid": ["astra", "sonnet"]}})
-        with patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake"))):
+        with patch("delegate.harnesses.Adapter.ready", return_value=(True, "", Readiness(state="ready", executable="/fake"))):
             named = run_request({"role": "scout", "model": "astra"}, ".")
         self.assertEqual((named.harness, named.model), routing.CATALOG["astra"])
         self.assertEqual(named.fallback, ())
@@ -162,7 +201,7 @@ class Routing(unittest.TestCase):
         for selector in ("qwen", "m5/qwen4-oq4e", "pi:m5/qwen4-oq4e", "pi:custom/id", "astra"):
             with (
                 self.subTest(selector=selector),
-                patch("delegate.harnesses.ready", return_value=(False, reason, probe)) as ready,
+                patch("delegate.harnesses.Adapter.ready", return_value=(False, reason, probe)) as ready,
                 patch.object(server, "launch") as launch,
                 self.assertRaises(ValueError) as caught,
             ):
@@ -172,7 +211,7 @@ class Routing(unittest.TestCase):
             launch.assert_not_called()
             self.assertEqual(server.registry.list_all(), [])
         with (
-            patch("delegate.harnesses.ready", return_value=(False, "no login", Readiness(state="not_ready"))),
+            patch("delegate.harnesses.Adapter.ready", return_value=(False, "no login", Readiness(state="not_ready"))),
             self.assertRaisesRegex(ValueError, "^model opus is not ready: no login$"),
         ):
             run_request({"role": "scout", "model": "opus"}, ".")
@@ -181,7 +220,7 @@ class Routing(unittest.TestCase):
         home = Path.home()
         binary = install_fake_claude(home)
         env = dict(os.environ, PATH=str(binary.parent), PYTHONPATH=str(ROOT / "src"))
-        ready, why, exe = harnesses.ready("claude", "fixture", env)
+        ready, why, exe = harnesses.ADAPTERS["claude"].ready("fixture", env)
         self.assertTrue(ready, why)
         self.assertEqual(exe.executable, str(binary))
         install_fake_claude(home, scenario="normal")
