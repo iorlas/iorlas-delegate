@@ -40,8 +40,9 @@ class Changelog(unittest.TestCase):
 
 
 class Cli(unittest.TestCase):
-    def run_script(self, *args):
-        return subprocess.run([sys.executable, str(ROOT / "dev" / "release.py"), *args], capture_output=True, text=True, check=False)  # noqa: S603
+    def run_script(self, *args: str) -> subprocess.CompletedProcess[str]:
+        cmd = [sys.executable, str(ROOT / "dev" / "release.py"), *args]
+        return subprocess.run(cmd, capture_output=True, text=True, check=False)  # noqa: S603
 
     def test_help_exits_zero_and_prints_usage(self):
         done = self.run_script("--help")
