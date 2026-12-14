@@ -16,6 +16,8 @@ it('groups reported usage and session memberships by model, role and owner', () 
   expect(groupSpend(rows, 'role')[0]!.label).toBe('build');
   expect(groupSpend(rows, 'owner_label')[0]!.label).toBe('Console work · 5807c46f-1');
   expect(groupSpend([], 'model')).toEqual([]);
+  expect(models[0]!.reasoning).toBe(100);
+  expect(groupSpend(rows.map(({ reasoning: _, ...row }) => row), 'model')[0]).toMatchObject({ reasoning: null });
 });
 it('bounds percentages and enumerates local calendar days across month boundaries', () => {
   expect(percent(0, 0)).toBe(0); expect(percent(1, 4)).toBe(25);
@@ -28,7 +30,7 @@ it('renders a labeled daily chart, cached percentages, quota and grouping contro
   render(<Spend overview={overview as Overview}/>);
   expect(await screen.findByRole('rowheader', { name: 'GPT-6.1 Sol · Codex' })).toBeInTheDocument();
   expect(screen.getByText((_, el) =>
-    el?.tagName === 'TD' && el.textContent === '1k (60% cached) · output 200')).toBeInTheDocument();
+    el?.tagName === 'TD' && el.textContent === '400 fresh + 600 cached in / 150 out + 50 reasoning')).toBeInTheDocument();
   expect(screen.getAllByText('unknown').length).toBeGreaterThan(0);
   expect(screen.getByText('≥ 1,700 tokens')).toBeInTheDocument();
   expect(screen.getByText('4 sessions · 1 session with unknown usage')).toBeInTheDocument();
@@ -176,7 +178,7 @@ it('expands phone row evidence and sorts through a native select', async () => {
   expect(detail.open).toBe(false);
   fireEvent.click(detail.querySelector('summary')!);
   expect(detail.open).toBe(true);
-  expect(detail).toHaveTextContent('Input: 1,000 · cached: 600 (60%) · output: 200');
+  expect(detail).toHaveTextContent('400 fresh + 600 cached in / 150 out + 50 reasoning');
   fireEvent.change(screen.getByLabelText('Sort usage'), { target: { value: 'Sessions:true' } });
   expect(screen.getByRole('columnheader', { name: 'Sessions ↑' })).toHaveAttribute('aria-sort', 'ascending');
   fireEvent.change(screen.getByLabelText('Sort usage'), { target: { value: 'Speed:true' } });

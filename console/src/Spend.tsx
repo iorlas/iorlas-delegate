@@ -1,7 +1,7 @@
 import { Table } from './ui/Table';
 import { Range } from './ui/Range';
 import { styles } from './styles';
-import { percentage, share, speedLabel, groupLabel, calendarDate, exact, plural } from './humanize';
+import { percentage, share, speedLabel, groupLabel, calendarDate, exact, plural, tokenText } from './humanize';
 import { Disclosure } from './ui/Disclosure';
 import { Num } from './ui/Num';
 import { useEffect, useState } from 'react';
@@ -14,9 +14,8 @@ import type { Grouping } from './spendModel';
 import type { Overview, SpendData } from './types';
 const observed = (entry: Parameters<typeof lowerBound>[0]) =>
   `${lowerBound(entry) && volume(entry) !== null ? '≥ ' : ''}${exact(volume(entry))}`;
-const fields = (g: Parameters<typeof observed>[0]) =>
-  `Input: ${exact(g.in)} · cached: ${exact(g.cached)} (${share(g.cached, g.in)}) · output: ${exact(g.out)}`;
-const columns = ['Group', 'Tokens', 'Share of known usage', 'Sessions', 'Input/cache', 'Output', 'Speed'] as const;
+const fields = (g: Parameters<typeof observed>[0]) => tokenText(g, exact);
+const columns = ['Group', 'Tokens', 'Share of known usage', 'Sessions', 'In / out', 'Speed'] as const;
 export function Spend({ overview }: { overview: Overview }) {
   const [days, setDays] = useState(7);
   const [by, setBy] = useState<Grouping>('model');
@@ -40,7 +39,7 @@ export function Spend({ overview }: { overview: Overview }) {
   };
   const sorted = [...groups].sort((a, b) => {
     const value = (g: typeof a) => sort === 'Group' ? groupLabel(g.label, by) : sort === 'Sessions' ? g.sessions
-      : sort === 'Speed' ? speed(g.label) : sort === 'Input/cache' ? g.in : sort === 'Output' ? g.out : volume(g);
+      : sort === 'Speed' ? speed(g.label) : sort === 'In / out' ? g.in : volume(g);
     const av = value(a), bv = value(b);
     if (av === null || bv === null) return av === bv ? a.label.localeCompare(b.label) : av === null ? 1 : -1;
     const diff = typeof av === 'string' ? av.localeCompare(String(bv)) : av - Number(bv);
@@ -126,9 +125,7 @@ export function Spend({ overview }: { overview: Overview }) {
             </div></details></th>
           <td title={observed(g)}>{lowerBound(g) && volume(g) !== null ? '≥ ' : ''}<Num value={volume(g)}/></td>
           <td title={`${percent(volume(g), total) ?? 'unknown'}%`}>{share(volume(g), total)}</td>
-          <td>{exact(g.sessions)}</td><td title={fields(g)}>
-            <Num value={g.in}/> ({share(g.cached, g.in)} cached)<span className="io-output"> · output <Num value={g.out}/></span></td>
-          <td title={g.usage_incomplete == null ? 'Completeness unknown' : undefined}><Num value={g.out}/></td>
+          <td>{exact(g.sessions)}</td><td title={g.usage_incomplete == null ? 'Completeness unknown' : fields(g)}>{tokenText(g)}</td>
           <td className={by !== 'model' ? 'hidden' : ''} title={`${speed(g.label) ?? 'unknown'} tokens/s`}>
             {speedLabel(speed(g.label))}</td></tr>)}</tbody>
       </Table>

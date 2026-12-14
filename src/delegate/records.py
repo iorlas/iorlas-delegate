@@ -281,7 +281,10 @@ class ActivitySummary(TypedDict, total=False):
     reasons: set[CommandReason | None]
 
 
-Counts = TypedDict("Counts", {"in": int | None, "cached": int | None, "out": int | None, "usage_incomplete": bool | None})
+Counts = TypedDict(
+    "Counts",
+    {"in": int | None, "cached": int | None, "out": int | None, "reasoning": int | None, "usage_incomplete": bool | None},
+)
 
 
 class SpendGroup(TypedDict):

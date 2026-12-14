@@ -1,7 +1,7 @@
 import { shortId } from './model';
 import type { SpendData, SpendRow } from './types';
 export type Grouping = 'model' | 'role' | 'owner_label';
-interface SpendGroup extends Pick<SpendRow, 'in' | 'cached' | 'out' | 'usage_incomplete'> { label: string; sessions: number }
+interface SpendGroup extends Pick<SpendRow, 'in' | 'cached' | 'out' | 'reasoning' | 'usage_incomplete'> { label: string; sessions: number }
 export function percent(part: number | null, total: number | null) {
   return part === null || total === null ? null : total > 0 ? Math.min(100, Math.max(0, part / total * 100)) : 0;
 }
@@ -16,12 +16,12 @@ export function groupSpend(rows: SpendRow[], by: Grouping): SpendGroup[] {
     const key = by === 'owner_label' ? row.parent_id : label;
     const group = groups.get(key) ?? {
       label: by === 'owner_label' ? `${label} · ${shortId(row.parent_id, rows.map(r => r.parent_id))}` : label,
-      sessions: 0, in: null, cached: null, out: null, usage_incomplete: false };
+      sessions: 0, in: null, cached: null, out: null, reasoning: null, usage_incomplete: false };
     group.sessions += row.sessions;
     group.usage_incomplete = group.usage_incomplete === true || row.usage_incomplete === true
       || row.in === null || row.out === null || row.cached === null ? true
       : group.usage_incomplete == null || row.usage_incomplete == null ? null : false;
-    for (const field of ['in', 'cached', 'out'] as const) group[field] = add(group[field], row[field]);
+    for (const field of ['in', 'cached', 'out', 'reasoning'] as const) group[field] = add(group[field] ?? null, row[field] ?? null);
     groups.set(key, group);
   }
   return [...groups.values()].sort((a, b) => (volume(b) ?? -1) - (volume(a) ?? -1) || a.label.localeCompare(b.label));
