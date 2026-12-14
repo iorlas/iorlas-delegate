@@ -49,13 +49,12 @@ export function conversations(rows: SessionRow[]) {
 export const recent = (row: SessionRow, now: number) => !live(row) && end(row, now) >= now - 86400 && end(row, now) <= now;
 // One worker, one attention decision; command failures alone do not imply a failed worker.
 export function attention(row: SessionRow, now: number, issues: Issue[] = [], opened: string[] = []) {
-  const denied = issues.some(issue => issue.session === row.session_id && issue.kind === 'denied');
-  const silence = live(row) && row.last_activity_at != null && now - row.last_activity_at >= 60
-    ? now - row.last_activity_at : 0;
+  const on = live(row), denied = issues.some(issue => issue.session === row.session_id && issue.kind === 'denied');
+  const quiet = now - (row.last_activity_at ?? now), silence = on && quiet >= 60 ? quiet : 0;
   const died = ['failed', 'interrupted', 'unknown'].includes(row.state);
-  const problem = live(row) ? denied || silence > 0 : died || row.state === 'done' && denied;
-  const review = problem && (live(row) || recent(row, now) && !opened.includes(row.session_id));
-  return { denied, silence, problem, review, tier: review ? live(row) ? 0 : died ? 1 : 2 : live(row) ? 3 : 4 };
+  const problem = on ? denied || silence > 0 || row.stuck : died || row.state === 'done' && denied;
+  const review = problem && (on || recent(row, now) && !opened.includes(row.session_id));
+  return { denied, silence, problem, review, tier: review ? on ? 0 : died ? 1 : 2 : on ? 3 : 4 };
 }
 export const compactTime = (seconds: number) => seconds < 1 ? '<1s'
   : seconds < 60 ? `${Math.round(seconds)}s` : seconds < 3600 ? `${Math.round(seconds / 60)}m`
