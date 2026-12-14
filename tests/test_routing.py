@@ -9,12 +9,13 @@ from unittest.mock import patch
 
 import hermetic  # noqa: F401
 from any_agent.readiness import Readiness
+from any_agent.version import harness_version
 from app_dirs import config_dir
 from rebuild.network_cases import ROOT, install_fake_claude
 
 from delegate import harnesses, routing
 from delegate.process import invoke
-from delegate.server import run_request
+from delegate.server import Server, run_request
 
 
 class Routing(unittest.TestCase):
@@ -123,58 +124,58 @@ class Routing(unittest.TestCase):
                     self.assertEqual(reason, "" if state == "ready" else "provider login unverified: same words" if ok else "same words")
                     self.assertEqual(probe.call_args.kwargs, {"model": "model"})
 
-    def test_named_model_sets_tier_and_runs_first_with_same_tier_fallback(self):
+    def test_named_model_is_pinned_and_keeps_role_permissions(self):
         with patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/bin/x"))):
             for selector in ("Opus", "claude-opus-5-5", "claude:claude-opus-5-5"):
                 named = run_request({"role": "build", "model": selector}, ".")
                 self.assertEqual((named.harness, named.model), routing.CATALOG["opus"])
-                self.assertEqual(named.fallback, tuple(routing.CATALOG[a] for a in ("sol", "astra", "fable")))
+                self.assertEqual(named.fallback, ())
                 self.assertEqual((named.effort, named.write, named.requested), ("medium", True, selector))
             named = run_request({"role": "build", "model": "sol"}, ".")
-            self.assertEqual(named.fallback, tuple(routing.CATALOG[a] for a in routing.TIERS["high"][1:]))
+            self.assertEqual(named.fallback, ())
             named = run_request({"role": "think", "model": "Luna"}, ".")
-            self.assertEqual(named.fallback, tuple(routing.CATALOG[a] for a in routing.TIERS["low"][1:]))
+            self.assertEqual(named.fallback, ())
             self.assertEqual(named.effort, "high")
             custom = run_request({"role": "scout", "model": "claude:fixture"}, ".")
             self.assertEqual(custom.model, "fixture")
-            self.assertEqual(custom.fallback, tuple(routing.CATALOG[a] for a in routing.TIERS["low"]))
+            self.assertEqual(custom.fallback, ())
         self.assertEqual(routing.resolve("FABLE"), ("claude", "fable"))
         with self.assertRaisesRegex(ValueError, "unknown model 'gpt-9'; use sol, luna, astra"):
             run_request({"role": "scout", "model": "gpt-9"}, ".")
         with self.assertRaisesRegex(ValueError, "unknown role: nobody"):
             run_request({"role": "nobody", "model": "sol"}, ".")
 
-    def test_named_model_uses_its_overridden_tier(self):
+    def test_named_model_in_overridden_tiers_is_pinned(self):
         self.models({"tiers": {"high": ["sol"], "mid": ["astra", "sonnet"]}})
         with patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake"))):
             named = run_request({"role": "scout", "model": "astra"}, ".")
         self.assertEqual((named.harness, named.model), routing.CATALOG["astra"])
-        self.assertEqual(named.fallback, (routing.CATALOG["sonnet"],))
+        self.assertEqual(named.fallback, ())
         self.assertEqual((named.effort, named.write), ("low", False))
 
-    def test_named_unavailable_falls_back_in_tier_order_never_lower(self):
-        def ready(h: str, m: str, e: dict[str, str]):
-            return m != "gpt-6.3-astra", "no login", Readiness(state="ready", executable="/fake")
-
-        def unready(h: str, m: str, e: dict[str, str]):
-            return m == "gpt-6-luna", "no login", Readiness(state="ready", executable="/fake")
-
-        with patch(
-            "delegate.harnesses.ready",
-            side_effect=ready,
-        ):
-            request = run_request({"role": "scout", "model": "astra"}, ".")
-            self.assertEqual((request.harness, request.model), routing.CATALOG["sol"])
-            self.assertEqual(request.fallback, (routing.CATALOG["opus"], routing.CATALOG["fable"]))
-            self.assertEqual(request.requested, "astra")
+    def test_unready_named_model_errors_before_session_creation(self):
+        with patch.dict(os.environ, DELEGATE_DATA_DIR=str(Path.home() / "data")):
+            server = Server()
+        versions = harness_version("pi", "0.0.0", None)
+        reason = "pi version drifted: pinned 1.10.0, found 0.0.0"
+        probe = Readiness(state="not_ready", reason=reason, harness_version=versions)
+        for selector in ("qwen", "m5/qwen4-oq4e", "pi:m5/qwen4-oq4e", "pi:custom/id", "astra"):
+            with (
+                self.subTest(selector=selector),
+                patch("delegate.harnesses.ready", return_value=(False, reason, probe)) as ready,
+                patch.object(server, "launch") as launch,
+                self.assertRaises(ValueError) as caught,
+            ):
+                server.perform("run", {"role": "scout", "model": selector, "brief": "task", "cwd": str(Path.home())}, [])
+            self.assertEqual(str(caught.exception), f"model {selector} is not ready: {reason}; upgrade: {versions.upgrade}")
+            ready.assert_called_once()
+            launch.assert_not_called()
+            self.assertEqual(server.registry.list_all(), [])
         with (
-            patch(
-                "delegate.harnesses.ready",
-                side_effect=unready,
-            ),
-            self.assertRaisesRegex(ValueError, "no ready model in high"),
+            patch("delegate.harnesses.ready", return_value=(False, "no login", Readiness(state="not_ready"))),
+            self.assertRaisesRegex(ValueError, "^model opus is not ready: no login$"),
         ):
-            run_request({"role": "scout", "model": "astra"}, ".")
+            run_request({"role": "scout", "model": "opus"}, ".")
 
     def test_real_stdio_fixture_passes_readiness_and_still_runs_its_scenario(self):
         home = Path.home()

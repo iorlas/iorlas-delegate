@@ -44,7 +44,6 @@ class Fallback(unittest.TestCase):
             role="build",
             write=True,
             fallback=(routing.CATALOG["astra"], routing.CATALOG["opus"]),
-            requested="sol",
         )
         self.real_harness = agent.ClaudeHarness
 
@@ -209,7 +208,7 @@ class Fallback(unittest.TestCase):
         request = self.registry.read(directory, "request.json")
         self.assertEqual(request["harness"], "claude")
         self.assertEqual(request["model"], "claude-opus-5-5")
-        self.assertEqual(request["requested"], "sol")
+        self.assertEqual(request["requested"], "")
         self.assertEqual(request["fallback"], [])
         self.assertEqual(self.registry.status(directory.name)["requested_model"], "claude-opus-5-5")
         self.assertEqual(self.registry.status(directory.name)["vendor_ref"], "final-ref")
@@ -384,19 +383,50 @@ class Fallback(unittest.TestCase):
         self.assertIn("login expired", seen[0][0].stdin)
         self.assertEqual(self.registry.status(directory.name)["vendor_ref"], "last-ref")
 
-    def test_named_limit_chain_exhausts_same_tier_and_keeps_build_permissions(self):
-        with patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/cli"))):
-            request = run_request({"role": "build", "model": "opus"}, str(Path.home()))
-        request = replace(request, brief=str(self.brief))
-        summaries = [agent.Summary(rc=1, vendor="rate limit exceeded") for _ in range(4)]
-        directory, result, seen = self.execute(summaries, request)
+    def test_explicit_quota_failure_never_falls_back(self):
+        for vendor, reason in (("rate limit exceeded", "rate_limited"), ("insufficient credits", "credit_exhausted")):
+            with self.subTest(reason=reason):
+                with patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/cli"))):
+                    request = run_request({"role": "build", "model": "opus"}, str(Path.home()))
+                self.assertEqual(request.fallback, ())
+                # Even a malformed persisted queue must not override an explicit request.
+                request = replace(request, brief=str(self.brief), fallback=(routing.CATALOG["sol"],))
+                directory, result, seen = self.execute([agent.Summary(rc=1, vendor=vendor)], request)
+                self.assertEqual(result["state"], "failed")
+                self.assertEqual((result["outcome"] or {})["reason"], reason)
+                self.assertEqual([a["model"] for a in result["attempts"]], [routing.CATALOG["opus"][1]])
+                self.assertEqual(len(seen), 1)
+                self.assertEqual(self.registry.request(directory).requested, "opus")
+
+    def test_explicit_model_invariant_rejects_wrong_pair_before_execution(self):
+        for harness, model in (routing.CATALOG["astra"], ("claude", self.request.model)):
+            with self.subTest(harness=harness, model=model):
+                request = replace(self.request, requested="sol", harness=harness, model=model)
+                _, result, seen = self.execute([], request)
+                self.assertEqual(seen, [])
+                self.assertEqual(result["state"], "failed")
+                self.assertEqual(len(result["attempts"]), 1)
+                self.assertIn("explicit model sol cannot launch as", str(result["attempt_problems"]))
+
+    def test_explicit_model_becoming_unready_does_not_fall_back(self):
+        request = replace(self.request, requested="sol")
+        _, result, seen = self.execute([], request, readiness=lambda *args: (False, "login expired", Readiness(state="not_ready")))
+        self.assertEqual(seen, [])
         self.assertEqual(result["state"], "failed")
-        self.assertEqual([a["model"] for a in result["attempts"]], [routing.CATALOG[a][1] for a in ("opus", "sol", "astra", "fable")])
-        self.assertEqual(len(seen), 4)
-        self.assertTrue(all(a["effort"] == "medium" for a in result["attempts"]))
-        saved = self.registry.read(directory, "request.json")
-        self.assertTrue(saved["write"])
-        self.assertEqual((saved["sandbox"], saved["requested"]), ("workspace-write", "opus"))
+        self.assertEqual(len(result["attempts"]), 1)
+        self.assertEqual((result["outcome"] or {})["detail"], "login expired")
+
+    def test_requested_and_actual_model_evidence_is_preserved(self):
+        request = replace(self.request, requested="SoL", fallback=())
+        directory, result, _ = self.execute([agent.Summary(rc=0, text="done", model=request.model)], request)
+        row = self.registry.status(directory.name)
+        for saved in (result, row, console.Data(self.registry).session(directory.name)):
+            self.assertEqual(saved["actual_model"], request.model)
+        self.assertEqual(row["requested"], "SoL")
+        self.assertEqual(row["requested_model"], request.model)
+        self.assertIn(f"{request.model} (asked SoL)", describe(row))
+        # Display vendor evidence if it differs; never relabel it as the requested model.
+        self.assertIn("codex/vendor-reported (asked SoL)", describe(row | {"actual_model": "vendor-reported"}))
 
     def test_other_failures_and_model_prose_do_not_trigger_fallback(self):
         for summary, expected in [

@@ -40,6 +40,7 @@ sys.stdin.read()
 control = Path(__file__).parent.parent / "control"
 name = Path.cwd().name
 (control / (name + ".start")).write_text(str(time.monotonic()))
+(control / (name + ".model")).write_text(sys.argv[sys.argv.index("--model") + 1])
 print(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "ready"}]}}), flush=True)
 while not (control / (name + ".release")).exists():
     print(json.dumps({"type": "assistant", "message": {"content": [{"type": "thinking", "thinking": "waiting"}]}}), flush=True)
@@ -74,12 +75,20 @@ class ProviderLimits(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"providers": providers}))
 
-    def start(self, name: str, model: str = "sonnet", timeout: float = 0, fallback: tuple[tuple[str, str], ...] = ()):
+    def start(self, name: str, model: str = "sonnet", timeout: float = 0, fallback: tuple[tuple[str, str], ...] = (), requested: str = ""):
         cwd = self.home / name
         cwd.mkdir()
         registry = Registry(name)  # Every run belongs to a distinct calling session.
         request = Request(
-            "claude", routing.CATALOG[model][1], "", str(cwd), str(self.brief), exe=str(self.binary), timeout=timeout, fallback=fallback
+            "claude",
+            routing.CATALOG[model][1],
+            "",
+            str(cwd),
+            str(self.brief),
+            exe=str(self.binary),
+            timeout=timeout,
+            fallback=fallback,
+            requested=requested,
         )
         directory = registry.create(request)
         # Patch watchdog deadlines in the supervisor only, without changing production configuration.
@@ -155,6 +164,27 @@ class ProviderLimits(unittest.TestCase):
         self.done(first)
         self.done(second)
         self.assertGreaterEqual(float(self.event("second", "start").read_text()), float(self.event("first", "end").read_text()))
+
+    def test_queued_explicit_model_keeps_requested_pair(self):
+        first = self.start("first")
+        self.started("first")
+        second = self.start("second", "haiku", requested="HAIKU", fallback=(routing.CATALOG["sonnet"],))
+        reason = self.queued(second)
+        registry, directory, _proc = second
+        row = registry.status(directory.name)
+        self.assertIn("queued: provider local busy", reason)
+        self.assertEqual(row["requested"], "HAIKU")
+        self.assertEqual(row["requested_model"], routing.CATALOG["haiku"][1])
+        self.assertFalse(self.event("second", "start").exists())
+        self.release("second")
+        self.release("first")
+        self.done(first)
+        self.done(second)
+        result = registry.read(directory, "result.json")
+        self.assertEqual(len(result["attempts"]), 1)
+        self.assertEqual(result["model"], routing.CATALOG["haiku"][1])
+        self.assertEqual(self.event("second", "model").read_text(), routing.CATALOG["haiku"][1])
+        self.assertEqual(registry.request(directory).requested, "HAIKU")
 
     def test_supervisor_sigkill_releases_slot(self):
         # The fake sends SIGKILL to its own supervisor and exits immediately.
