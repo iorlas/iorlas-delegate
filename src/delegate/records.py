@@ -306,6 +306,7 @@ class Spend(TypedDict):
 
 
 class ConsoleRow(TypedDict, total=False):
+    stuck: bool
     verification: Verification | None
     verification_text: str
     owner: str | None

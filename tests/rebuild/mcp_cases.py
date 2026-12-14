@@ -333,7 +333,7 @@ class MCP(unittest.TestCase):
         with patch("delegate.routing.select", return_value=(routing.CATALOG["luna"],)), spawn:
             result = self.server.call("run", {"role": "scout", "brief": "go"})
         self.assertFalse(result["isError"], result)
-        notify = result["content"][0]["text"].split("Notify: ")[1]
+        notify = result["content"][0]["text"].split("Notify: ")[1].splitlines()[0]
         command = shlex.split(notify)
         self.assertEqual(command, [sys.executable, "-B", str(ROOT / "src/delegate/server.py"), "wait", command[-1]])
         self.assertTrue((self.registry.path(command[-1]) / "request.json").is_file())
@@ -384,8 +384,11 @@ class MCP(unittest.TestCase):
             patch.object(self.server, "perform", return_value=(directory.name, "Started")),
         ):
             result = self.server.call("run", {"role": "scout", "brief": "go"})
-        notify = result["content"][0]["text"].split("Notify: ")[1]
+        notify = result["content"][0]["text"].split("Notify: ")[1].splitlines()[0]
         self.assertEqual(shlex.split(notify), [interpreter, "-B", str(script.resolve()), "wait", directory.name])
+        text = result["content"][0]["text"]
+        self.assertEqual(text.count("Watch: "), 1)
+        self.assertEqual(shlex.split(text.split("Watch: ")[1]), [interpreter, "-B", str(script.resolve()), "watch"])
 
     def test_wait_uses_registry_grace_for_a_late_result(self):
         _, directory = self.create(state="running")

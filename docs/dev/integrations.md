@@ -122,7 +122,25 @@ MCP list file metadata follows the session filter described in the [README](../.
 
 ## Completion delivery
 
-Completion has two channels: background Notify when the calling AI runs the command, and the script-owned
+Run the Watch command from a run/resume result in the background once; when it exits, act on the line, then run it again.
+`server.py watch [--owner ID-OR-LABEL] [--timeout SECONDS]` uses the same owner resolution as `sessions scope=this`.
+Watch polls at most once per second, exits on the first event batch and prints one line containing every event in that poll.
+It reports terminal transitions after startup plus unreported terminal results from the preceding 30 minutes.
+Already-stuck sessions at startup remain silent until activity resumes and they become stuck again.
+An owner-locked atomic `sessions/<parent>/watch.json` cursor stores session-id/state event ids and a time floor.
+It retains at most 1024 ids and advances the floor before eviction, preventing replay after re-arming.
+Watch claims are independent of MCP's `reported` markers; a completion observed after startup still qualifies if MCP reported it.
+A cursor claim before stdout has the same crash-before-delivery limitation as completion markers below.
+Exit 0 means done/stopped/interrupted; 1 means failed/stuck (including mixed batches); 2 means timeout (`no events`, default six hours).
+
+`watch.stuck` is the shared pure predicate for Watch, wait, sessions and the console JSON `stuck` boolean.
+Running, nonqueued launching and verification phases qualify after ten minutes without activity-file progress,
+capped at 90% of the harness silence limit (first-event limit for launching). Queued provider sessions never qualify.
+`DELEGATE_STUCK_AFTER_S` is a positive finite diagnostic override. File modification time, falling back to admission/creation time,
+is the activity clock; long tool calls and capped activity logs can therefore be judged stuck. No worker is stopped automatically.
+`wait ID` prints the same stuck line and exits 1. MCP schemas/descriptions and worker execution are unchanged.
+
+Completion also has the retained background Notify and the script-owned
 ``Finished since you last looked: ... Run `sessions` for details.`` prefix checked before every tool call, including errors
 and `scope=models`. An unreported run is terminal (`done`, `failed`, `stopped`, `interrupted`), has the calling registry's
 `parent_id` (the `scope=this` key), ended within seven days and strictly after the owner's `since` timestamp,

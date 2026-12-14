@@ -60,12 +60,18 @@ It is absent from default tiers; an explicit Pi request uses the role's tier for
 The Qwen aliases are explicit-only with low-tier fallback, even when listed in local tiers.
 Pi readiness and access limits are documented under [Pi integration](docs/dev/integrations.md#pi-integration).
 
-Completion has two channels. `run` and `resume` results end with `Notify: <project-python> -B <server.py> wait <id>`.
-When the calling AI remembers to run it in the background
-(a background Bash command), it exits when the worker ends and prints the state, outcome reason and detail, problems,
-the closing answer (cut at 4000 characters) and
-the transcript path, so the harness tells the model and the user keeps working. `wait` also takes `--timeout SECONDS`
-(exit 2 while still running; 0 done, 1 any other end). Nothing blocks and no tool schema grows.
+`run` and `resume` results end with `Watch: <project-python> -B <server.py> watch`.
+Run the Watch command in the background once; when it exits, act on the line, then run it again.
+It watches the calling owner (`scope=this`), including sessions launched later. `--owner ID-OR-LABEL` selects another owner;
+ambiguous labels require an id. Each poll reports all newly completed, failed, stopped/interrupted or stuck sessions on one line.
+Exit codes: 0 for done/stopped/interrupted, 1 for failed/stuck, 2 for timeout (`no events`).
+`--timeout SECONDS` defaults to six hours. Recent unreported completions (30 minutes) are included on startup;
+already-stuck sessions are inspected with `sessions` or `wait ID`. A per-owner cursor prevents repeated events when re-armed.
+Stuck means no `activity.jsonl` progress for ten minutes, shortened to 90% of the harness silence limit
+(or first-event limit while launching). Provider queues never count; a long tool call can count as stuck.
+`DELEGATE_STUCK_AFTER_S` overrides the threshold for diagnostics. Stuck is an observation; it does not stop the worker.
+The retained `Notify: <project-python> -B <server.py> wait <id>` command follows one session and also exits 1 when stuck.
+`wait --timeout SECONDS` exits 2 while still active; otherwise 0 for done and 1 for any other end.
 Before each tool call, a completion prefix reports this owner's newly finished runs.
 See [Completion delivery](docs/dev/integrations.md#completion-delivery) for acknowledgement and delivery limits.
 For a done answer longer than 4000 characters, Notify and single-session descriptions expose

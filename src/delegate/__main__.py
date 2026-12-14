@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from .evidence import result_text, verification_text
 from .registry import ANSWER, TERMINAL, Registry, owner_label
 from .verification import current
+from .watch import event_line, is_stuck, watch
 from .worker import stop
 
 
@@ -24,6 +25,9 @@ def wait(session: str, timeout: float) -> int:
             print(reason, flush=True)
         if row["state"] in TERMINAL or row["state"] == "unknown":
             break
+        if is_stuck(row):
+            print(event_line(row, "stuck", time.time()), flush=True)
+            return 1
         if timeout and time.monotonic() - began >= timeout:
             print(f"{session} still {row['state']} after {timeout:g}s" + (f" · {row['reason']}" if row.get("reason") else ""))
             return 2
@@ -60,6 +64,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     waiting = commands.add_parser("wait")
     waiting.add_argument("session")
     waiting.add_argument("--timeout", type=float, default=0, help="seconds; 0 waits until the session ends")
+    watching = commands.add_parser("watch")
+    watching.add_argument("--owner")
+    watching.add_argument("--timeout", type=float, default=21600)
     args = parser.parse_args(argv)
     try:
         if args.command == "stop":
@@ -69,13 +76,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             return int(bool(report["survivors"] or report["uncertain"]))
         if args.command == "wait":
             return wait(args.session, args.timeout)
+        if args.command == "watch":
+            return watch(args.owner, args.timeout)
         registry = Registry()
         records = registry.list_all() if args.all else registry.list(parent=args.parent)
         if args.json:
             print(json.dumps(records))
         else:
             print("SESSION  PARENT  STATE  HARNESS  MODEL  EFFORT  CWD")
-            for row in records:
+            for raw in records:
+                row = raw | {"state": "stuck" if is_stuck(raw) else raw["state"]}
                 cells = [row[key] for key in ("session_id", "parent_id", "state", "harness", "model", "effort", "cwd")]
                 print(
                     "  ".join(json.dumps(cell, ensure_ascii=False)[1:-1] for cell in cells)

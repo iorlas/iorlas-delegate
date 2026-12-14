@@ -24,6 +24,7 @@ from delegate import harnesses, routing, upgrade, verification, worker
 from delegate.evidence import compact, problems_text, result_text, tokens_text, verification_text
 from delegate.records import FileInfo, Reply, ToolResult
 from delegate.registry import _MUTEX, TERMINAL, Record, Registry, Request, Session, observation, owner_label
+from delegate.watch import is_stuck
 from delegate.web import Manage
 
 PROPERTIES: dict[str, dict[str, dict[str, str | int | list[str]]]] = {
@@ -120,6 +121,7 @@ def describe(row: Session, *, compact: bool = False) -> str:
         closing = problems_text(row)
         text += f" ({closing})" if closing else ""
         return text if len(text) <= 160 else text[:157] + "..."
+    row = row | {"state": "stuck" if is_stuck(row) else row["state"]}
     asked = f" (asked {row['requested']})" if row.get("requested") else ""
     text = f"{row['session_id']} {row['state']} {row['harness']}/{row['model']}{asked} · {owner_label(row)}"
     text += " · " + row["reason"] if row.get("reason") else ""
@@ -143,6 +145,7 @@ def recent(rows: list[Session], all_rows: bool = False) -> tuple[list[Session], 
 
 
 def session_line(row: Session) -> str:
+    row = row | {"state": "stuck" if is_stuck(row) else row["state"]}
     model = row.get("actual_model") or row["model"] or "default"
     title = " ".join((row.get("title") or "untitled").split())[:80]
     tokens = row.get("tokens") or {}
@@ -292,6 +295,7 @@ class Server:
         if name in ("run", "resume") and selected and not error:
             command = shlex.join([sys.executable, "-B", str(Path(__file__).resolve()), "wait", selected])
             text += (" Notify: " if upgrade.pending else ". Notify: ") + command
+            text += "\nWatch: " + shlex.join([sys.executable, "-B", str(Path(__file__).resolve()), "watch"])
         return {
             "content": [{"type": "text", "text": text}],
             "isError": error,
@@ -368,7 +372,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["wait"]:  # the notify command: same entry point, so no PYTHONPATH is needed
+    if sys.argv[1:2] in (["wait"], ["watch"]):  # the notify command: same entry point, so no PYTHONPATH is needed
         from delegate.__main__ import main as cli
 
         sys.exit(cli(sys.argv[1:]))
