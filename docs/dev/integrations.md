@@ -115,7 +115,7 @@ without changing `done` to `failed`.
 Codex stream policy adds one `command policy findings: ...` summary per run, independently of that cap. Findings are deduplicated across
 attempts in first-seen order; at most five appear, followed by ` +N more`. Each attempt retains up to 100 findings of 160 characters
 in `policy_findings`; full commands are not copied into these diagnostics.
-Registry rows expose these plus all-attempt `result.json.tokens` (`in`, `cached`, `out`; unknown stays null) and `turns`.
+Registry rows expose these plus all-attempt `result.json.tokens` (`in` incl. `cached`, `out` incl. `reasoning`; `reasoning` only when the harness reports it; unknown stays null; views show fresh + cached in / visible out + reasoning) and `turns`.
 The backend returns worker strings verbatim as JSON data; the built React client renders Markdown without raw HTML.
 Session detail reads the full final answer from the result, independently of activity capture limits.
 Registry rows expose `full_answer` for the long-answer recovery described in the [README](../../README.md).

@@ -261,6 +261,7 @@ class Data:
     def row(self, raw: Session) -> ConsoleRow:
         summary = self.summary(raw)
         tokens = raw.get("tokens") or {}
+        shown = {k: tokens.get(k) for k in ("in", "cached", "out", "reasoning") if k != "reasoning" or "reasoning" in tokens}
         title = raw.get("title") or self.brief(raw, 60)
         if raw.get("reason"):
             title = raw["reason"] + " · " + title
@@ -275,7 +276,7 @@ class Data:
             "stuck": is_stuck(raw),
             "last_activity_at": summary["last_activity_at"] or raw.get("started_at") or raw["created_at"],
             "usage_incomplete": raw.get("usage_incomplete"),
-            "tokens": {key: tokens.get(key) for key in ("in", "cached", "out")} if any(v is not None for v in tokens.values()) else None,
+            "tokens": shown if any(v is not None for v in tokens.values()) else None,
             "commands": summary["commands"],
             "problems": (
                 ([raw["reason"]] if raw.get("reason") else [])

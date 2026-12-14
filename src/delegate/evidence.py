@@ -102,11 +102,19 @@ def compact(value: int | None) -> str:
 
 
 def tokens_text(tokens: Tokens) -> str:
-    incoming, cached, outgoing = (tokens.get(k) for k in ("in", "cached", "out"))
+    """Fresh + cached input / visible output + reasoning; a part the harness did not report is not shown."""
+    incoming, cached, outgoing, thinking = (tokens.get(k) for k in ("in", "cached", "out", "reasoning"))
     if incoming is None and outgoing is None:
         return ""
-    cache = f" ({min(100, round(100 * cached / incoming))}% cached)" if incoming and cached is not None else ""
-    return f" · {compact(incoming)} in{cache} / {compact(outgoing)} out"
+    ins = compact(incoming)
+    if incoming is not None and cached is not None:
+        ins = f"{compact(max(incoming - cached, 0))} fresh + {compact(cached)} cached"
+    outs = compact(outgoing)
+    if outgoing is not None and thinking is not None:
+        outs = f"{compact(max(outgoing - thinking, 0))} out + {compact(thinking)} reasoning"
+    else:
+        outs += " out"
+    return f" · {ins} in / {outs}"
 
 
 def verification_text(row: Session, *, short: bool = False) -> str:

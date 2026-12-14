@@ -56,7 +56,8 @@ def usage(result: Session) -> Usage | None:
 
 
 def token_counts(used: Usage) -> Tokens:
-    return {"in": used.input, "cached": used.cached, "out": used.output}
+    counts = {"in": used.input, "cached": used.cached, "out": used.output}
+    return counts | {"reasoning": used.reasoning} if used.reasoning is not None else counts  # reasoning is part of out; absent = unreported
 
 
 def total_usage(result: Session) -> Usage:

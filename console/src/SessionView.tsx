@@ -1,9 +1,8 @@
 import { styles } from './styles';
 import { Table } from './ui/Table';
 import { duration, stateLabel, stateWord, name, sessionTitle, reasonLabel, modelDisplay,
-  plural, exact, exactTime, groupLabel } from './humanize';
+  plural, exact, exactTime, groupLabel, tokenText } from './humanize';
 import { Disclosure } from './ui/Disclosure';
-import { Num } from './ui/Num';
 import { StatusPill } from './ui/StatusPill';
 import { CopyButton } from './ui/CopyButton';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -55,7 +54,7 @@ function Info({ session: s, overview, close }: { session: Session; overview: Ove
       'Requested model': s.requested, 'Actual model': s.actual_model || 'Unknown (execution unverified)',
       Effort: name(s.effort), Sandbox: s.sandbox,
       Started: exactTime(start(s)), Ended: s.ended_at == null ? null : exactTime(s.ended_at) },
-    Usage: { Input: exact(s.tokens?.in), Cached: exact(s.tokens?.cached), Output: exact(s.tokens?.out),
+    Usage: { Tokens: s.tokens && tokenText(s.tokens, exact),
       Completeness: s.usage_incomplete === true ? 'Incomplete (lower bound)' : s.usage_incomplete === false ? 'Complete' : 'Unknown' },
     Recording: { Directory: s.session_dir, Transcript: s.transcript.path || s.transcript.unavailable,
       Capped: s.capped ? 'Yes' : 'No' },
@@ -235,7 +234,7 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
           <td>{name(attempt.harness)}</td><td title={attempt.model}>{modelDisplay(attempt.model, attempt.harness)}</td>
           <td title={attempt.state}>{stateWord(attempt.state)}</td>
           <td title={attempt.reason ?? undefined}>{reasonLabel(attempt.reason)}</td>
-          <td><Num value={attempt.tokens.in}/> in (<Num value={attempt.tokens.cached}/> cached) / <Num value={attempt.tokens.out}/> out
+          <td>{tokenText(attempt.tokens)}
             {attempt.usage_incomplete === true ? ' · incomplete (lower bound)' : ''}</td></tr>)}</tbody></Table>}
         <TurnChart session={session}/>
       </Disclosure>

@@ -1,10 +1,14 @@
-import type { SessionRow } from './types';
+import type { SessionRow, Tokens } from './types';
 type Locale = Intl.LocalesArgument;
 export const number = (value: number | null, locale?: Locale, compact = true) => value == null || !Number.isFinite(value)
   ? 'unknown' : new Intl.NumberFormat(locale, {
     notation: compact ? 'compact' : 'standard', maximumFractionDigits: compact ? 1 : 20,
   }).format(value).replace(/K\b/g, 'k');
 export const exact = (value: number | null | undefined, locale?: Locale) => value == null ? 'unknown' : number(value, locale, false);
+export function tokenText(t: Tokens, f: (v: number | null) => string = number) {
+  return `${t.in != null && t.cached != null ? `${f(t.in - t.cached)} fresh + ${f(t.cached)} cached` : f(t.in)} in / ${
+    t.out != null && t.reasoning != null ? `${f(t.out - t.reasoning)} out + ${f(t.reasoning)} reasoning` : `${f(t.out)} out`}`;
+}
 export const plural = (count: number, singular: string, multiple = `${singular}s`, locale?: Locale) =>
   `${exact(count, locale)} ${count === 1 ? singular : multiple}`;
 export function duration(seconds: number, zero = 'just started') {

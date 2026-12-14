@@ -1,5 +1,5 @@
 type State = 'launching' | 'running' | 'queued' | 'verifying' | 'done' | 'failed' | 'stopped' | 'interrupted' | 'unknown';
-interface Tokens { in: number | null; cached: number | null; out: number | null }
+export interface Tokens { in: number | null; cached: number | null; out: number | null; reasoning?: number | null }
 export interface SessionRow {
   session_id: string; parent_id: string | null; owner: string | null; owner_label: string; title: string;
   state: State; host: string; harness: string; model: string; actual_model: string | null;
