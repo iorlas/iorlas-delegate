@@ -96,6 +96,16 @@ def launch_spec(harness: agent.Harness, request: Request, state: Session, env: d
     return spec
 
 
+def resolve_exe(request: Request, env: dict[str, str], result: Session) -> str:
+    ready, detail, probe = harnesses.ready(request.harness, request.model, env)
+    result["harness_version"] = probe.version or ""
+    result["harness_update"] = asdict(probe.harness_version) if probe.harness_version else None
+    if not ready:
+        result["outcome"] = {"reason": "unavailable", "detail": detail}
+        raise ValueError("harness not ready: " + detail)
+    return probe.executable or ""
+
+
 def run_attempt(
     registry: Registry,
     directory: Path,
@@ -104,6 +114,7 @@ def run_attempt(
     sink: ActivitySink,
     brief: str,
     pending: list[BaseException] | None = None,
+    held: Path | None = None,
 ) -> Session:
     env = policy_blocks.launch_env(worker_env(request.cwd), registry.file(directory, "policy-blocks.jsonl"), state["attempt_id"])
     harness = harnesses.make(request.harness, env, registry.safe(Path(request.harness_root)))
@@ -140,16 +151,10 @@ def run_attempt(
     guard = policy.Filter(read_only=not request.write, after_fact=request.harness in ("codex", "pi"))
 
     def execute() -> agent.RunOutcome:
-        exe = request.exe
-        if not exe:
-            ready, detail, probe = harnesses.ready(request.harness, request.model, env)
-            result["harness_version"] = probe.version or ""
-            result["harness_update"] = asdict(probe.harness_version) if probe.harness_version else None
-            exe = probe.executable or ""
-            if not ready:
-                result["outcome"] = {"reason": "unavailable", "detail": detail}
-                raise ValueError("harness not ready: " + detail)
+        exe = request.exe or resolve_exe(request, env, result)
         spec = launch_spec(harness, request, state, env, exe, brief)
+        if held:
+            spec.argv[:0] = [sys.executable, "-I", str(Path(__file__).with_name("hold.py")), str(held)]
         launch_env = dict(spec.env)
         env.clear()
         env.update(launch_env)
@@ -248,7 +253,7 @@ def execute(directory: Path) -> None:
             if not request.harness_root:
                 request = replace(request, harness_root=str(directory / ("opencode-" + state["attempt_id"])))
                 registry.put(directory, "request.json", asdict(request))
-            result = run_attempt(registry, directory, request, state, sink, brief, pending)
+            result = run_attempt(registry, directory, request, state, sink, brief, pending, slots.held)
             attempts.append(result)
             with _MUTEX, registry.lock(directory):
                 current = registry.read(directory, "state.json")

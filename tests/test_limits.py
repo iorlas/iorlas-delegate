@@ -45,7 +45,7 @@ while not (control / (name + ".release")).exists():
     time.sleep(.1)
 if name == "kill":
     os.kill(os.getppid(), signal.SIGKILL)
-    time.sleep(.8)  # A surviving child must not inherit the provider lock.
+    time.sleep(.8)  # The surviving worker keeps the provider slot.
 (control / (name + ".end")).write_text(str(time.monotonic()))
 print(json.dumps({"type": "result", "result": "fake answer", "session_id": name, "is_error": False}), flush=True)
 """
@@ -180,17 +180,17 @@ class ProviderLimits(unittest.TestCase):
         self.assertEqual(self.event("second", "model").read_text(), routing.CATALOG["haiku"][1])
         self.assertEqual(registry.request(directory).requested, "HAIKU")
 
-    def test_supervisor_sigkill_releases_slot(self):
-        # The fake sends SIGKILL to its own supervisor and exits immediately.
+    def test_supervisor_sigkill_keeps_slot_until_worker_exits(self):
+        # The fake sends SIGKILL to its own supervisor and lingers; the queued run starts only after the fake ends.
         killed = self.start("kill")
         self.started("kill")
         second = self.start("after")
         self.queued(second)
         self.release("kill")
         self.assertEqual(killed[2].wait(timeout=8), -signal.SIGKILL)
-        self.started("after")
-        self.assertFalse(self.event("kill", "end").exists(), "a child inherited the provider lock")
         wait_for(lambda: self.event("kill", "end").exists())
+        self.started("after")
+        self.assertGreaterEqual(float(self.event("after", "start").read_text()), float(self.event("kill", "end").read_text()))
         self.release("after")
         self.done(second)
 

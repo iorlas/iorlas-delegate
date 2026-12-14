@@ -1,4 +1,4 @@
-"""Machine-wide provider slots, held by the supervisor, never inherited by workers."""
+"""Machine-wide provider slots: the supervisor holds `.lock`, its worker holds `.held` (see hold.py), a slot is free only when both are."""
 
 import fcntl
 import time
@@ -15,6 +15,10 @@ class Slots:
         self.providers = routing.settings()[2]
         self.provider: tuple[str, int] | None = None
         self.stream: IO[bytes] | None = None
+
+    @property
+    def held(self) -> Path | None:
+        return None if self.stream is None else Path(self.stream.name).with_suffix(".held")
 
     def close(self) -> None:
         if self.stream is not None:
@@ -51,6 +55,8 @@ class Slots:
             stream = self.registry.safe(base / f"{name}.{slot}.lock").open("ab")
             try:
                 fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                with self.registry.safe(base / f"{name}.{slot}.held").open("ab") as worker:  # a surviving worker keeps the slot
+                    fcntl.flock(worker, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 stream.close()
                 continue
