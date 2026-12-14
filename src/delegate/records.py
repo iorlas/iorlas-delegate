@@ -82,21 +82,35 @@ class Verification(TypedDict, total=False):
     after_tree: str
 
 
+def passed(raw: Record) -> bool:
+    """Acceptance evidence: a complete passing gate run under gate approval, over one unchanged candidate tree."""
+    checks, captured = cast(list[Record], raw["checks"]), cast(Record, raw["candidate"])
+    return (
+        bool(checks)
+        and all(c.get("outcome") == "passed" and c.get("rc") == 0 and not c.get("signal") and c.get("log_complete") is True for c in checks)
+        and cast(Record, raw["contract"]).get("approval") == "gate"
+        and raw.get("after_tree") == captured["tree"]
+    )
+
+
 def verification_record(raw: object) -> Verification | None:
     if not isinstance(raw, dict) or type(raw.get("v")) is not int or raw["v"] != 1:
         return None
     if not {"assignment", "contract", "base", "candidate", "gate", "checks", "probes", "review", "disposition", "reason"} <= raw.keys():
         return None
-    if raw["disposition"] not in ("accepted", "rejected", "unverified", "superseded") or not isinstance(raw["reason"], str):
-        return None
     captured = raw["candidate"]
     invalid = any(raw[k] is not None and not isinstance(raw[k], dict) for k in ("assignment", "contract", "base", "candidate", "gate"))
-    if invalid or (captured is not None and (not isinstance(captured.get("tree"), str) or not isinstance(captured.get("changes"), list))):
-        return None
-    if not isinstance(raw["checks"], list) or (
-        raw["disposition"] in ("accepted", "rejected") and not all(raw[k] for k in ("base", "candidate", "contract", "gate"))
+    if (
+        raw["disposition"] not in ("accepted", "rejected", "unverified", "superseded")
+        or not isinstance(raw["reason"], str)
+        or invalid
+        or (captured is not None and (not isinstance(captured.get("tree"), str) or not isinstance(captured.get("changes"), list)))
+        or not isinstance(raw["checks"], list)
+        or (raw["disposition"] in ("accepted", "rejected") and not all(raw[k] for k in ("base", "candidate", "contract", "gate")))
     ):
         return None
+    if raw["disposition"] == "accepted" and not (all(isinstance(c, dict) for c in raw["checks"]) and passed(raw)):
+        return cast(Verification, raw | {"disposition": "unverified", "reason": "invalid acceptance evidence", "candidate": None})
     return cast(Verification, raw)
 
 
@@ -112,6 +126,7 @@ class Session(TypedDict, total=False):
     effort: str
     cwd: str
     brief: str
+    assignment: str
     title: str
     owner: str
     role: str
@@ -260,6 +275,7 @@ class Reply(TypedDict, total=False):
     resultType: str
     supportedVersions: list[str]
     taskId: str
+    assignmentId: str
     status: str
     statusMessage: str
     createdAt: str

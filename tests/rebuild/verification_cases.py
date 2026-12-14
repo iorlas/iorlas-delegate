@@ -44,10 +44,11 @@ class ReceiptFixture(unittest.TestCase):
         self.registry = Registry()
         self.request = Request("claude", "", "", str(self.repo), str(self.brief), role="build", write=True)
         self.directory = self.registry.create(self.request)
+        self.request = self.registry.request(self.directory)
         self.value = candidate.base(str(self.repo))
 
     def frozen(self):
-        return verification.freeze(self.request, self.directory, self.registry)
+        return verification.freeze(self.request)
 
     def finish(self, receipt: Verification | None = None):
         return verification.complete(
@@ -60,7 +61,7 @@ class Receipts(ReceiptFixture):
     def test_no_declaration_and_no_git_never_block(self):
         self.assertEqual(self.finish()["reason"], "no declaration")
         request = replace(self.request, cwd=str(self.home))
-        self.assertEqual(verification.freeze(request, self.directory, self.registry)["reason"], "no Git repository")
+        self.assertEqual(verification.freeze(request)["reason"], "no Git repository")
         self.assertIsNone(self.frozen()["probes"])
         self.assertIsNone(self.frozen()["review"])
 
@@ -122,8 +123,8 @@ class Receipts(ReceiptFixture):
         scan = candidate.scan
         calls = []
 
-        def changed(root: Path, store: Path, env: dict[str, str], copy: Path | None = None):
-            result = scan(root, store, env, copy)
+        def changed(root: Path, store: Path, env: dict[str, str]):
+            result = scan(root, store, env)
             calls.append(result)
             if len(calls) == 1:
                 target.write_text("new")
@@ -318,6 +319,34 @@ class Gates(ReceiptFixture):
         os.utime(self.source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
         self.assertIn("superseded", Server().task(self.directory.name)["result"]["content"][0]["text"])
         self.assertEqual(cast(Verification, self.registry.read(self.directory, "result.json")["verification"])["disposition"], "accepted")
+
+    def test_invalid_acceptance_never_renders_green(self):
+        good = self.finish()
+        self.assertEqual(good["disposition"], "accepted", good)
+        passing = dict(good["checks"][0])
+        broken: dict[str, Verification] = {
+            "empty checks": Verification(good, checks=[]),
+            "nonzero exit": Verification(good, checks=[passing | {"rc": 1}]),
+            "incomplete log": Verification(good, checks=[passing | {"log_complete": False}]),
+            "review approval": Verification(good, contract=cast(Record, good["contract"]) | {"approval": "review"}),
+            "mismatched trees": Verification(good, after_tree="0" * 40),
+        }
+        for name, receipt in broken.items():
+            with self.subTest(name):
+                self.registry.finish(self.directory, Session(state="done", verification=receipt))
+                row = self.registry.status(self.directory.name)
+                self.assertEqual(cast(Verification, row["verification"])["disposition"], "unverified")
+                listed = next(r for r in self.registry.list() if r["session_id"] == self.directory.name)
+                texts = [
+                    session_line(listed),
+                    evidence.verification_text(row),
+                    Server().task(self.directory.name)["result"]["content"][0]["text"],
+                    console.Data(self.registry).session(self.directory.name)["verification_text"],
+                ]
+                for text in texts:
+                    self.assertNotIn("accepted", text)
+                    self.assertNotIn("✓", text)
+                self.assertTrue(all("unverified" in t for t in texts))
 
     def test_review_approval_records_pass_without_acceptance(self):
         self.configure(mode="review")

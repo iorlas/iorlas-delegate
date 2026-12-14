@@ -20,7 +20,7 @@ from any_agent.activity import Timeline
 from any_agent.procs import Worker
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
-from . import evidence, git, harnesses, limits, policy, policy_blocks, routing, verification
+from . import access, evidence, git, harnesses, limits, policy, policy_blocks, routing, verification
 from .activity import ActivitySink
 from .attempt import attempt_result, model_effort
 from .environment import without_launcher_env, worker_env
@@ -240,7 +240,7 @@ def execute(directory: Path) -> None:
         registry.put(directory, "state.json", state)
     request = registry.request(directory)
     before = git.snapshot(request.cwd, files=not request.write)
-    receipt = verification.freeze(request, directory, registry) if request.role == "build" else None
+    receipt = verification.freeze(request) if request.role == "build" else None
     brief = registry.safe(Path(request.brief)).read_text()
     sink = ActivitySink(registry, directory, state["attempt_id"], request.activity_cap)
     attempts = []
@@ -272,8 +272,11 @@ def execute(directory: Path) -> None:
                     or (result.get("outcome") or {}).get("reason") not in routing.LIMITS | {"unavailable"}
                 ):
                     break
-                pair, *remaining = request.fallback
-                request = replace(routing.apply(request, pair), fallback=tuple(remaining))
+                chosen, skipped = next_candidate(request)
+                result["problems"] += skipped
+                if chosen is None:
+                    break
+                request = chosen
                 state = advance(registry, directory, request, current)
             sink.timeline = Timeline(scope=state["attempt_id"] + ":", output_cap=1500)
             sink.final_text = ""
@@ -286,6 +289,17 @@ def execute(directory: Path) -> None:
         raise pending[0]
 
 
+def next_candidate(request: Request) -> tuple[Request | None, list[str]]:
+    """The first fallback that keeps the access floor; refusals are returned for the result."""
+    skipped: list[str] = []
+    for index, pair in enumerate(request.fallback):
+        try:
+            return replace(routing.apply(request, pair), fallback=request.fallback[index + 1 :]), skipped
+        except ValueError as exc:
+            skipped.append("access floor: " + str(exc))
+    return None, skipped
+
+
 def advance(registry: Registry, directory: Path, request: Request, current: Session) -> Session:
     state = Session(
         current,
@@ -293,7 +307,7 @@ def advance(registry: Registry, directory: Path, request: Request, current: Sess
         vendor_ref=None,
         worker=None,
         state="launching",
-        sandbox=request.sandbox if request.harness == "codex" else "",
+        sandbox=access.label(request.harness, request.write, request.sandbox),
         requested_model=request.model,
         requested_effort=request.effort,
     )

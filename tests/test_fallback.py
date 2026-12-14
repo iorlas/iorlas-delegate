@@ -19,6 +19,7 @@ from delegate.registry import Record, Registry, Request
 from delegate.server import describe, run_request, session_line
 from delegate.worker import agent
 
+WIDER = "writes anywhere < workspace, network open < closed"
 NATIVE = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "fixture"}
 
 
@@ -146,6 +147,42 @@ class Fallback(unittest.TestCase):
         self.assertEqual(result["state"], "failed")
         self.assertEqual(len(result["attempts"]), 1)
         self.assertEqual(result["attempts"][0]["sandbox"], "read-only")
+
+    def sandboxed_codex(self, fallback: tuple[tuple[str, str], ...]) -> Request:
+        path = config_dir("delegate") / "models.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"sandbox": {"codex": "sandboxed"}}))
+        blank = Request("", "", "", str(Path.home()), str(self.brief), role="build")
+        return replace(routing.apply(blank, routing.CATALOG["sol"]), fallback=fallback)
+
+    def test_sandboxed_codex_skips_weaker_claude(self):
+        request = self.sandboxed_codex((routing.CATALOG["opus"], routing.CATALOG["sonnet"]))
+        directory, result, seen = self.execute([agent.Summary(rc=1, vendor="rate_limit_exceeded")], request)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(result["state"], "failed")
+        self.assertEqual(len(result["attempts"]), 1)
+        for model in ("claude:claude-opus-5-5", "claude:claude-sonnet-5-5"):
+            self.assertIn(f"access floor: {model} skipped, weaker: {WIDER}", result["problems"])
+        self.assertIn("access floor", describe(self.registry.status(directory.name)))
+
+    def test_config_change_cannot_widen_fallback(self):
+        request = self.sandboxed_codex((routing.CATALOG["astra"],))
+        (config_dir("delegate") / "models.json").write_text(json.dumps({"sandbox": {"codex": "open"}}))
+        _directory, result, seen = self.execute([agent.Summary(rc=1, vendor="rate_limit_exceeded")], request)
+        self.assertEqual(len(seen), 1)
+        self.assertIn(f"access floor: codex:gpt-6.3-astra skipped, weaker: {WIDER}", result["problems"])
+        self.assertEqual(tuple(self.registry.request(_directory).floor), (1, 1, 1))
+
+    def test_incomparable_access_is_skipped(self):
+        self.sandboxed_codex(())
+        later = (routing.CATALOG["opus"], ("pi", ""), routing.CATALOG["luna"])
+        request = replace(routing.apply(replace(self.request, harness="", floor=()), ("opencode", "")), fallback=later)
+        limited, ok = agent.Summary(rc=1, vendor="rate_limit_exceeded"), agent.Summary(rc=0, text="ok")
+        _directory, result, seen = self.execute([limited, ok], request)
+        self.assertEqual(len(seen), 2)
+        self.assertIn("workspace-write", seen[1][0].argv)
+        self.assertIn(f"access floor: claude:claude-opus-5-5 skipped, incomparable: {WIDER}", result["problems"])
+        self.assertIn(f"access floor: pi:native skipped, weaker: {WIDER}", result["problems"])
 
     def test_unsupported_model_retains_version_and_complete_upgrade_advice(self):
         versions = harness_version("codex", "0.1.0", "0.2.0")
@@ -342,7 +379,7 @@ class Fallback(unittest.TestCase):
         self.assertEqual(marker_only["tokens"], {"in": None, "cached": None, "out": None})
 
     def test_policy_findings_words_merge_across_attempts_before_summary_cap(self):
-        request = replace(self.request, write=False, fallback=(routing.CATALOG["astra"],))
+        request = replace(self.request, role="scout", write=False, fallback=(routing.CATALOG["astra"],))
         directory = self.registry.create(request)
         groups = [["awk", "python3", "node", "ruby", "perl", "lua"], ["python3", "go", "awk"]]
         results: list[Record] = [

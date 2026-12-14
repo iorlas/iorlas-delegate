@@ -94,7 +94,7 @@ def read(root: Path, name: bytes) -> tuple[bytes, str] | None:
         os.close(descriptor)
 
 
-def scan(root: Path, store: Path, env: dict[str, str], copy: Path | None = None) -> tuple[str, int]:
+def scan(root: Path, store: Path, env: dict[str, str]) -> tuple[str, int]:
     git(store, "read-tree", "--empty", env=env)
     index = bytearray()
     total = 0
@@ -108,11 +108,6 @@ def scan(root: Path, store: Path, env: dict[str, str], copy: Path | None = None)
             raise ValueError("snapshot byte bound exceeded")
         oid = git(store, "hash-object", "-w", "--stdin", data=data, env=env).strip()
         index.extend(mode.encode() + b" " + oid + b"\t" + name + b"\0")
-        if copy is not None:
-            target = copy / os.fsdecode(name)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(data)
-            target.chmod(int(mode, 8) & 0o777)
     git(store, "update-index", "-z", "--index-info", data=bytes(index), env=env)
     return git(store, "write-tree", env=env).decode().strip(), total
 
@@ -124,14 +119,13 @@ def capture(value: Record) -> Candidate:
         scratch = Path(temporary)
         if scratch.resolve().is_relative_to(root):
             raise ValueError("snapshot store inside checkout")
-        store, copy = scratch / "objects.git", scratch / "root"
+        store = scratch / "objects.git"
         store.mkdir(mode=0o700)
-        copy.mkdir(mode=0o700)
         fmt = git(root, "rev-parse", "--show-object-format").decode().strip()
         git(store, "init", "--bare", "--quiet", "--object-format=" + fmt)
         objects = os.fsdecode(git(root, "rev-parse", "--git-path", "objects")).strip()
         env = {"GIT_ALTERNATE_OBJECT_DIRECTORIES": str((root / objects).resolve())}
-        tree, size = scan(root, store, env, copy)
+        tree, size = scan(root, store, env)
         if scan(root, store, env)[0] != tree or base(str(root))["commit"] != value["commit"]:
             raise ValueError("candidate changed during capture")
         changes: list[Record] = []
