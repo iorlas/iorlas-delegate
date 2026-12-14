@@ -30,7 +30,7 @@ class HarnessVersions(unittest.TestCase):
             for latest, behind, stamp in (("99.0.0", False, 100.0), (PI_PIN, False, 3701.0), (None, False, 7302.0)):
                 clock.return_value, fetch.return_value = stamp, latest
                 for _ in range(2):
-                    ok, reason, evidence = harnesses.ready("pi", "", env)
+                    ok, reason, evidence = harnesses.ADAPTERS["pi"].ready("", env)
                     self.assertTrue(ok)
                     self.assertIn("login unverified", reason)
                     self.assertEqual(evidence.version, PI_PIN)

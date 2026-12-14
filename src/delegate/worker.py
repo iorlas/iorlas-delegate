@@ -20,7 +20,7 @@ from any_agent.activity import Timeline
 from any_agent.procs import Worker
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
-from . import access, evidence, git, harnesses, limits, policy, policy_blocks, routing, verification
+from . import evidence, git, harnesses, limits, policy, policy_blocks, routing, verification
 from .activity import ActivitySink
 from .attempt import attempt_result, model_effort
 from .environment import without_launcher_env, worker_env
@@ -97,7 +97,7 @@ def launch_spec(harness: agent.Harness, request: Request, state: Session, env: d
 
 
 def resolve_exe(request: Request, env: dict[str, str], result: Session) -> str:
-    ready, detail, probe = harnesses.ready(request.harness, request.model, env)
+    ready, detail, probe = harnesses.ADAPTERS[request.harness].ready(request.model, env)
     result["harness_version"] = probe.version or ""
     result["harness_update"] = asdict(probe.harness_version) if probe.harness_version else None
     if not ready:
@@ -117,7 +117,7 @@ def run_attempt(
     held: Path | None = None,
 ) -> Session:
     env = policy_blocks.launch_env(worker_env(request.cwd), registry.file(directory, "policy-blocks.jsonl"), state["attempt_id"])
-    harness = harnesses.make(request.harness, env, registry.safe(Path(request.harness_root)))
+    harness = harnesses.ADAPTERS[request.harness].make(env, registry.safe(Path(request.harness_root)))
     errors: list[str] = []
     hooks = agent.RunHooks(unattended=False)
     result: Session = {
@@ -272,11 +272,7 @@ def execute(directory: Path) -> None:
                     or (result.get("outcome") or {}).get("reason") not in routing.LIMITS | {"unavailable"}
                 ):
                     break
-                chosen, skipped = next_candidate(request)
-                result["problems"] += skipped
-                if chosen is None:
-                    break
-                request = chosen
+                request = replace(routing.apply(request, request.fallback[0]), fallback=request.fallback[1:])
                 state = advance(registry, directory, request, current)
             sink.timeline = Timeline(scope=state["attempt_id"] + ":", output_cap=1500)
             sink.final_text = ""
@@ -289,17 +285,6 @@ def execute(directory: Path) -> None:
         raise pending[0]
 
 
-def next_candidate(request: Request) -> tuple[Request | None, list[str]]:
-    """The first fallback that keeps the access floor; refusals are returned for the result."""
-    skipped: list[str] = []
-    for index, pair in enumerate(request.fallback):
-        try:
-            return replace(routing.apply(request, pair), fallback=request.fallback[index + 1 :]), skipped
-        except ValueError as exc:
-            skipped.append("access floor: " + str(exc))
-    return None, skipped
-
-
 def advance(registry: Registry, directory: Path, request: Request, current: Session) -> Session:
     state = Session(
         current,
@@ -307,7 +292,7 @@ def advance(registry: Registry, directory: Path, request: Request, current: Sess
         vendor_ref=None,
         worker=None,
         state="launching",
-        sandbox=access.label(request.harness, request.write, request.sandbox),
+        sandbox=harnesses.ADAPTERS[request.harness].access(request.write, request.sandbox)[1],
         requested_model=request.model,
         requested_effort=request.effort,
     )

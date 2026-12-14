@@ -261,13 +261,13 @@ class MCP(unittest.TestCase):
             self.assertEqual("full answer: " in describe(self.registry.status(directory.name)), state == "done" and length > 4000)
 
     def test_models_scope_lists_the_catalog_and_descriptions_stay_small(self):
-        with patch("delegate.harnesses.ready", return_value=(False, "not logged in", Readiness(state="not_ready"))):
+        with patch("delegate.harnesses.Adapter.ready", return_value=(False, "not logged in", Readiness(state="not_ready"))):
             result = self.server.call("sessions", {"scope": "models"})
         text = result["content"][0]["text"]
         self.assertIn("sol = codex/gpt-6.1-sol (mid/high; not logged in)", text)
         self.assertIn("Any other: harness:model-id", text)
         self.assertIn("high=[sol,opus,astra,fable]", text)
-        for name, mode in routing.SANDBOX.items():
+        for name, mode in routing.sandbox().items():
             self.assertIn(f"{name}: {mode}", text)
         self.assertEqual(
             DESCRIPTIONS["run"],
@@ -286,10 +286,10 @@ class MCP(unittest.TestCase):
         config.parent.mkdir(parents=True)
         config.write_text(json.dumps({"tiers": {"high": ["astra", "sol"]}, "sandbox": {"codex": "sandboxed"}}))
 
-        def fake(h: str, m: str, e: dict[str, str]):
+        def fake(h: object, m: str, e: dict[str, str]):
             return m == "gpt-6.3-astra", "" if m == "gpt-6.3-astra" else "no login", Readiness(state="ready", executable="/x")
 
-        with patch("delegate.harnesses.ready", side_effect=fake):
+        with patch("delegate.harnesses.Adapter.ready", autospec=True, side_effect=fake):
             result = self.server.call("sessions", {"scope": "models"})
         text = result["content"][0]["text"]
         self.assertIn("high=[astra,sol]", text)
@@ -332,7 +332,7 @@ class MCP(unittest.TestCase):
         args = {"brief": self.brief.read_text(), "role": "scout", "model": "codex:explicit", "title": "my title"}
         with (
             patch("delegate.worker.spawn", side_effect=spawn),
-            patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/x"))),
+            patch("delegate.harnesses.Adapter.ready", return_value=(True, "", Readiness(state="ready", executable="/x"))),
         ):
             result = self.server.call("run", args)
         self.assertFalse(result["isError"])
@@ -347,7 +347,7 @@ class MCP(unittest.TestCase):
     def test_page_failure_preserves_run_and_stop(self):
         with (
             patch.object(self.server.web, "start", side_effect=RuntimeError("port busy")),
-            patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake"))),
+            patch("delegate.harnesses.Adapter.ready", return_value=(True, "", Readiness(state="ready", executable="/fake"))),
             patch("delegate.worker.spawn", side_effect=self.spawn_fixture),
         ):
             result = self.server.call("run", {"brief": "fixture", "role": "scout"})
@@ -504,9 +504,9 @@ class MCP(unittest.TestCase):
             return seen[-1]
 
         with (
-            patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/claude"))),
+            patch("delegate.harnesses.Adapter.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/claude"))),
             patch("delegate.worker.identity", return_value=NATIVE),
-            patch("delegate.worker.agent.ClaudeHarness", return_value=real),
+            patch("delegate.harnesses.Adapter.make", return_value=real),
             patch.object(real, "launch_spec", side_effect=spec),
             patch("delegate.worker.agent.run", return_value=agent.RunOutcome(rc=0, summary=agent.Summary(rc=0))),
         ):
@@ -556,7 +556,7 @@ def fake(request):
  return Registry().create(request).name
 with patch('delegate.registry.identity',return_value={NATIVE!r}), patch('delegate.registry.observation',return_value='matching'), \\
      patch('delegate.web.Manage.start',return_value=''), patch('delegate.worker.spawn',side_effect=fake), \\
-     patch('delegate.harnesses.ready',return_value=(True,'',Readiness(state="ready", executable='/x'))):
+     patch('delegate.harnesses.Adapter.ready',return_value=(True,'',Readiness(state="ready", executable='/x'))):
  main()
 """
         proc = invoke(

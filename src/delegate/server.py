@@ -81,20 +81,17 @@ def models_text() -> str:
     lines: list[str] = []
     versions: dict[str, HarnessVersion] = {}
     for alias, (harness, model) in routing.CATALOG.items():
-        tier = (
-            (routing.EXPLICIT_TIERS[alias] + "; explicit only")
-            if alias in routing.EXPLICIT_TIERS
-            else (
-                "/".join(name for name, aliases in effective.items() if alias in aliases)
-                or ("explicit only" if harness == "pi" else "unavailable")
-            )
+        adapter = harnesses.ADAPTERS[harness]
+        _, explicit, advisory = adapter.models[alias]
+        tier = (explicit + "; explicit only" if explicit in routing.TIERS else explicit) or (
+            "/".join(name for name, aliases in effective.items() if alias in aliases) or "unavailable"
         )
-        ok, why, probe = harnesses.ready(harness, model, env)
-        kind = "opencode" if harness in harnesses.PROFILES else harness
+        ok, why, probe = adapter.ready(model, env)
+        kind = adapter.cli.kind
         versions.setdefault(kind, probe.harness_version or harness_version(kind, probe.version, None))
         status = ("ready; " + why if why else "ready") if ok else why or "not ready"
-        if alias == "qwen-open":
-            status += "; uncensored: not for unattended or write roles"
+        if advisory:
+            status += "; " + advisory
         lines.append(f"{alias} = {harness}/{model or 'native'} ({tier}; {status})")
     lists = "; ".join(f"{name}=[{','.join(aliases)}]" for name, aliases in effective.items())
     modes = "; ".join(f"{name}: {mode}" for name, mode in sandbox.items())

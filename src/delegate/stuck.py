@@ -6,8 +6,7 @@ import time
 from contextlib import suppress
 from pathlib import Path
 
-from any_agent import Limits
-
+from .harnesses import ADAPTERS
 from .records import Session
 
 STUCK_AFTER = 600.0
@@ -17,8 +16,7 @@ def stuck(state: Session, activity_age: float, harness: str, *, threshold: float
     """Activity silence includes long tool calls; provider queue time never qualifies."""
     active = state["state"] in ("running", "launching", "verifying")
     queued = state["state"] == "launching" and (state.get("reason") or "").startswith("queued: provider ")
-    kind = "opencode" if harness in ("deepseek", "grok", "zai") else harness
-    limit = Limits.for_harness(kind)
+    limit = ADAPTERS[harness].cli.limits
     ceiling = limit.first_event_s if state["state"] == "launching" else limit.silence_s
     return active and not queued and activity_age >= min(threshold, ceiling * 0.9)
 

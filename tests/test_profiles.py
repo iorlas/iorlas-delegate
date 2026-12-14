@@ -31,9 +31,9 @@ class Profiles(unittest.TestCase):
             seen: list[agent.LaunchSpec] = []
             exports: list[dict[str, str]] = []
             roots: list[Path | None] = []
-            real_make = harnesses.make
+            real_make = harnesses.Adapter.make
 
-            def make(name: str, env: dict[str, str], root: Path | None):
+            def make(name: harnesses.Adapter, env: dict[str, str], root: Path | None):
                 roots.append(root)
                 harness = real_make(name, env, root)
 
@@ -54,8 +54,8 @@ class Profiles(unittest.TestCase):
                 return agent.RunOutcome(rc=0, summary=agent.Summary(rc=0, res={"ref": "saved"}))
 
             with (
-                patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/opencode"))),
-                patch("delegate.harnesses.make", side_effect=make),
+                patch("delegate.harnesses.Adapter.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/opencode"))),
+                patch("delegate.harnesses.Adapter.make", autospec=True, side_effect=make),
                 patch("delegate.worker.agent.run", side_effect=run),
             ):
                 first = registry.create(request)
@@ -69,4 +69,4 @@ class Profiles(unittest.TestCase):
             self.assertEqual(exports[0]["XDG_DATA_HOME"], seen[0].env["XDG_DATA_HOME"])
             self.assertTrue(Path(seen[0].env["XDG_DATA_HOME"]).is_relative_to(registry.root))
             self.assertIn("saved", seen[1].argv)
-            self.assertEqual(harnesses.PROFILES["grok"].providers, ("xai",))
+            self.assertEqual(harnesses.ADAPTERS["grok"].profile, agent.Profile(providers=("xai",), auth_key="xai"))

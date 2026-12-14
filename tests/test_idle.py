@@ -43,8 +43,8 @@ class Idle(unittest.TestCase):
         self.exe.chmod(0o700)
 
     def test_defaults_come_from_any_agent(self):
-        for name in harnesses.NAMES:
-            harness = harnesses.make(name, {}, self.home / name)
+        for name in harnesses.ADAPTERS:
+            harness = harnesses.ADAPTERS[name].make({}, self.home / name)
             self.assertIs(harness.limits, agent.Limits.for_harness(harness.kind))
 
     def test_worker_silence_and_healthy_gap(self):
@@ -108,7 +108,7 @@ def launch(request):
   time.sleep(0.05)
  return session
 with patch('delegate.worker.spawn', side_effect=launch), patch('delegate.web.Manage.start', return_value=''), \\
-     patch('delegate.harnesses.ready', return_value=(True, '', Readiness(state='ready', executable={str(self.exe)!r}))):
+     patch('delegate.harnesses.Adapter.ready', return_value=(True, '', Readiness(state='ready', executable={str(self.exe)!r}))):
  main()
 """
         frames: list[Record] = [

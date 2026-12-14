@@ -28,7 +28,7 @@ class Pi(unittest.TestCase):
         return path, {"PATH": str(path.parent), "HOME": str(Path.home())}
 
     def test_readiness_requires_executable_and_exact_supported_version(self):
-        self.assertFalse(harnesses.ready("pi", "", {"PATH": ""})[0])
+        self.assertFalse(harnesses.ADAPTERS["pi"].ready("", {"PATH": ""})[0])
         for version, code, detail in (
             ("1.8.1", 0, "found 1.8.1"),
             ("unknown", 0, "no version reported"),
@@ -36,7 +36,7 @@ class Pi(unittest.TestCase):
         ):
             with self.subTest(version=version, code=code):
                 _exe, env = self.executable(version, code)
-                ok, why, found = harnesses.ready("pi", "", env)
+                ok, why, found = harnesses.ADAPTERS["pi"].ready("", env)
                 self.assertFalse(ok)
                 self.assertIn(f"pinned {PI_PIN}", why)
                 self.assertIn(detail, why)
@@ -44,18 +44,18 @@ class Pi(unittest.TestCase):
 
     def test_ambiguous_login_is_ready_but_explicitly_unverified(self):
         exe, env = self.executable()
-        ok, why, found = harnesses.ready("pi", "openai/gpt-4o-mini", env)
+        ok, why, found = harnesses.ADAPTERS["pi"].ready("openai/gpt-4o-mini", env)
         self.assertTrue(ok, why)
         self.assertIn("login unverified", why)
         self.assertEqual(found.executable, str(exe))
         with patch.object(agent.PiHarness, "login_probe", return_value=(False, "provider logged out")):
-            self.assertEqual(harnesses.ready("pi", "", env)[:2], (False, "provider logged out"))
+            self.assertEqual(harnesses.ADAPTERS["pi"].ready("", env)[:2], (False, "provider logged out"))
 
     def test_alias_and_qualified_model_are_explicit_choices(self):
         self.assertEqual(routing.resolve(" PI "), ("pi", ""))
         self.assertEqual(routing.resolve("PI:provider/model-id"), ("pi", "provider/model-id"))
-        self.assertNotIn("pi", harnesses.PROFILES)
-        with patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake"))):
+        self.assertIsNone(harnesses.ADAPTERS["pi"].profile)
+        with patch("delegate.harnesses.Adapter.ready", return_value=(True, "", Readiness(state="ready", executable="/fake"))):
             for role, (_, effort) in routing.ROLES.items():
                 self.assertTrue(all(pair[0] != "pi" for pair in routing.select(role)))
                 for selector, model in (("pi", ""), ("pi:provider/model-id", "provider/model-id")):
@@ -76,7 +76,7 @@ class Pi(unittest.TestCase):
 
     def test_qwen_aliases_are_low_tier_explicit_only_with_no_cross_fallback(self):
         pairs = (("qwen", "m5/qwen4-oq4e"), ("qwen-open", "m5/qwen4-uncensored"))
-        with patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake"))):
+        with patch("delegate.harnesses.Adapter.ready", return_value=(True, "", Readiness(state="ready", executable="/fake"))):
             for alias, model in pairs:
                 for selector in (alias.upper(), model, "pi:" + model):
                     self.assertEqual(routing.resolve(selector), ("pi", model))
@@ -87,39 +87,42 @@ class Pi(unittest.TestCase):
                         self.assertEqual(request.sandbox, "")
             path = config_dir("delegate") / "models.json"
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps({"tiers": {t: ["qwen", "qwen-open", "luna"] for t in routing.TIERS}}))
+            path.write_text(json.dumps({"tiers": {t: ["pi", "qwen", "qwen-open", "luna"] for t in routing.TIERS}}))
             for role in routing.ROLES:
                 self.assertEqual(routing.select(role), (routing.CATALOG["luna"],))
                 self.assertEqual(routing.select(role, selector="qwen"), (routing.CATALOG["qwen"],))
 
-        def unavailable(h: str, m: str, e: dict[str, str]):
-            return h == "pi", "absent", Readiness(state="not_ready")
+        def unavailable(h: harnesses.Adapter, m: str, e: dict[str, str]):
+            return h is harnesses.ADAPTERS["pi"], "absent", Readiness(state="not_ready")
 
-        with patch("delegate.harnesses.ready", side_effect=unavailable) as probe:
+        with patch("delegate.harnesses.Adapter.ready", autospec=True, side_effect=unavailable) as probe:
             for role in routing.ROLES:
                 with self.assertRaisesRegex(ValueError, "no ready model"):
                     routing.select(role)
-            self.assertTrue(all(call.args[0] != "pi" for call in probe.call_args_list))
+            self.assertTrue(all(call.args[0] is not harnesses.ADAPTERS["pi"] for call in probe.call_args_list))
 
     def test_qwen_readiness_uses_existing_pi_probe(self):
         _, env = self.executable()
         for alias in routing.EXPLICIT_TIERS:
             with patch.object(agent.PiHarness, "login_probe", return_value=(None, "provider check")) as probe:
-                ok, why, _ = harnesses.ready(*routing.resolve(alias), env)
+                ok, why, _ = harnesses.ADAPTERS[routing.resolve(alias)[0]].ready(routing.resolve(alias)[1], env)
                 self.assertTrue(ok, why)
                 self.assertIn("provider login unverified", why)
                 probe.assert_called_once()
 
     def test_sessions_models_lists_explicit_pi_with_readiness_warning(self):
-        def ready(harness: str, model: str, env: dict[str, str]):
+        def ready(harness: harnesses.Adapter, model: str, env: dict[str, str]):
             return (
                 (True, "provider login unverified", Readiness(state="ready", executable="/fake"))
-                if harness == "pi"
+                if harness is harnesses.ADAPTERS["pi"]
                 else (False, "absent", Readiness(state="not_ready"))
             )
 
         server = Server()
-        with patch("delegate.harnesses.ready", side_effect=ready), patch.object(server.web, "start", return_value=""):
+        with (
+            patch("delegate.harnesses.Adapter.ready", autospec=True, side_effect=ready),
+            patch.object(server.web, "start", return_value=""),
+        ):
             result = server.call("sessions", {"scope": "models"})
         text = result["content"][0]["text"]
         self.assertIn("pi: open", text)
@@ -137,7 +140,12 @@ class Pi(unittest.TestCase):
             request = routing.apply(Request("", "", "", str(Path.home()), "", role=role), ("pi", "provider/model"))
             for resume in (None, "saved-session"):
                 spec = worker.launch_spec(
-                    harnesses.make("pi", env), replace(request, resume=resume), {"attempt_id": "attempt"}, env, str(exe), "the task"
+                    harnesses.ADAPTERS["pi"].make(env),
+                    replace(request, resume=resume),
+                    {"attempt_id": "attempt"},
+                    env,
+                    str(exe),
+                    "the task",
                 )
                 self.assertIn("--no-approve", spec.argv)
                 self.assertNotIn("--approve", spec.argv)
@@ -195,7 +203,7 @@ class Pi(unittest.TestCase):
                 self.assertTrue(result["policy_findings"])
 
     def test_missing_provider_credentials_surface_in_attempt_outcome(self):
-        harness = harnesses.make("pi", {})
+        harness = harnesses.ADAPTERS["pi"].make({})
         summary = harness.summary(1, "", "No API key found for openai.", None, False)
         outcome = agent.attempt_outcome(agent.RunOutcome(rc=1, summary=summary), harness="pi").classification
         self.assertIsNotNone(outcome)

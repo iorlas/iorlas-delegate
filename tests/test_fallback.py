@@ -14,12 +14,11 @@ from any_agent.readiness import Readiness
 from any_agent.version import harness_version
 from app_dirs import config_dir
 
-from delegate import console, evidence, routing, worker
+from delegate import console, evidence, harnesses, routing, worker
 from delegate.registry import Record, Registry, Request
 from delegate.server import describe, run_request, session_line
 from delegate.worker import agent
 
-WIDER = "writes anywhere < workspace, network open < closed"
 NATIVE = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "fixture"}
 
 
@@ -52,7 +51,7 @@ class Fallback(unittest.TestCase):
         self,
         summaries: list[agent.Summary],
         request: Request | None = None,
-        readiness: Callable[[str, str, dict[str, str]], tuple[bool, str, Readiness]] | None = None,
+        readiness: Callable[[harnesses.Adapter, str, dict[str, str]], tuple[bool, str, Readiness]] | None = None,
     ):
         directory = self.registry.create(request or self.request)
         seen: list[tuple[agent.LaunchSpec, dict[str, object]]] = []
@@ -64,16 +63,20 @@ class Fallback(unittest.TestCase):
             hooks.started(agent.procs.Worker(pid=NATIVE["pid"], pgid=NATIVE["pgid"], start=NATIVE["start"], boot=NATIVE["boot"]))
             return agent.RunOutcome(rc=summaries[0].rc, summary=summaries.pop(0))
 
-        def make(name: str, env: dict[str, str], root: str):
-            return (agent.CodexHarness if name == "codex" else self.real_harness)(env=env)
+        def make(name: harnesses.Adapter, env: dict[str, str], root: str):
+            return (agent.CodexHarness if name is harnesses.ADAPTERS["codex"] else self.real_harness)(env=env)
 
         with (
             patch(
-                "delegate.harnesses.make",
+                "delegate.harnesses.Adapter.make",
+                autospec=True,
                 side_effect=make,
             ),
             patch(
-                "delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/cli")), side_effect=readiness
+                "delegate.harnesses.Adapter.ready",
+                autospec=True,
+                return_value=(True, "", Readiness(state="ready", executable="/fake/cli")),
+                side_effect=readiness,
             ),
             patch("delegate.worker.agent.run", side_effect=run),
         ):
@@ -148,41 +151,29 @@ class Fallback(unittest.TestCase):
         self.assertEqual(len(result["attempts"]), 1)
         self.assertEqual(result["attempts"][0]["sandbox"], "read-only")
 
-    def sandboxed_codex(self, fallback: tuple[tuple[str, str], ...]) -> Request:
+    def test_codex_falls_back_to_claude_for_every_role(self):
+        for role in routing.ROLES:
+            with self.subTest(role=role):
+                request = replace(self.request, role=role, write=role == "build", fallback=(routing.CATALOG["opus"],))
+                directory, result, seen = self.execute(
+                    [agent.Summary(rc=1, vendor="rate_limit_exceeded"), agent.Summary(rc=0, text="answer")], request
+                )
+                self.assertEqual(len(seen), 2, result)
+                self.assertEqual(result["state"], "done")
+                self.assertEqual([a["harness"] for a in result["attempts"]], ["codex", "claude"])
+                self.assertEqual(result["sandbox"], "open")
+                self.assertEqual(self.registry.read(directory, "state.json")["sandbox"], "open")
+                self.assertNotIn("floor", self.registry.read(directory, "request.json"))
+
+    def test_fallback_uses_current_sandbox_setting(self):
         path = config_dir("delegate") / "models.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"sandbox": {"codex": "sandboxed"}}))
-        blank = Request("", "", "", str(Path.home()), str(self.brief), role="build")
-        return replace(routing.apply(blank, routing.CATALOG["sol"]), fallback=fallback)
-
-    def test_sandboxed_codex_skips_weaker_claude(self):
-        request = self.sandboxed_codex((routing.CATALOG["opus"], routing.CATALOG["sonnet"]))
-        directory, result, seen = self.execute([agent.Summary(rc=1, vendor="rate_limit_exceeded")], request)
-        self.assertEqual(len(seen), 1)
-        self.assertEqual(result["state"], "failed")
-        self.assertEqual(len(result["attempts"]), 1)
-        for model in ("claude:claude-opus-5-5", "claude:claude-sonnet-5-5"):
-            self.assertIn(f"access floor: {model} skipped, weaker: {WIDER}", result["problems"])
-        self.assertIn("access floor", describe(self.registry.status(directory.name)))
-
-    def test_config_change_cannot_widen_fallback(self):
-        request = self.sandboxed_codex((routing.CATALOG["astra"],))
-        (config_dir("delegate") / "models.json").write_text(json.dumps({"sandbox": {"codex": "open"}}))
-        _directory, result, seen = self.execute([agent.Summary(rc=1, vendor="rate_limit_exceeded")], request)
-        self.assertEqual(len(seen), 1)
-        self.assertIn(f"access floor: codex:gpt-6.3-astra skipped, weaker: {WIDER}", result["problems"])
-        self.assertEqual(tuple(self.registry.request(_directory).floor), (1, 1, 1))
-
-    def test_incomparable_access_is_skipped(self):
-        self.sandboxed_codex(())
-        later = (routing.CATALOG["opus"], ("pi", ""), routing.CATALOG["luna"])
-        request = replace(routing.apply(replace(self.request, harness="", floor=()), ("opencode", "")), fallback=later)
-        limited, ok = agent.Summary(rc=1, vendor="rate_limit_exceeded"), agent.Summary(rc=0, text="ok")
-        _directory, result, seen = self.execute([limited, ok], request)
-        self.assertEqual(len(seen), 2)
-        self.assertIn("workspace-write", seen[1][0].argv)
-        self.assertIn(f"access floor: claude:claude-opus-5-5 skipped, incomparable: {WIDER}", result["problems"])
-        self.assertIn(f"access floor: pi:native skipped, weaker: {WIDER}", result["problems"])
+        request = replace(routing.apply(self.request, routing.CATALOG["sol"]), fallback=(routing.CATALOG["astra"],))
+        path.write_text(json.dumps({"sandbox": {"codex": "open"}}))
+        _, result, seen = self.execute([agent.Summary(rc=1, vendor="rate_limit_exceeded"), agent.Summary(rc=0)], request)
+        self.assertEqual(result["state"], "done")
+        self.assertEqual([spec.argv[spec.argv.index("-s") + 1] for spec, _ in seen], ["workspace-write", "danger-full-access"])
 
     def test_unsupported_model_retains_version_and_complete_upgrade_advice(self):
         versions = harness_version("codex", "0.1.0", "0.2.0")
@@ -256,8 +247,8 @@ class Fallback(unittest.TestCase):
             harness = agent.CodexHarness(env=dict(os.environ))
             with (
                 self.subTest(cleanup_error=cleanup_error),
-                patch("delegate.harnesses.make", return_value=harness),
-                patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/cli"))),
+                patch("delegate.harnesses.Adapter.make", return_value=harness),
+                patch("delegate.harnesses.Adapter.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/cli"))),
                 patch("delegate.worker.agent.run", side_effect=KeyboardInterrupt) as run,
                 # Hook setup first clears stale overlay state; inject failure only at final cleanup.
                 patch.object(harness, "cleanup", side_effect=[None, cleanup_error]) as cleanup,
@@ -352,8 +343,8 @@ class Fallback(unittest.TestCase):
             res={"tokens": {"in": 30, "cached": 10, "out": 5}, "cumulative": {"in": 130}, "usage_incomplete": True},
         )
         with (
-            patch("delegate.harnesses.make", return_value=harness),
-            patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/cli"))),
+            patch("delegate.harnesses.Adapter.make", return_value=harness),
+            patch("delegate.harnesses.Adapter.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/cli"))),
             patch("delegate.worker.agent.run", return_value=agent.RunOutcome(rc=None, stop="interrupt", summary=summary)),
         ):
             worker.execute(directory)
@@ -410,7 +401,7 @@ class Fallback(unittest.TestCase):
         self.assertEqual((result["attempts"][0]["outcome"] or {})["reason"], "rate_limited")
 
     def test_candidates_becoming_unavailable_are_recorded_and_skipped(self):
-        def ready(harness: str, model: str, env: dict[str, str]):
+        def ready(harness: harnesses.Adapter, model: str, env: dict[str, str]):
             return model == "claude-opus-5-5", "login expired", Readiness(state="ready", executable="/fake/cli")
 
         directory, result, seen = self.execute([agent.Summary(rc=0, res={"ref": "last-ref"})], readiness=ready)
@@ -423,7 +414,7 @@ class Fallback(unittest.TestCase):
     def test_explicit_quota_failure_never_falls_back(self):
         for vendor, reason in (("rate limit exceeded", "rate_limited"), ("insufficient credits", "credit_exhausted")):
             with self.subTest(reason=reason):
-                with patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/cli"))):
+                with patch("delegate.harnesses.Adapter.ready", return_value=(True, "", Readiness(state="ready", executable="/fake/cli"))):
                     request = run_request({"role": "build", "model": "opus"}, str(Path.home()))
                 self.assertEqual(request.fallback, ())
                 # Even a malformed persisted queue must not override an explicit request.

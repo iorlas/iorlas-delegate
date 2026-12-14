@@ -155,7 +155,7 @@ class Core(unittest.TestCase):
         real = agent.ClaudeHarness(env=dict(os.environ))
         with (
             patch.dict(os.environ, UV_PROJECT_ENVIRONMENT="/launcher-only", VIRTUAL_ENV="/launcher-only"),
-            patch("delegate.worker.harnesses.make", return_value=real),
+            patch("delegate.harnesses.Adapter.make", return_value=real),
             patch.object(real, "launch_spec", wraps=real.launch_spec) as launch,
         ):
             execute(directory)
@@ -200,7 +200,7 @@ class Core(unittest.TestCase):
                 directory = self.registry.create(replace(self.request, activity_cap=1))
                 real = agent.ClaudeHarness(env=dict(os.environ))
                 with (
-                    patch("delegate.worker.harnesses.make", return_value=real),
+                    patch("delegate.harnesses.Adapter.make", return_value=real),
                     patch.object(real, stage, side_effect=ImportError("vendor unavailable")),
                 ):
                     execute(directory)
@@ -226,7 +226,7 @@ class Core(unittest.TestCase):
         directory = self.registry.create(self.request)
         real = agent.ClaudeHarness(env=dict(os.environ))
         with (
-            patch("delegate.worker.harnesses.make", return_value=real),
+            patch("delegate.harnesses.Adapter.make", return_value=real),
             patch.object(real, "summary", side_effect=ImportError("vendor unavailable")),
         ):
             execute(directory)
@@ -461,7 +461,7 @@ class Core(unittest.TestCase):
             return fake(h, s, t, k)
 
         with (
-            patch("delegate.worker.agent.ClaudeHarness", return_value=real),
+            patch("delegate.harnesses.Adapter.make", return_value=real),
             patch("delegate.worker.agent.run", side_effect=run),
             patch.object(real, "cleanup") as cleanup,
         ):
