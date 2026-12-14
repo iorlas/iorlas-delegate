@@ -1,9 +1,11 @@
 """Delegate-owned accident filters and harness access choices."""
 
 import json
+import os
 import posixpath
 import re
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 from typing import TypedDict
@@ -17,6 +19,7 @@ from any_agent.policy_hook import PolicyHook, deny, hook_input
 from any_shell_policy import git_write, parse, read_only_check, shell_text
 
 from delegate import policy_blocks
+from delegate.process import invoke
 from delegate.registry import Request
 
 # Paths a worker must never touch: credentials outside the repo and .env files in it (.env.example and kin are fine). A tripwire for
@@ -66,12 +69,25 @@ def _secret_path(word: str, cwd: str) -> str | None:
     return None
 
 
+def owned(pid: str) -> bool:
+    """Daemons inherit the attempt token through their environment, even after reparenting or setsid."""
+    attempt = os.environ.get("DELEGATE_POLICY_ATTEMPT")
+    if not attempt or not pid.isdigit():
+        return False
+    try:
+        argv = ["ps", "eww", "-p", pid, "-o", "command="]
+        shown = invoke(subprocess.run, argv, capture_output=True, text=True, timeout=5, check=False).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return bool(re.search(rf"(?:^|\s)DELEGATE_POLICY_ATTEMPT={re.escape(attempt)}(?:\s|$)", shown))
+
+
 def foreign_process(text: str) -> str | None:
-    """A worker may stop its own shell jobs, never someone else's processes."""
+    """A worker may stop its own shell jobs and processes carrying its attempt token, never someone else's."""
     for command in parse(text) or []:
         args = [word for word in command.words[1:] if not word.startswith("-")]
-        own_job = command.name == "kill" and args and all(word.startswith(("$!", "%")) for word in args)
-        if command.name in {"kill", "killall", "pkill"} and not own_job:
+        own = command.name == "kill" and args and all(word.startswith(("$!", "%")) or owned(word) for word in args)
+        if command.name in {"kill", "killall", "pkill"} and not own:
             return "cannot stop processes this worker did not start"
     return None
 
@@ -83,12 +99,15 @@ RULES = (
 )
 
 
-def problem(tool: str | None, inputs: dict[str, object], read_only: bool) -> agent.Outcome | None:
+def problem(tool: str | None, inputs: dict[str, object], read_only: bool, hook: bool = False) -> agent.Outcome | None:
+    """`hook`: the pre-execution filter, the only place a stop request is checkable and a denial recoverable."""
     fields = ("command",) if tool == "Bash" else ("file_path", "path")
     values = [str(inputs.get(k) or "") for k in fields]
     hit = next((hit for value in values if (hit := secret_hit(value if tool == "Bash" else "cat " + shlex.quote(value)))), None)
     if hit:
         return agent.Outcome("read_only" if read_only else "secrets", hit, "ours")
+    if hook and tool == "Bash" and (why := foreign_process(str(inputs.get("command") or ""))):
+        return agent.Outcome("read_only" if read_only else "policy", why, "ours")
     if tool == "Bash" and (why := command_problem(str(inputs.get("command") or ""), read_only)):
         return agent.Outcome("read_only" if read_only else "policy", why, "ours")
     if read_only and tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
@@ -97,9 +116,6 @@ def problem(tool: str | None, inputs: dict[str, object], read_only: bool) -> age
 
 
 def command_problem(cmd: str, read_only: bool) -> str | None:
-    """Actor ownership precedes the shelf's role-independent classification."""
-    if why := foreign_process(cmd):
-        return why
     if parse(cmd) is None:
         return "unparsable command"
     if read_only:
@@ -125,8 +141,6 @@ def stream_policy(event: object, read_only: bool = False, findings: list[str] | 
     if isinstance(event, agent.events.Cmd):
         if hit := secret_hit(event.text):
             return agent.Outcome("read_only" if read_only else "secrets", hit, "ours")
-        if why := foreign_process(event.text):
-            return agent.Outcome("read_only" if read_only else "policy", why, "ours")
         check = read_only_check(event.text) if read_only else None
         detail = check.detail if check and check.kind != "ok" else git_write(event.text) if not read_only else None
         details = [f"`{word}` is not a reading command" for word in check.words] if check and check.words else [detail]
@@ -228,7 +242,10 @@ def inputs(request: Request) -> Extras:
         }
     if request.harness == "claude":
         command = shlex.join([sys.executable, str(Path(__file__).resolve()), *([] if request.write else ["--read-only"])])
-        settings = json.dumps({"hooks": {"PreToolUse": [{"matcher": "", "hooks": [{"type": "command", "command": command}]}]}})
+        hooks = {"PreToolUse": [{"matcher": "", "hooks": [{"type": "command", "command": command}]}]}
+        # --restricted confines file tools to cwd; the saved brief (reread pin) lives in the session dir.
+        allow = {"additionalDirectories": [str(Path(request.brief).resolve().parent)]}
+        settings = json.dumps({"hooks": hooks, "permissions": allow})
         return {"settings": settings}
     return {}
 
@@ -266,7 +283,7 @@ def main():
     try:
         raw = sys.stdin.read()
         data = json.loads(raw)
-        why = problem(data.get("tool_name"), data.get("tool_input") or {}, "--read-only" in sys.argv)
+        why = problem(data.get("tool_name"), data.get("tool_input") or {}, "--read-only" in sys.argv, hook=True)
     except (ValueError, TypeError, AttributeError):
         why = agent.Outcome("policy", "invalid hook input", "ours")
     if why:

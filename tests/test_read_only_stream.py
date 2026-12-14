@@ -32,9 +32,8 @@ class ReadOnlyStream(unittest.TestCase):
     def test_preexecution_still_denies_known_writes_and_foreign_kills(self):
         for command in ("rm file", "echo x > file", "tee file", "git commit -m changed", "kill 123"):
             with self.subTest(command=command):
-                self.assertIsNotNone(policy.problem("Bash", {"command": command}, True))
-                guard = policy.Filter(read_only=True)
-                self.assertIsNotNone(guard(Cmd(id="a", text=command)))
+                self.assertIsNotNone(policy.problem("Bash", {"command": command}, True, hook=True))
+                self.assertIsNotNone(policy.Filter(read_only=True)(Cmd(id="a", text=command)))
 
     def test_findings_are_deduplicated_bounded_and_summarized_once(self):
         guard = policy.Filter(read_only=True, after_fact=True)
