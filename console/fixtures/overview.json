@@ -47,6 +47,7 @@
         "total": 7,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Console planning"
     },
@@ -77,6 +78,7 @@
         "total": 8,
         "failed": 2
       },
+      "stuck": false,
       "problems": [],
       "owner": "Console release"
     },
@@ -103,6 +105,7 @@
         "total": 0,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Console release"
     },
@@ -133,6 +136,7 @@
         "total": 10,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Console release"
     },
@@ -163,6 +167,7 @@
         "total": 11,
         "failed": 2
       },
+      "stuck": false,
       "problems": [
         "Network command denied by sandbox",
         "One verification command failed",
@@ -199,6 +204,7 @@
         "total": 12,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Console release"
     },
@@ -229,6 +235,7 @@
         "total": 13,
         "failed": 2
       },
+      "stuck": false,
       "problems": [
         "network preflight failed"
       ],
@@ -261,6 +268,7 @@
         "total": 14,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Console release"
     },
@@ -291,6 +299,7 @@
         "total": 15,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Console release"
     },
@@ -321,6 +330,7 @@
         "total": 16,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": null
     },
@@ -351,6 +361,7 @@
         "total": 17,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": null
     },
@@ -381,6 +392,7 @@
         "total": 18,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": null
     }

@@ -25,6 +25,7 @@
     "total": 11,
     "failed": 2
   },
+  "stuck": false,
   "problems": [
     "Network command denied by sandbox",
     "One verification command failed",

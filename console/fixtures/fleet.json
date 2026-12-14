@@ -47,6 +47,7 @@
         "total": 7,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 1",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -78,6 +79,7 @@
         "total": 8,
         "failed": 2
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 1",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -105,6 +107,7 @@
         "total": 0,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 1",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -136,6 +139,7 @@
         "total": 10,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 1",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -167,6 +171,7 @@
         "total": 11,
         "failed": 2
       },
+      "stuck": false,
       "problems": [
         "Network command denied by sandbox",
         "One verification command failed",
@@ -204,6 +209,7 @@
         "total": 12,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 1",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -235,6 +241,7 @@
         "total": 13,
         "failed": 2
       },
+      "stuck": false,
       "problems": [
         "network preflight failed"
       ],
@@ -268,6 +275,7 @@
         "total": 14,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 1"
     },
@@ -298,6 +306,7 @@
         "total": 7,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 2",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -329,6 +338,7 @@
         "total": 8,
         "failed": 2
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 2",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -356,6 +366,7 @@
         "total": 0,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 2",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -387,6 +398,7 @@
         "total": 10,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 2",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -418,6 +430,7 @@
         "total": 11,
         "failed": 2
       },
+      "stuck": false,
       "problems": [
         "Network command denied by sandbox",
         "One verification command failed",
@@ -455,6 +468,7 @@
         "total": 12,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 2",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -486,6 +500,7 @@
         "total": 13,
         "failed": 2
       },
+      "stuck": false,
       "problems": [
         "network preflight failed"
       ],
@@ -519,6 +534,7 @@
         "total": 14,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 2"
     },
@@ -549,6 +565,7 @@
         "total": 7,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 3",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -580,6 +597,7 @@
         "total": 8,
         "failed": 2
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 3",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -607,6 +625,7 @@
         "total": 0,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 3",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -638,6 +657,7 @@
         "total": 10,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 3",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -669,6 +689,7 @@
         "total": 11,
         "failed": 2
       },
+      "stuck": false,
       "problems": [
         "Network command denied by sandbox",
         "One verification command failed",
@@ -706,6 +727,7 @@
         "total": 12,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 3",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -737,6 +759,7 @@
         "total": 13,
         "failed": 2
       },
+      "stuck": false,
       "problems": [
         "network preflight failed"
       ],
@@ -770,6 +793,7 @@
         "total": 14,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 3"
     },
@@ -800,6 +824,7 @@
         "total": 7,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 4",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -831,6 +856,7 @@
         "total": 8,
         "failed": 2
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 4",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -858,6 +884,7 @@
         "total": 0,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 4",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -889,6 +916,7 @@
         "total": 10,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 4",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -920,6 +948,7 @@
         "total": 11,
         "failed": 2
       },
+      "stuck": false,
       "problems": [
         "Network command denied by sandbox",
         "One verification command failed",
@@ -957,6 +986,7 @@
         "total": 12,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 4",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -988,6 +1018,7 @@
         "total": 13,
         "failed": 2
       },
+      "stuck": false,
       "problems": [
         "network preflight failed"
       ],
@@ -1021,6 +1052,7 @@
         "total": 14,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 4"
     },
@@ -1051,6 +1083,7 @@
         "total": 7,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 5",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -1082,6 +1115,7 @@
         "total": 8,
         "failed": 2
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 5",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -1109,6 +1143,7 @@
         "total": 0,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 5",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -1140,6 +1175,7 @@
         "total": 10,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 5",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -1171,6 +1207,7 @@
         "total": 11,
         "failed": 2
       },
+      "stuck": false,
       "problems": [
         "Network command denied by sandbox",
         "One verification command failed",
@@ -1208,6 +1245,7 @@
         "total": 12,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 5",
       "launcher_name": "Console load limit and exact Claude session name"
@@ -1239,6 +1277,7 @@
         "total": 13,
         "failed": 2
       },
+      "stuck": false,
       "problems": [
         "network preflight failed"
       ],
@@ -1272,6 +1311,7 @@
         "total": 14,
         "failed": 0
       },
+      "stuck": false,
       "problems": [],
       "owner": "Conversation 5"
     }
