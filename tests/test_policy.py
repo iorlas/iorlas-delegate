@@ -270,6 +270,22 @@ class Policy(unittest.TestCase):
             os.environ.pop("DELEGATE_POLICY_ATTEMPT", None)
             self.assertIsNotNone(policy.problem("Bash", {"command": f"kill {mine.pid}"}, False, hook=True))
 
+    def test_run_end_sweeps_only_processes_carrying_the_attempt_token(self):
+        sleeper = [sys.executable, "-c", "import time; time.sleep(30)"]
+        base = {k: v for k, v in os.environ.items() if k != "DELEGATE_POLICY_ATTEMPT"}
+        server = {**base, "DELEGATE_POLICY_ATTEMPT": "sweep1"}
+        daemon = invoke(subprocess.Popen, sleeper, env=server, start_new_session=True)
+        other = invoke(subprocess.Popen, sleeper, env={**base, "DELEGATE_POLICY_ATTEMPT": "sweep2"})
+        console = invoke(subprocess.Popen, sleeper, env={**base, "DELEGATE_DATA_DIR": "/nonexistent"}, start_new_session=True)
+        plain = invoke(subprocess.Popen, sleeper, env=base)
+        for proc in (daemon, other, console, plain):
+            self.addCleanup(proc.wait)
+            self.addCleanup(proc.kill)
+        policy.sweep("sweep1")
+        self.assertIsNotNone(daemon.wait(timeout=10))
+        for proc in (other, console, plain):
+            self.assertIsNone(proc.poll())
+
     def test_foreign_stop_is_a_denial_not_the_end_of_the_run(self):
         guard = policy.Filter(read_only=False)
         self.assertIsNone(guard(Cmd(id="a", text="kill 123")))
