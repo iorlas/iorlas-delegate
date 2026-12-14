@@ -70,12 +70,21 @@ it('keeps both quota meters visible with resets attached to their own window', a
   vi.spyOn(api, 'overview').mockResolvedValue(data);
   vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: 'test' });
   render(<App/>);
-  const quota = await screen.findByRole('link', { name: 'Codex quota' });
+  const quota = await screen.findByRole('link', { name: 'Quota' });
   expect(quota.querySelectorAll('progress')).toHaveLength(2);
-  expect(quota).toHaveTextContent('5h 62%'); expect(quota).toHaveTextContent('wk 16%');
+  expect(quota).toHaveTextContent('5 h 62%'); expect(quota).toHaveTextContent('weekly 16%');
   expect(quota.querySelectorAll('small')).toHaveLength(1);
   expect(quota.querySelectorAll('span')[1]).toHaveAttribute('title',
     expect.stringContaining(new Date(data.quota!.codex!.windows[1]!.resets_at! * 1000).toLocaleString()));
+});
+it('shows each window the API returns under its own label, for any provider', async () => {
+  vi.spyOn(api, 'overview').mockResolvedValue({ ...data, quota: { acme: { at: data.now, reached: null, windows: [
+    { label: '15 min', used: 30, resets_at: data.now + 900 }, { label: '5 h', used: 10, resets_at: null }] } } });
+  vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: 'test' });
+  render(<App/>);
+  const quota = await screen.findByRole('link', { name: 'Quota' });
+  expect(quota).toHaveTextContent('15 min 70%'); expect(quota).toHaveTextContent('5 h 90%');
+  expect(quota.querySelectorAll('span')[0]).toHaveAttribute('title', expect.stringContaining('15 min: 70% left'));
 });
 it('shares the row grid across groups, with no row notes, rules or disclosures', () => {
   const { container } = render(<ConversationGroups rows={data.rows} issues={data.issues} now={now} opened={[]}/>);

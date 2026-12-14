@@ -34,7 +34,7 @@ it('renders a labeled daily chart, cached percentages, quota and grouping contro
   expect(screen.getAllByText('unknown').length).toBeGreaterThan(0);
   expect(screen.getByText('≥ 1,700 tokens')).toBeInTheDocument();
   expect(screen.getByText('4 sessions · 1 session with unknown usage')).toBeInTheDocument();
-  expect(screen.getByRole('region', { name: 'Codex quota' })).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'Quota' })).toBeInTheDocument();
   expect(screen.getAllByRole('progressbar')[0]!).toHaveAttribute('value', '38');
   expect(screen.getByText('62% remaining')).toBeInTheDocument();
   expect(screen.getByText((_, el) => el?.textContent === 'observed 1 min ago' && el.children.length === 1)).toBeInTheDocument();
