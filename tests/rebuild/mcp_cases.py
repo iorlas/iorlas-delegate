@@ -338,14 +338,22 @@ class MCP(unittest.TestCase):
             self.assertFalse(result["isError"], result)
             self.assertIn("Live view unavailable: port busy", result["content"][0]["text"])
 
-    def test_resume_refuses_matching_finalizing_supervisor(self):
-        registry, directory = self.create(state="done")
-        registry.update(directory, supervisor=NATIVE)
-        with patch.object(self.server, "launch") as launch, patch("delegate.server.observation", return_value="matching"):
-            result = self.server.call("resume", {"session": directory.name})
-        self.assertTrue(result["isError"])
-        self.assertIn("supervisor still finalizing", result["content"][0]["text"])
-        launch.assert_not_called()
+    def test_resume_supervisor_observation_gate(self):
+        for kind, refused in (("matching", True), ("unknown", True), ("gone", False)):
+            with self.subTest(kind=kind):
+                registry, directory = self.create(state="done")
+                registry.update(directory, supervisor=NATIVE)
+                with (
+                    patch("delegate.worker.spawn", side_effect=self.spawn_fixture) as launch,
+                    patch("delegate.server.observation", return_value=kind),
+                ):
+                    result = self.server.call("resume", {"session": directory.name})
+                self.assertEqual(result["isError"], refused, result)
+                if refused:
+                    self.assertIn("supervisor still finalizing", result["content"][0]["text"])
+                    launch.assert_not_called()
+                else:
+                    launch.assert_called_once()
 
     def test_short_ids_work_for_inspect_stop_and_resume_across_parents(self):
         _, directory = self.create("parent_b")
