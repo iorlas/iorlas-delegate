@@ -20,6 +20,7 @@ from process_lock import ProcessLock
 from stream_proc import OwnedProcess, inspect_process, observe_owned
 
 from . import harnesses
+from .access import access, label
 from .jsonl import complete_records
 from .records import ProcessIdentity, Record, Session, Tokens, verification_record
 
@@ -106,10 +107,13 @@ class Request:
     harness_root: str = ""
     previous_session: str = ""
     assignment: str = ""  # first session's id; resumes inherit
+    floor: tuple[int, ...] = ()  # access of the first launch; no later attempt may be weaker
 
     def __post_init__(self) -> None:
         if self.harness == "codex" and (not self.write or self.role in ("scout", "think")):
             object.__setattr__(self, "sandbox", "read-only")
+        if self.harness and not self.floor:
+            object.__setattr__(self, "floor", access(self.harness, self.write, self.sandbox))
 
 
 def identity(pid: int) -> ProcessIdentity:
@@ -179,7 +183,7 @@ class Registry:
                 "host_session_id": os.environ.get("CLAUDE_CODE_HOST_SESSION_ID"),
                 "host": host_kind(),
                 "state": "launching",
-                "sandbox": request.sandbox if request.harness == "codex" else "",
+                "sandbox": label(request.harness, request.write, request.sandbox),
                 "created_at": time.time(),
                 "started_at": None,
                 "ended_at": None,
