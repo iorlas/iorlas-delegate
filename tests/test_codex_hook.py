@@ -102,8 +102,6 @@ class CodexHook(unittest.TestCase):
                             env={},
                             resume=resume,
                             access_policy=extras.get("access_policy"),
-                            access=extras.get("access", []),
-                            settings=extras.get("settings", ""),
                         )
                     )
                     self.assertIn("features.hooks=true", spec.argv)

@@ -79,8 +79,6 @@ def main():
                     env=dict(os.environ),
                     resume=ref,
                     access_policy=extras.get("access_policy"),
-                    access=extras.get("access", []),
-                    settings=extras.get("settings", ""),
                 )
             )
             if "features.hooks=true" not in spec.argv:

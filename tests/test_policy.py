@@ -76,7 +76,7 @@ class Policy(unittest.TestCase):
         self.assertEqual(access.approval, "never")
         self.assertTrue(access.ignore_rules)
         self.assertTrue(access.ignore_user_config)
-        self.assertEqual(policy.inputs(read)["access"], ["--skip-git-repo-check"])  # a scout in a non-git cwd must start
+        self.assertTrue(access.skip_git_repo_check)  # a scout in a non-git cwd must start
         write = Request("codex", "", "", ".", "", write=True)
         write_access = policy.inputs(write)["access_policy"]
         if not (isinstance(write_access, CodexAccess)):
@@ -89,10 +89,26 @@ class Policy(unittest.TestCase):
             raise AssertionError
         self.assertIs(sandboxed.network, False)
         claude = Request("claude", "", "", ".", "/sessions/s1/brief.txt")
-        settings = json.loads(policy.inputs(claude)["settings"])
-        self.assertIn("PreToolUse", settings["hooks"])
-        # --restricted file tools must still reach the saved brief named by the reread pin
-        self.assertEqual(settings["permissions"]["additionalDirectories"], ["/sessions/s1"])
+        extras = policy.inputs(claude)
+        self.assertEqual(extras["read_roots"], ("/sessions/s1",))
+        access = extras["access_policy"]
+        self.assertIsInstance(access, agent.ClaudeAccess)
+        if not isinstance(access, agent.ClaudeAccess) or access.policy_hook is None:
+            raise AssertionError
+        self.assertEqual(access.policy_hook.command, (sys.executable, policy.__file__, "--read-only"))
+
+    def test_claude_hook_and_brief_directory_reach_launch_settings(self):
+        for write in (False, True):
+            for resume in (None, "saved-ref"):
+                request = Request("claude", "", "", ".", "/sessions/s1/brief.txt", write=write, resume=resume)
+                harness = harnesses.ADAPTERS["claude"].make({})
+                self.addCleanup(harness.cleanup)
+                spec = worker.launch_spec(harness, request, {"attempt_id": "12345678123456781234567812345678"}, {}, "claude", "brief")
+                settings = json.loads(spec.argv[spec.argv.index("--settings") + 1])
+                hook = settings["hooks"]["PreToolUse"][0]["hooks"][0]
+                self.assertIn(policy.__file__, hook["command"])
+                self.assertEqual("--read-only" in hook["command"], not write)
+                self.assertEqual(settings["permissions"]["additionalDirectories"], ["/sessions/s1"])
 
     def test_codex_role_access_reaches_new_and_resumed_launches(self):
         for mode, build_sandbox in (("open", "danger-full-access"), ("sandboxed", "workspace-write")):

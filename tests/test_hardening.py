@@ -7,12 +7,13 @@ import unittest
 import uuid
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import hermetic  # noqa: F401
 from any_agent.command import CommandReason
 from any_agent.events import Cmd, CmdEnd
 
-from delegate import console, evidence, harnesses, worker
+from delegate import console, evidence, harnesses, policy, worker
 from delegate.activity import redact
 from delegate.registry import Registry, Request
 
@@ -88,7 +89,10 @@ class Hardening(unittest.TestCase):
         for resume in (None, "original-vendor-reference"):
             harness = harnesses.ADAPTERS["claude"].make({})
             self.addCleanup(harness.cleanup)
-            spec = worker.launch_spec(harness, replace(request, resume=resume), state, {}, "claude", "task")
+            with patch.object(harness, "launch_spec", wraps=harness.launch_spec) as launch:
+                spec = worker.launch_spec(harness, replace(request, resume=resume), state, {}, "claude", "task")
+            self.assertEqual(launch.call_args.args[0].session, attempt)
+            self.assertEqual(launch.call_args.args[0].system, policy.brief_instruction(request.brief))
             if resume:
                 self.assertNotIn("--session-id", spec.argv)
                 self.assertEqual(spec.argv[spec.argv.index("--resume") + 1], resume)
