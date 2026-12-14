@@ -20,6 +20,7 @@ from .jsonl import complete_records
 from .launcher import launcher_name
 from .records import ActivitySummary, ConsoleRow, Counts, HistoryPage, Overview, Spend, SpendGroup, SpendRow
 from .registry import Record, Registry, Session, owner_label, token_counts, usage
+from .watch import is_stuck
 
 ACTIVE = {"running", "launching", "queued", "verifying"}
 DAY = 86400
@@ -271,6 +272,7 @@ class Data:
             "owner": raw.get("owner") or None,
             "title": title,
             "stop_requested": bool(raw.get("stop_requested")),
+            "stuck": is_stuck(raw),
             "last_activity_at": summary["last_activity_at"] or raw.get("started_at") or raw["created_at"],
             "usage_incomplete": raw.get("usage_incomplete"),
             "tokens": {key: tokens.get(key) for key in ("in", "cached", "out")} if any(v is not None for v in tokens.values()) else None,

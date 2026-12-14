@@ -332,6 +332,7 @@ class Console(unittest.TestCase):
             "verification_text",
             "owner",
             "stop_requested",
+            "stuck",
             "last_activity_at",
             "tokens",
             "usage_incomplete",

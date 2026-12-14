@@ -23,7 +23,7 @@ The React console (console/, built to console/dist, committed) is the only clien
     seven days. No extra finished rows for unread or attention state. Combined newest first.
     Row fields include `launcher_name` (nullable exact host conversation title), `session_id, parent_id, owner, owner_label,
     title, state, host, harness, model, actual_model, harness_version, harness_update, requested, effort, role, created_at,
-    started_at, ended_at, stop_requested, last_activity_at, tokens, usage_incomplete, commands, problems`.
+    started_at, ended_at, stop_requested, stuck (bool), last_activity_at, tokens, usage_incomplete, commands, problems`.
   - `parent_id` is the full launching conversation scope, never a worker ID; `unscoped` is unidentified.
     `owner` is the nullable caller-supplied conversation name; `owner_label` includes generated fallbacks.
     Group by full launcher ID. `launcher_name` resolves at read time: Claude's last matching `custom-title` record from
