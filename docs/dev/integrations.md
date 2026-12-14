@@ -70,7 +70,7 @@ The adapter uses `--no-approve`, disables extensions/MCP/skills/prompt templates
 adding bash/edit/write for build. Project trust and these tool lists are not isolation. The role contract is unchanged.
 The factory broadens shelf's Tool-only policy event gate to include Cmd events, so bash and file-tool starts both reach delegate's
 after-the-fact stream filter. Pi tool arguments remain JSON in activity; policy extracts only their path, not content or search patterns.
-As for Codex, command text findings record problems; actual secret-path arguments and foreign-process kills request stop.
+As for Codex, command text findings record problems; an actual secret-path argument requests stop; a foreign-process kill is unverifiable after the fact and is not observed.
 File edits are observations, not grounds to terminate. Reads may already have happened when a tool event is observed.
 Final file/ref snapshots still apply. Fresh/resumed launches retain the same access and role; native JSONL transcript lookup,
 settlement and usage accounting are owned by shelf.
@@ -218,14 +218,16 @@ Role semantics remain independent of sandbox mode. Pre-execution denials let the
 `policy.stream_policy`, selected by `worker.run_attempt` for Codex and Pi, runs
 after the command has already run: every read-only-filter finding, including redirection, substitution, unknown commands and write verbs,
 only records a problem and never ends the run. Git-write text findings likewise only record after execution, including for build.
-After-the-fact stops require an actual secret-path argument or a foreign-process kill. Verified file changes record problems and leave state
+After-the-fact stops require an actual secret-path argument. Verified file changes record problems and leave state
 and outcome unchanged. Signals go through stream-proc only; text filters are accident filters, not isolation or guaranteed prevention.
 
 `any_shell_policy.read_only_check` returns fatal/unclassified/ok for pre-execution authorization. Heredoc bodies and quoted
 comparison operators are data. Executable substitutions are recursively checked with the same classifier. Assignments, shell keywords, case arms and bare
 globs are removed before classification; commands inside those constructs are still checked. The stream path records all non-ok results.
 Any-agent gates Codex's callback to `Cmd` events; file-change `Tool` events do not reach it. Tool reports alone are not verified writes.
-Read-only hard stops preserve reason `read_only`; build hard stops retain `secrets` or `policy` for foreign-process kills.
+Read-only hard stops preserve reason `read_only`; build hard stops retain `secrets`.
+Foreign-process kills are denied only by the pre-execution hooks (a recoverable denial, never a stop). `kill PID` passes when
+the target's environment (`ps eww`) carries this attempt's `DELEGATE_POLICY_ATTEMPT`, which daemons inherit; `$!`/`%N` jobs pass; `pkill`/`killall` are refused.
 
 `git.snapshot` owns before/after observations. It retains cwd HEAD/branch metadata and, for non-write runs, uses
 `git status --porcelain=v1 -z --untracked-files=all` scoped to cwd, with optional index locking disabled. Dirty paths include mtime/size

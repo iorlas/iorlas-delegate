@@ -1,6 +1,7 @@
 """Retained worker policy invariants, independent of the retired route contract."""
 
 import json
+import os
 import subprocess
 import sys
 import unittest
@@ -87,8 +88,11 @@ class Policy(unittest.TestCase):
         if not isinstance(sandboxed, CodexAccess):
             raise AssertionError
         self.assertIs(sandboxed.network, False)
-        claude = Request("claude", "", "", ".", "")
-        self.assertIn("PreToolUse", json.loads(policy.inputs(claude)["settings"])["hooks"])
+        claude = Request("claude", "", "", ".", "/sessions/s1/brief.txt")
+        settings = json.loads(policy.inputs(claude)["settings"])
+        self.assertIn("PreToolUse", settings["hooks"])
+        # --restricted file tools must still reach the saved brief named by the reread pin
+        self.assertEqual(settings["permissions"]["additionalDirectories"], ["/sessions/s1"])
 
     def test_codex_role_access_reaches_new_and_resumed_launches(self):
         for mode, build_sandbox in (("open", "danger-full-access"), ("sandboxed", "workspace-write")):
@@ -163,10 +167,7 @@ class Policy(unittest.TestCase):
             directory = registry.create(request)
         request = replace(request, harness_root=str(directory / "harness"))
         sink = worker.ActivitySink(registry, directory, "a", 10000)
-        for command, reason, detail in (
-            ("kill 123", "read_only", "cannot stop processes this worker did not start"),
-            ("cat ~/.ssh/config", "read_only", ".ssh"),
-        ):
+        for command, reason, detail in (("cat ~/.ssh/config", "read_only", ".ssh"),):
 
             def run(
                 harness: agent.Harness,
@@ -249,18 +250,44 @@ class Policy(unittest.TestCase):
 
     def test_worker_cannot_stop_other_workers(self):
         for command in ("kill 123", "pkill server", "killall python", "FOO=1 kill 123"):
-            self.assertTrue(policy.problem("Bash", {"command": command}, False))
-        self.assertIsNone(policy.problem("Bash", {"command": "kill $!"}, False))
+            self.assertTrue(policy.problem("Bash", {"command": command}, False, hook=True))
+        self.assertIsNone(policy.problem("Bash", {"command": "kill $!"}, False, hook=True))
+
+    def test_worker_stops_its_own_daemon_but_not_a_foreign_process(self):
+        env = {**os.environ, "DELEGATE_POLICY_ATTEMPT": "attempt1"}
+        mine = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], env=env, start_new_session=True)
+        theirs = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], env={**env, "DELEGATE_POLICY_ATTEMPT": "attempt2"})
+        self.addCleanup(mine.wait)
+        self.addCleanup(theirs.wait)
+        self.addCleanup(theirs.terminate)
+        self.addCleanup(mine.terminate)
+        with patch.dict(os.environ, {"DELEGATE_POLICY_ATTEMPT": "attempt1"}):
+            self.assertIsNone(policy.problem("Bash", {"command": f"kill -9 {mine.pid}"}, False, hook=True))
+            hit = policy.problem("Bash", {"command": f"kill {theirs.pid}"}, False, hook=True)
+            self.assertEqual(hit and hit.detail, "cannot stop processes this worker did not start")
+            self.assertIsNotNone(policy.problem("Bash", {"command": f"kill {mine.pid} {theirs.pid}"}, False, hook=True))
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("DELEGATE_POLICY_ATTEMPT", None)
+            self.assertIsNotNone(policy.problem("Bash", {"command": f"kill {mine.pid}"}, False, hook=True))
+
+    def test_foreign_stop_is_a_denial_not_the_end_of_the_run(self):
+        guard = policy.Filter(read_only=False)
+        self.assertIsNone(guard(Cmd(id="a", text="kill 123")))
+        self.assertIsNone(guard.hit)
+        for read_only in (True, False):
+            guard = policy.Filter(read_only=read_only, after_fact=True)
+            self.assertIsNone(guard(Cmd(id="a", text="pkill server")))
+            self.assertIsNone(guard.hit)
 
     def test_wrapped_foreign_kills_precede_read_only_classification(self):
         for command in ("sudo kill 123", 'echo "$(kill 123)"', "sh -c 'kill 123'"):
             for read_only in (True, False):
                 with patch("delegate.policy.read_only_check", side_effect=AssertionError("ownership must run first")):
-                    hit = policy.problem("Bash", {"command": command}, read_only)
+                    hit = policy.problem("Bash", {"command": command}, read_only, hook=True)
                 if hit is None:
                     raise AssertionError
                 self.assertEqual(hit.detail, "cannot stop processes this worker did not start")
-        self.assertIsNone(policy.problem("Bash", {"command": "env FOO=1 kill $!"}, False))
+        self.assertIsNone(policy.problem("Bash", {"command": "env FOO=1 kill $!"}, False, hook=True))
 
     def test_unparsable_shell_is_denied_before_execution_for_every_role(self):
         for read_only in (True, False):
@@ -404,7 +431,7 @@ class Policy(unittest.TestCase):
             self.assertIsNone(guard.hit)
             self.assertTrue(guard.findings)
             self.assertIsNotNone(policy.problem("Bash", {"command": command}, True))
-        for command in ("kill 123", "echo $(kill 123)", "python3 -V; cat ~/.ssh/config", "echo $(cat ~/.ssh/config)"):
+        for command in ("python3 -V; cat ~/.ssh/config", "echo $(cat ~/.ssh/config)"):
             guard = policy.Filter(read_only=True, after_fact=True)
             self.assertIsNotNone(guard(Cmd(id="a", text=command)), command)
             if guard.hit is None:

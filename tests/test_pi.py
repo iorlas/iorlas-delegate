@@ -176,7 +176,7 @@ class Pi(unittest.TestCase):
                     ("bash", {"command": "touch project-file"}, False),
                     ("write", {"path": "report.txt", "content": secret}, False),
                     ("grep", {"path": ".", "pattern": secret}, False),
-                    ("bash", {"command": "kill 123"}, True),
+                    ("bash", {"command": "kill 123"}, False),
                     ("bash", {"command": "cat " + secret}, True),
                     ("read", {"path": secret}, True),
                 )
