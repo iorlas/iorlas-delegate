@@ -1,10 +1,8 @@
 """Delegate-owned accident filters and harness access choices."""
 
-import json
 import os
 import posixpath
 import re
-import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -15,7 +13,7 @@ if __package__ in (None, ""):
     __import__("delegate")
 
 import any_agent as agent
-from any_agent.policy_hook import PolicyHook, deny, hook_input
+from any_agent.policy_hook import HookCall, PolicyHook, deny, hook_input
 from any_shell_policy import git_write, parse, read_only_check, shell_text
 from stream_proc import stop_pid
 
@@ -118,18 +116,16 @@ RULES = (
 )
 
 
-def problem(tool: str | None, inputs: dict[str, object], read_only: bool, hook: bool = False) -> agent.Outcome | None:
-    """`hook`: the pre-execution filter, the only place a stop request is checkable and a denial recoverable."""
-    fields = ("command",) if tool == "Bash" else ("file_path", "path")
-    values = [str(inputs.get(k) or "") for k in fields]
-    hit = next((hit for value in values if (hit := secret_hit(value if tool == "Bash" else "cat " + shlex.quote(value)))), None)
+def problem(call: HookCall, read_only: bool, hook: bool = False) -> agent.Outcome | None:
+    """Only pre-execution hooks can check process ownership and recoverably deny writes."""
+    hit = secret_hit(call.command) if call.tool == "shell" else next((hit for path in call.paths if (hit := _secret_path(path, ""))), None)
     if hit:
         return agent.Outcome("read_only" if read_only else "secrets", hit, "ours")
-    if hook and tool == "Bash" and (why := foreign_process(str(inputs.get("command") or ""))):
-        return agent.Outcome("read_only" if read_only else "policy", why, "ours")
-    if tool == "Bash" and (why := command_problem(str(inputs.get("command") or ""), read_only)):
-        return agent.Outcome("read_only" if read_only else "policy", why, "ours")
-    if read_only and tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
+    if call.tool == "shell":
+        why = foreign_process(call.command) if hook else None
+        if why := why or command_problem(call.command, read_only):
+            return agent.Outcome("read_only" if read_only else "policy", why, "ours")
+    if read_only and call.name in ("edit", "write"):
         return agent.Outcome("read_only", "read-only step", "ours")
     return None
 
@@ -143,21 +139,9 @@ def command_problem(cmd: str, read_only: bool) -> str | None:
     return git_write(cmd)
 
 
-def tool_path(arg: str | None) -> str:
-    """PI preserves JSON arguments: inspect the path, never replacement text or search patterns."""
-    try:
-        value = json.loads(arg or "")
-    except ValueError:
-        return arg or ""
-    if isinstance(value, dict):
-        path = value.get("path", "")
-        return path if isinstance(path, str) else ""
-    return arg or ""
-
-
 def stream_policy(event: object, read_only: bool = False, findings: list[str] | None = None) -> agent.Outcome | None:
     """After execution, text findings are evidence to record, never reasons to terminate."""
-    if isinstance(event, agent.events.Cmd):
+    if isinstance(event, (agent.events.Cmd, agent.events.CmdEnd)):
         if hit := secret_hit(event.text):
             return agent.Outcome("read_only" if read_only else "secrets", hit, "ours")
         check = read_only_check(event.text) if read_only else None
@@ -165,10 +149,10 @@ def stream_policy(event: object, read_only: bool = False, findings: list[str] | 
         details = [f"`{word}` is not a reading command" for word in check.words] if check and check.words else [detail]
         for detail in details:
             record_finding(findings, detail)
-    if isinstance(event, agent.events.Tool):
-        if hit := secret_hit("cat " + shlex.quote(tool_path(event.arg))):
+    if isinstance(event, (agent.events.Tool, agent.events.ToolEnd)):
+        if hit := next((hit for path in event.paths if (hit := _secret_path(path, ""))), None):
             return agent.Outcome("read_only" if read_only else "secrets", hit, "ours")
-        if read_only and event.name in ("edit", "write", "Edit", "Write", "MultiEdit", "NotebookEdit"):
+        if read_only and event.name in ("edit", "write"):
             record_finding(findings, "reported file edit in read-only role")
     return None
 
@@ -193,10 +177,10 @@ class Filter:
     def __call__(self, event: object) -> str | None:
         if self.after_fact:
             hit = stream_policy(event, self.read_only, self.findings)
-        elif isinstance(event, agent.events.Cmd):
-            hit = problem("Bash", {"command": event.text}, self.read_only)
-        elif isinstance(event, agent.events.Tool):
-            hit = problem("Edit" if event.name == "edit" else event.name, {"path": event.arg}, self.read_only)
+        elif isinstance(event, (agent.events.Cmd, agent.events.CmdEnd)):
+            hit = problem(HookCall(tool="shell", command=event.text, name="shell"), self.read_only)
+        elif isinstance(event, (agent.events.Tool, agent.events.ToolEnd)):
+            hit = problem(HookCall(tool="file", command="", paths=event.paths, name=event.name), self.read_only)
         else:
             hit = None
         if hit and self.hit is None:
@@ -277,7 +261,7 @@ def codex_problem(raw: str, read_only: bool) -> str | None:
             return why
         check = read_only_check(call.command) if read_only else None
         return check.detail if check and check.kind == "fatal" else None
-    if call.tool == "patch" and read_only:
+    if call.name in ("edit", "write") and read_only:
         return "read-only step"
     return next((hit for path in call.paths if (hit := _secret_path(path, ""))), None)
 
@@ -301,14 +285,13 @@ def main():
     raw = ""
     try:
         raw = sys.stdin.read()
-        data = json.loads(raw)
-        why = problem(data.get("tool_name"), data.get("tool_input") or {}, "--read-only" in sys.argv, hook=True)
+        why = problem(hook_input(raw), "--read-only" in sys.argv, hook=True)
     except (ValueError, TypeError, AttributeError):
         why = agent.Outcome("policy", "invalid hook input", "ours")
     if why:
         policy_blocks.record(raw, why.reason)
-        print("blocked by delegate: " + ("secret path: " if why.reason == "secrets" else "") + why.detail, file=sys.stderr)
-    return 2 if why else 0
+        print(deny("blocked by delegate: " + ("secret path: " if why.reason == "secrets" else "") + why.detail))
+    return 0
 
 
 if __name__ == "__main__":

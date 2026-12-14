@@ -7,12 +7,6 @@ from pathlib import Path
 import any_agent as agent
 from any_agent.readiness import Readiness, readiness
 
-
-class ObservedPi(agent.PiHarness):
-    # Keep observing both Tool and Cmd until shelf normalizes the event gate.
-    secret_event: type = object
-
-
 # Vendor facts the protection code consumes: config directories, credential file, project instruction files, token formats.
 CONFIG_DIRS = (".codex", ".claude", ".opencode")
 AUTH_FILE_RE = r"\.codex/auth\.json"
@@ -30,7 +24,7 @@ class Adapter:
     def make(self, env: Mapping[str, str], root: Path | None = None) -> agent.Harness:
         if self.profile is not None:
             return agent.OpenCodeHarness(self.profile, root=root, env=env)
-        return (ObservedPi if self.cli is agent.PiHarness else self.cli)(env=env)
+        return self.cli(env=env)
 
     def ready(self, model: str, env: dict[str, str]) -> tuple[bool, str, Readiness]:
         evidence = readiness(self.make(env), env, model=model)

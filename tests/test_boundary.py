@@ -12,14 +12,11 @@ EXEMPT = {"harnesses.py"}  # the modules that legitimately know vendors
 VENDOR = re.compile(r"\b(?:codex|claude|pi|opencode|deepseek|grok|zai)\b|\bgpt-|\bclaude-", re.IGNORECASE)
 BRANCH = re.compile(r"\bharness\s*(?:==|!=|in\b|not in\b)")
 KNOWN_LEAKS = {
-    "console.py": 3,
-    "launcher.py": 4,
     "policy.py": 7,
-    "quota.py": 2,
-    "registry.py": 3,
+    "registry.py": 1,
     "routing.py": 2,
     "upgrade.py": 1,
-    "worker.py": 4,
+    "worker.py": 1,
 }  # lower, never raise: vendor literals and harness branches left per module
 
 

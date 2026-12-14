@@ -14,6 +14,7 @@ import any_agent as agent
 import hermetic  # noqa: F401
 from any_agent import CodexAccess
 from any_agent.events import Cmd, HarnessEvent, Msg, Tool
+from any_agent.policy_hook import hook_input
 from any_agent.readiness import Readiness
 from any_agent.supervisor import LiveSink
 from any_shell_policy import git_write
@@ -22,6 +23,10 @@ from delegate import harnesses, policy, routing, worker
 from delegate.policy import secret_hit
 from delegate.process import invoke
 from delegate.registry import Record, Request
+
+
+def call(tool: str, inputs: dict[str, object]):
+    return hook_input(json.dumps({"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": inputs}))
 
 
 class Policy(unittest.TestCase):
@@ -46,15 +51,16 @@ class Policy(unittest.TestCase):
             run = invoke(
                 subprocess.run,
                 [sys.executable, policy.__file__, "--read-only"],
-                input=json.dumps({"tool_name": tool, "tool_input": inputs}),
+                input=json.dumps({"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": inputs}),
                 text=True,
                 capture_output=True,
             )
-            self.assertEqual(run.returncode, 2, run.stderr)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual(json.loads(run.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
         run = invoke(
             subprocess.run,
             [sys.executable, policy.__file__],
-            input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "touch file"}}),
+            input=json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "touch file"}}),
             text=True,
             capture_output=True,
         )
@@ -157,7 +163,12 @@ class Policy(unittest.TestCase):
             ):
                 with self.subTest(command=command):
                     self.assertIsNone(secret_hit(command))
-                    self.assertIsNone(policy.problem("Bash", {"command": command}, False))
+                    self.assertIsNone(
+                        policy.problem(
+                            call("Bash", {"command": command}),
+                            False,
+                        )
+                    )
             for command in (
                 f"cat {path}",
                 f"cp x {path}/y",
@@ -168,9 +179,24 @@ class Policy(unittest.TestCase):
             ):
                 with self.subTest(command=command):
                     self.assertTrue(secret_hit(command))
-        self.assertIsNone(policy.problem("Grep", {"pattern": ".ssh", "path": "src"}, False))
-        self.assertTrue(policy.problem("Read", {"file_path": "/r/.env"}, False))
-        self.assertTrue(policy.problem("Read", {"file_path": "/r/with spaces/.env"}, False))
+        self.assertIsNone(
+            policy.problem(
+                call("Grep", {"pattern": ".ssh", "path": "src"}),
+                False,
+            )
+        )
+        self.assertTrue(
+            policy.problem(
+                call("Read", {"file_path": "/r/.env"}),
+                False,
+            )
+        )
+        self.assertTrue(
+            policy.problem(
+                call("Read", {"file_path": "/r/with spaces/.env"}),
+                False,
+            )
+        )
         for command in ('cat "/r/with spaces/.env"', "echo x <~/.ssh/config", "echo x >~/.ssh/config"):
             self.assertTrue(secret_hit(command), command)
 
@@ -226,7 +252,10 @@ class Policy(unittest.TestCase):
                 policy: Callable[[HarnessEvent], str | None],
                 checked: list[bool] = checked,
             ):
-                self.assertEqual(harness.secret_event, Cmd)
+                self.assertIsInstance(harness.secret_event, tuple)
+                if not isinstance(harness.secret_event, tuple):
+                    raise AssertionError("expected command and file observations")
+                self.assertIn(Cmd, harness.secret_event)
                 commands = ("cat README.md", "touch project-file", "git push", "cat ~/" + ".s" + "sh/private-key")
                 for command in commands:
                     supervisor = agent.Supervisor(harness, policy=policy)
@@ -266,8 +295,20 @@ class Policy(unittest.TestCase):
 
     def test_worker_cannot_stop_other_workers(self):
         for command in ("kill 123", "pkill server", "killall python", "FOO=1 kill 123"):
-            self.assertTrue(policy.problem("Bash", {"command": command}, False, hook=True))
-        self.assertIsNone(policy.problem("Bash", {"command": "kill $!"}, False, hook=True))
+            self.assertTrue(
+                policy.problem(
+                    call("Bash", {"command": command}),
+                    False,
+                    hook=True,
+                )
+            )
+        self.assertIsNone(
+            policy.problem(
+                call("Bash", {"command": "kill $!"}),
+                False,
+                hook=True,
+            )
+        )
 
     def test_worker_stops_its_own_daemon_but_not_a_foreign_process(self):
         env = {**os.environ, "DELEGATE_POLICY_ATTEMPT": "attempt1"}
@@ -278,13 +319,35 @@ class Policy(unittest.TestCase):
         self.addCleanup(theirs.terminate)
         self.addCleanup(mine.terminate)
         with patch.dict(os.environ, {"DELEGATE_POLICY_ATTEMPT": "attempt1"}):
-            self.assertIsNone(policy.problem("Bash", {"command": f"kill -9 {mine.pid}"}, False, hook=True))
-            hit = policy.problem("Bash", {"command": f"kill {theirs.pid}"}, False, hook=True)
+            self.assertIsNone(
+                policy.problem(
+                    call("Bash", {"command": f"kill -9 {mine.pid}"}),
+                    False,
+                    hook=True,
+                )
+            )
+            hit = policy.problem(
+                call("Bash", {"command": f"kill {theirs.pid}"}),
+                False,
+                hook=True,
+            )
             self.assertEqual(hit and hit.detail, "cannot stop processes this worker did not start")
-            self.assertIsNotNone(policy.problem("Bash", {"command": f"kill {mine.pid} {theirs.pid}"}, False, hook=True))
+            self.assertIsNotNone(
+                policy.problem(
+                    call("Bash", {"command": f"kill {mine.pid} {theirs.pid}"}),
+                    False,
+                    hook=True,
+                )
+            )
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("DELEGATE_POLICY_ATTEMPT", None)
-            self.assertIsNotNone(policy.problem("Bash", {"command": f"kill {mine.pid}"}, False, hook=True))
+            self.assertIsNotNone(
+                policy.problem(
+                    call("Bash", {"command": f"kill {mine.pid}"}),
+                    False,
+                    hook=True,
+                )
+            )
 
     def test_run_end_sweeps_only_processes_carrying_the_attempt_token(self):
         sleeper = [sys.executable, "-c", "import time; time.sleep(30)"]
@@ -315,15 +378,28 @@ class Policy(unittest.TestCase):
         for command in ("sudo kill 123", 'echo "$(kill 123)"', "sh -c 'kill 123'"):
             for read_only in (True, False):
                 with patch("delegate.policy.read_only_check", side_effect=AssertionError("ownership must run first")):
-                    hit = policy.problem("Bash", {"command": command}, read_only, hook=True)
+                    hit = policy.problem(
+                        call("Bash", {"command": command}),
+                        read_only,
+                        hook=True,
+                    )
                 if hit is None:
                     raise AssertionError
                 self.assertEqual(hit.detail, "cannot stop processes this worker did not start")
-        self.assertIsNone(policy.problem("Bash", {"command": "env FOO=1 kill $!"}, False, hook=True))
+        self.assertIsNone(
+            policy.problem(
+                call("Bash", {"command": "env FOO=1 kill $!"}),
+                False,
+                hook=True,
+            )
+        )
 
     def test_unparsable_shell_is_denied_before_execution_for_every_role(self):
         for read_only in (True, False):
-            hit = policy.problem("Bash", {"command": "echo 'unterminated"}, read_only)
+            hit = policy.problem(
+                call("Bash", {"command": "echo 'unterminated"}),
+                read_only,
+            )
             if hit is None:
                 raise AssertionError
             self.assertEqual(hit.detail, "unparsable command")
@@ -444,7 +520,7 @@ class Policy(unittest.TestCase):
 
     def test_stream_findings_never_stop_and_prechecks_stay_strict(self):
         for command in ("python3 -c 'print(42)'", "node -e 'console.log(42)'"):
-            self.assertIsNotNone(policy.problem("Bash", {"command": command}, True))
+            self.assertIsNotNone(policy.problem(call("Bash", {"command": command}), True))
             for after_fact in (False, True):
                 guard = policy.Filter(read_only=True, after_fact=after_fact)
                 self.assertEqual(guard(Cmd(id="a", text=command)) is None, after_fact)
@@ -462,7 +538,7 @@ class Policy(unittest.TestCase):
             self.assertIsNone(guard(Cmd(id="a", text=command)), command)
             self.assertIsNone(guard.hit)
             self.assertTrue(guard.findings)
-            self.assertIsNotNone(policy.problem("Bash", {"command": command}, True))
+            self.assertIsNotNone(policy.problem(call("Bash", {"command": command}), True))
         for command in ("python3 -V; cat ~/.ssh/config", "echo $(cat ~/.ssh/config)"):
             guard = policy.Filter(read_only=True, after_fact=True)
             self.assertIsNotNone(guard(Cmd(id="a", text=command)), command)
