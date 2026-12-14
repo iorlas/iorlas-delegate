@@ -48,8 +48,8 @@ it('names models, states, owners and reasons without exposing a session ID as th
   expect(modelDisplay('gpt-6.1-sol', 'codex')).toBe('GPT-6.1 Sol · Codex');
   expect(modelLabel({ actual_model: 'gpt-6.1-sol', model: 'sol', harness: 'codex', requested: 'sol' }))
     .toBe('GPT-6.1 Sol · Codex · asked Sol');
-  expect(stateLabel({ state: 'done', problems: ['note'] })).toBe('Finished with notes');
-  expect(stateLabel({ state: 'running', problems: [] })).toBe('Working');
+  expect(stateLabel({ state: 'done', problems: ['note'], stuck: false })).toBe('Finished with notes');
+  expect(stateLabel({ state: 'running', problems: [], stuck: false })).toBe('Working');
   expect(reasonLabel('denied')).toBe('A command was blocked by its permission settings.');
   expect(reasonLabel('unclassified')).toBe('The command could not be categorized.');
   expect(sessionTitle({ title: '' })).toBe('Untitled session');

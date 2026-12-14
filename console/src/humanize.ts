@@ -48,8 +48,8 @@ const states: Record<SessionRow['state'], string> = {
   interrupted: 'Interrupted', unknown: 'Completion unknown',
 };
 export const stateWord = (state: SessionRow['state']) => states[state]!;
-export const stateLabel = (row: Pick<SessionRow, 'state' | 'problems'>) =>
-  row.state === 'done' && row.problems.length ? 'Finished with notes' : stateWord(row.state);
+export const stateLabel = ({ state, problems, stuck }: Pick<SessionRow, 'state' | 'problems' | 'stuck'>) => state === 'running' && stuck
+  ? 'Stuck' : state === 'done' && problems.length ? 'Finished with notes' : stateWord(state);
 export const stateTone = (row: Pick<SessionRow, 'state' | 'problems'>) =>
   row.state === 'running' || row.state === 'launching' ? 'accent' : row.state === 'failed' ? 'bad'
     : row.state === 'done' && !row.problems.length ? 'ok' : row.state === 'stopped' ? 'dim' : 'warn';

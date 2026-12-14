@@ -194,8 +194,8 @@ class Server:
         with _MUTEX, scoped.lock(directory):
             current = scoped.read(directory, "state.json")
             supervisor = current.get("supervisor") or current.get("launcher")
-            if supervisor and observation(supervisor) == "matching":
-                raise ValueError("supervisor still finalizing; wait before resume")
+            if supervisor and observation(supervisor) not in ("gone", "different_process"):
+                raise ValueError("supervisor still finalizing or identity unknown; wait before resume")
             if current.get("verifier_survivors") or any(
                 current.get(k) and observation(current[k]) not in ("gone", "different_process") for k in ("worker", "verifier")
             ):

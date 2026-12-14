@@ -4,6 +4,7 @@ import App, { OverviewPage } from './App';
 import { SessionView } from './SessionView';
 import { ConversationGroups } from './components';
 import { attention, live, recent } from './model';
+import { stateLabel } from './humanize';
 import { api } from './api';
 import raw from '../fixtures/overview.json';
 import detail from '../fixtures/session.json';
@@ -20,6 +21,13 @@ it.each(['launching', 'running', 'done', 'failed', 'stopped', 'interrupted', 'un
       || live(row) && (denied || silent) || state === 'done' && denied);
   }
   expect(attention({ ...session, state, last_activity_at: null }, now).silence).toBe(0);
+});
+it.each([
+  ['running', true, true, 'Stuck'], ['running', false, false, 'Working'], ['done', true, false, 'Finished'],
+] as const)('stuck=%s on %s session: attention %s, label %s', (state, stuck, review, label) => {
+  const row: SessionRow = { ...session, state, stuck, last_activity_at: now - 1, commands: { total: 0, failed: 0 }, problems: [] };
+  expect(attention(row, now, [], [row.session_id]).review).toBe(review);
+  expect(stateLabel(row)).toBe(label);
 });
 it('counts overlapping attention once and preserves stable tiers through polls', () => {
   const rows = data.rows.slice(0, 7), running = rows.filter(live);
