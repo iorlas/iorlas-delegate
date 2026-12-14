@@ -228,6 +228,8 @@ Any-agent gates Codex's callback to `Cmd` events; file-change `Tool` events do n
 Read-only hard stops preserve reason `read_only`; build hard stops retain `secrets`.
 Foreign-process kills are denied only by the pre-execution hooks (a recoverable denial, never a stop). `kill PID` passes when
 the target's environment (`ps eww`) carries this attempt's `DELEGATE_POLICY_ATTEMPT`, which daemons inherit; `$!`/`%N` jobs pass; `pkill`/`killall` are refused.
+When a run ends, `policy.sweep` stops (via stream-proc `stop_pid`, by pid) every process whose `ps eww` environment carries that attempt's
+token, so detached servers from test runs do not outlive it; the shared console server is launched from the orchestrator's environment and carries none.
 
 `git.snapshot` owns before/after observations. It retains cwd HEAD/branch metadata and, for non-write runs, uses
 `git status --porcelain=v1 -z --untracked-files=all` scoped to cwd, with optional index locking disabled. Dirty paths include mtime/size

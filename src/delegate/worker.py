@@ -219,6 +219,8 @@ def finish(
             raise
         pending.append(exc)
         return None
+    finally:
+        policy.sweep(env["DELEGATE_POLICY_ATTEMPT"])
 
 
 def execute(directory: Path) -> None:

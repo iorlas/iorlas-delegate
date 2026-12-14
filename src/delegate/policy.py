@@ -17,6 +17,7 @@ if __package__ in (None, ""):
 import any_agent as agent
 from any_agent.policy_hook import PolicyHook, deny, hook_input
 from any_shell_policy import git_write, parse, read_only_check, shell_text
+from stream_proc import stop_pid
 
 from delegate import policy_blocks
 from delegate.process import invoke
@@ -69,17 +70,32 @@ def _secret_path(word: str, cwd: str) -> str | None:
     return None
 
 
+def carries(shown: str, attempt: str) -> bool:
+    return bool(re.search(rf"(?:^|\s)DELEGATE_POLICY_ATTEMPT={re.escape(attempt)}(?:\s|$)", shown))
+
+
+def _ps(*args: str) -> str:
+    try:
+        return invoke(subprocess.run, ["ps", "eww", *args, "-o", "command="], capture_output=True, text=True, timeout=5, check=False).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
 def owned(pid: str) -> bool:
     """Daemons inherit the attempt token through their environment, even after reparenting or setsid."""
     attempt = os.environ.get("DELEGATE_POLICY_ATTEMPT")
-    if not attempt or not pid.isdigit():
-        return False
-    try:
-        argv = ["ps", "eww", "-p", pid, "-o", "command="]
-        shown = invoke(subprocess.run, argv, capture_output=True, text=True, timeout=5, check=False).stdout
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return bool(re.search(rf"(?:^|\s)DELEGATE_POLICY_ATTEMPT={re.escape(attempt)}(?:\s|$)", shown))
+    return bool(attempt and pid.isdigit() and carries(_ps("-p", pid), attempt))
+
+
+def sweep(attempt: str) -> None:
+    """At run end stop every process whose environment carries this attempt's token; the one reader is `ps eww`.
+
+    The shared console server is started from the orchestrator's environment, never a worker's, so it carries no token.
+    """
+    for line in _ps("-A", "-o", "pid=").splitlines():
+        pid, _, shown = line.strip().partition(" ")
+        if pid.isdigit() and int(pid) != os.getpid() and carries(shown, attempt):
+            stop_pid(int(pid))
 
 
 def foreign_process(text: str) -> str | None:
