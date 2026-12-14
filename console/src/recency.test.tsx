@@ -30,7 +30,8 @@ it('keeps live denials and silence actionable regardless of age or acknowledgmen
 it('baselines a fresh profile once, preserves post-baseline unread results and persists bulk opens', () => {
   vi.spyOn(Date, 'now').mockReturnValue(now * 1000);
   try {
-    const old = { ...terminal, ended_at: now - 1 }, next = { ...terminal, session_id: 'new', ended_at: now + 1 };
+    const old = { ...terminal, session_id: 'old', created_at: now - 8 * 86400, ended_at: now - 1 };
+    const next = { ...terminal, session_id: 'new', ended_at: now + 1 };
     const first = renderHook(({ rows }) => useOpened(rows), { initialProps: { rows: [old] } });
     expect(first.result.current.opened).toEqual([old.session_id]);
     expect(localStorage.getItem('delegate.baseline')).toBe(String(now));
@@ -80,7 +81,7 @@ it('caps attention at five, expands in place, and clears terminal rows while kee
   expect(container.querySelectorAll('[data-worker]')).toHaveLength(9);
 });
 it('moves expired results out of Overview while preserving searchable historical problems', () => {
-  const old = { ...terminal, ended_at: now - 86401, title: 'Yesterday failure' };
+  const old = { ...terminal, session_id: 'old', created_at: now - 8 * 86400, ended_at: now - 86401, title: 'Yesterday failure' };
   const { rerender } = render(<OverviewPage data={{ ...data, rows: [old, terminal] }} running={[]} now={now} opened={[]}/>);
   expect(screen.queryByText(old.title)).toBeNull(); expect(screen.getByText('1 new')).toBeVisible();
   rerender(<History rows={[old]} now={now} opened={[old.session_id]}/>);

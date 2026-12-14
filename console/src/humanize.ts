@@ -43,7 +43,8 @@ export const share = (part: number | null, total: number | null) =>
   percentage(part == null || total == null ? null : total > 0 ? Math.min(100, Math.max(0, part / total * 100)) : 0);
 export const speedLabel = (value: number | null) => value == null ? 'unknown' : `${exact(Math.round(value))} tokens/s`;
 const states: Record<SessionRow['state'], string> = {
-  launching: 'Starting', running: 'Working', done: 'Finished', failed: 'Failed', stopped: 'Stopped',
+  launching: 'Starting', queued: 'Queued', verifying: 'Verifying',
+  running: 'Working', done: 'Finished', failed: 'Failed', stopped: 'Stopped',
   interrupted: 'Interrupted', unknown: 'Completion unknown',
 };
 export const stateWord = (state: SessionRow['state']) => states[state]!;

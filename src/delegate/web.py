@@ -90,6 +90,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.reply(200, {"root": str(owner.registry.root), "version": ".".join(map(str, upgrade.version()))})
             elif url.path == "/api/overview":
                 self.reply(200, owner.data.overview())
+            elif url.path == "/api/history":
+                self.history(parse_qs(url.query, keep_blank_values=True))
             elif url.path == "/api/spend":
                 query = parse_qs(url.query, keep_blank_values=True).get("days", ["30"])
                 try:
@@ -108,6 +110,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.reply(404, {"error": "not found"})
         except (OSError, ValueError, RuntimeError) as exc:
             self.reply(500, {"error": str(exc)})
+
+    def history(self, query: dict[str, list[str]]) -> None:
+        offset = query.get("offset", ["0"])
+        if len(offset) != 1 or not re.fullmatch(r"[0-9]{1,9}", offset[0]):
+            self.reply(400, {"error": "invalid history offset"})
+        else:
+            self.reply(200, self.loopback.owner.data.history(int(offset[0])))
 
     def session(self, query: dict[str, list[str]]) -> None:
         session, after = query.get("id", [""]), query.get("after", ["0"])

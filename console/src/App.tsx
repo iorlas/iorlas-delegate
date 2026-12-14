@@ -62,11 +62,11 @@ export function OverviewPage({ data, running, now, opened, disconnected = false,
   data: Overview; running: SessionRow[]; now: number; opened: string[]; disconnected?: boolean; clear?: (ids: string[]) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const rows = data.rows.filter(row => live(row) || recent(row, now));
+  const rows = data.rows.filter(row => live(row) || recent(row, now) || now - row.created_at <= 7 * 86400);
   const need = rows.filter(row => attention(row, now, data.issues, opened).review)
     .sort((a, b) => attention(a, now, data.issues).tier - attention(b, now, data.issues).tier
       || b.created_at - a.created_at || a.session_id.localeCompare(b.session_id));
-  const fresh = rows.filter(row => !live(row) && !opened.includes(row.session_id)).length;
+  const fresh = rows.filter(row => recent(row, now) && !opened.includes(row.session_id)).length;
   const names = new Map(conversations(data.rows).flatMap(g => g.workers.map(row => [row.session_id, g.label] as const)));
   return <div className={`${styles.page} grid grid-cols-1 gap-6`}>
     <header className="flex flex-wrap items-center gap-2 text-sm">
@@ -87,6 +87,7 @@ export function OverviewPage({ data, running, now, opened, disconnected = false,
         now={now} opened={opened} issues={data.issues} disconnected={disconnected}/>
       {!data.rows.length && <p className="text-dim">Ask your agent to delegate a task.</p>}
     </section>
+    {data.history_omitted > 0 && <a className="text-xs text-dim" href="#/history">{data.history_omitted} older sessions</a>}
   </div>;
 }
 function QuotaBar({ data, now }: { data?: Overview; now: number }) {
@@ -176,8 +177,8 @@ export default function App() {
   useEffect(() => {
     if (state.loading) return;
     const position = saved.current.get(current.view);
+    if (main.current) main.current.scrollTop = position?.scroll ?? 0;
     if (position && main.current) {
-      main.current.scrollTop = position.scroll;
       main.current.querySelector<HTMLAnchorElement>(
         `.worker-title[href="${position.focus}"], a[href="${position.focus}"]:not(.worker-state)`
       )?.focus({ preventScroll: true });

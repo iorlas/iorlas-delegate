@@ -3,7 +3,7 @@ import {
   Square, TriangleAlert, X,
 } from 'lucide-react';
 const icons = {
-  launching: CircleDashed, running: LoaderCircle, done: Check, failed: CircleX,
+  launching: CircleDashed, running: LoaderCircle, queued: Clock, verifying: LoaderCircle, done: Check, failed: CircleX,
   stopped: Square, interrupted: CircleX, unknown: CircleX,
   quiet: Clock, denied: ShieldBan, terminal: X, info: Info, expanded: ChevronDown, collapsed: ChevronRight,
   warning: TriangleAlert, copy: Copy, external: ExternalLink,

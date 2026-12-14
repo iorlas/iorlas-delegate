@@ -32,6 +32,9 @@ async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
 export const api = {
   ping: (signal?: AbortSignal) => request<{ root: string; version: string }>('/api/ping', { signal }),
   spend: (days = 30, signal?: AbortSignal) => request<SpendData>(`/api/spend?days=${days}`, { signal }),
+  history: (offset = 0, signal?: AbortSignal) => request<{
+    rows: Overview['rows']; issues: Overview['issues']; next: number; remaining: number }>(
+    `/api/history?offset=${offset}`, { signal }),
   overview: (signal?: AbortSignal) => request<Overview>('/api/overview', { signal }),
   session: (id: string, after = 0, signal?: AbortSignal) => request<Session>(
     `/api/session?${new URLSearchParams({ id, after: String(after) })}`, { signal },

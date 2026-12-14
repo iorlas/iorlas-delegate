@@ -307,6 +307,7 @@ class Spend(TypedDict):
 
 class ConsoleRow(TypedDict, total=False):
     stuck: bool
+    launcher_name: str | None
     verification: Verification | None
     verification_text: str
     owner: str | None
@@ -355,3 +356,10 @@ class Overview(TypedDict):
     history_omitted: int
     speed: list[Record]
     issues: list[Record]
+
+
+class HistoryPage(TypedDict):
+    issues: list[Record]
+    rows: list[ConsoleRow]
+    next: int
+    remaining: int
