@@ -91,17 +91,17 @@ export function OverviewPage({ data, running, now, opened, disconnected = false,
   </div>;
 }
 function QuotaBar({ data, now }: { data?: Overview; now: number }) {
-  const reading = data?.quota?.codex;
-  return <a href="#/spend" className="quota-bar flex gap-3 text-xs" aria-label="Codex quota">
-    {['5h', 'weekly'].map((label, i) => {
-      const window = reading?.windows.find(w => i ? /week/i.test(w.label) : /5|hour/i.test(w.label));
+  const windows = Object.entries(data?.quota ?? {}).flatMap(([name, r]) => r.windows.map(window => ({ name, reading: r, window })));
+  return <a href="#/spend" className="quota-bar flex gap-3 text-xs" aria-label="Quota">
+    {(windows.length ? windows : [{ name: '', reading: null, window: null }]).map(({ name, reading, window }) => {
+      const label = window?.label ?? 'quota';
       const known = window && Number.isFinite(window.used) && window.used >= 0 && window.used <= 100;
-      const stale = reading && (now - reading.at >= 300 || window?.resets_at != null && window.resets_at <= now);
+      const stale = reading && (now - reading.at >= 300 || (window?.resets_at ?? now + 1) <= now);
       const left = known ? 100 - window.used : null;
-      return <span key={label} className={`quota-mini ${!known ? 'quota-unknown' : stale ? 'quota-stale'
-        : left! < 20 ? 'text-warning' : ''}`} title={`${window?.label ?? label}: ${left ?? 'unknown'}% left${stale ? '; stale' : ''}`
-        + (window?.resets_at ? `; reset ${new Date(window.resets_at * 1000).toLocaleString()}` : '')}>
-        {label === 'weekly' ? 'wk' : label} {left == null ? '—' : `${left}%`}{stale && ' · stale'}
+      return <span key={name + label} className={`quota-mini ${!known ? 'quota-unknown' : stale ? 'quota-stale'
+        : left! < 20 ? 'text-warning' : ''}`} title={`${label}: ${left ?? 'unknown'}% left`
+        + (window?.resets_at ? `; ${new Date(window.resets_at * 1000).toLocaleString()}` : '')}>
+        {label} {left == null ? '—' : `${left}%`}{stale && ' · stale'}
         <Meter label={`${label} remaining`} value={left ?? undefined} remaining/>
         {left != null && left < 20 && window?.resets_at != null && <small>
           {window.resets_at > now ? `resets ${compactTime(window.resets_at - now)}` : 'reset passed'}</small>}

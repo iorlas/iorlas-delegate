@@ -102,7 +102,7 @@ export function Spend({ overview }: { overview: Overview }) {
             {groupLabel(g.label, by)}: {observed(g)} tokens · {fields(g)}
           </li>)}{!daily[index]!.length && <li>No usage.</li>}</ul>
         </details>)}</div>
-      </section><QuotaLimits quota={overview.quota} now={overview.now} heading="Codex quota"/>
+      </section><QuotaLimits quota={overview.quota} now={overview.now}/>
     </div>
     {!!groups.length && <section aria-label="Usage comparison" className="usage">
       <h2>Tokens by {by === 'owner_label' ? 'conversation' : by}</h2>

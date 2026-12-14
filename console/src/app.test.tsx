@@ -196,9 +196,9 @@ it('distinguishes healthy, unavailable and stale quota without inventing headroo
       windows: [{ label: 'weekly', used: 41, resets_at: overview.now + 86400 }] } } });
   const { container, unmount } = render(<App/>);
   try {
-    await act(() => vi.advanceTimersByTimeAsync(0)); expect(container.querySelectorAll('.quota-unknown')).toHaveLength(2);
-    await act(() => vi.advanceTimersByTimeAsync(2000)); expect(container.querySelectorAll('.quota-unknown')).toHaveLength(1);
-    expect(container.querySelector('.quota-bar')).toHaveTextContent('wk 59%');
+    await act(() => vi.advanceTimersByTimeAsync(0)); expect(container.querySelectorAll('.quota-unknown')).toHaveLength(1);
+    await act(() => vi.advanceTimersByTimeAsync(2000)); expect(container.querySelectorAll('.quota-unknown')).toHaveLength(0);
+    expect(container.querySelector('.quota-bar')).toHaveTextContent('weekly 59%');
     expect(container.querySelector('.quota-bar small')).toBeNull();
     await act(() => vi.advanceTimersByTimeAsync(2000)); expect(container.querySelector('.quota-stale')).toHaveTextContent('stale');
   } finally { unmount(); vi.useRealTimers(); }
