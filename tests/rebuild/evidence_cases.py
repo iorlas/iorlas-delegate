@@ -197,7 +197,7 @@ class Evidence(unittest.TestCase):
         self.assertEqual(row["problems"], result["problems"])
         self.assertEqual(row["tokens"], tokens)
         self.assertEqual(row["turns"], 4)
-        self.assertIn(" · 3.4M in (92% cached) / 44k out", describe(row))
+        self.assertIn(" · 272k fresh + 3.1M cached in / 44k out", describe(row))
         self.assertIn(" · problems: 1 of 2 commands failed; sandbox denial", describe(row))
         self.assertNotIn("problems:", describe(Session(row, state="running")))
 
@@ -205,10 +205,11 @@ class Evidence(unittest.TestCase):
         cases: list[tuple[dict[str, int | None], str]] = [
             ({}, ""),
             ({"in": None, "cached": None, "out": None}, ""),
-            ({"in": 0, "cached": 0, "out": 0}, " · 0 in / 0 out"),
+            ({"in": 0, "cached": 0, "out": 0}, " · 0 fresh + 0 cached in / 0 out"),
             ({"in": 1000, "out": 2}, " · 1k in / 2 out"),
             ({"out": 10}, " · ? in / 10 out"),
-            ({"in": 1000, "cached": 0}, " · 1k in (0% cached) / ? out"),
+            ({"in": 1000, "cached": 0}, " · 1k fresh + 0 cached in / ? out"),
+            ({"in": 1000, "cached": 400, "out": 90, "reasoning": 60}, " · 600 fresh + 400 cached in / 30 out + 60 reasoning"),
         ]
         for tokens, expected in cases:
             self.assertEqual(evidence.tokens_text(tokens), expected)

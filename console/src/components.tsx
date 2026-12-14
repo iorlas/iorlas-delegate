@@ -1,7 +1,7 @@
 import { api } from './api';
 import { styles } from './styles';
 import { duration, modelLabel, stateLabel, sessionTitle, reasonLabel, percentage,
-  speedLabel, modelDisplay, exact, exactTime, clockTime, plural } from './humanize';
+  speedLabel, modelDisplay, exact, exactTime, clockTime, plural, tokenText } from './humanize';
 import { Meter } from './ui/Meter';
 import { Disclosure } from './ui/Disclosure';
 import { Empty } from './ui/Empty';
@@ -27,9 +27,7 @@ export function Usage({ row }: { row: Worker }) {
   const tokens = row.tokens && (row.tokens.in != null || row.tokens.out != null)
     ? (row.tokens.in ?? 0) + (row.tokens.out ?? 0) : null;
   const partial = row.usage_incomplete || row.tokens?.in == null || row.tokens?.out == null;
-  return <span title={row.tokens
-    ? `Input: ${exact(row.tokens.in)}; cached: ${exact(row.tokens.cached)}; output: ${exact(row.tokens.out)}`
-    : 'unknown token usage'}>{tokens == null ? '—'
+  return <span title={row.tokens ? tokenText(row.tokens, exact) : 'unknown token usage'}>{tokens == null ? '—'
       : <>{partial && '≥'}<Num value={tokens}/><span className="sr-only"> tokens</span></>}</span>;
 }
 export function QuotaLimits({ quota, now, heading = 'Codex limits' }: {

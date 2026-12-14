@@ -93,14 +93,14 @@ it('opens running sessions at the latest activity', () => {
 
 it('shows failed and successful attempt tokens with explicit unknown usage', () => {
   render(<SessionView session={{ ...session, attempts: [
-    { harness: 'codex', model: 'first', state: 'failed', reason: 'rate_limited', tokens: { in: 100, cached: 60, out: 20 } },
+    { harness: 'codex', model: 'first', state: 'failed', reason: 'rate_limited', tokens: { in: 100, cached: 60, out: 20, reasoning: 5 } },
     { harness: 'claude', model: 'second', state: 'done', reason: null, tokens: { in: null, cached: null, out: null } },
   ] }}
     overview={overview} now={overview.now} disconnected={false}/>);
   expect(screen.getByText((_, el) =>
-    el?.tagName === 'TD' && el.textContent === '100 in (60 cached) / 20 out')).toBeInTheDocument();
+    el?.tagName === 'TD' && el.textContent === '40 fresh + 60 cached in / 15 out + 5 reasoning')).toBeInTheDocument();
   expect(screen.getByText((_, el) =>
-    el?.tagName === 'TD' && el.textContent === 'unknown in (unknown cached) / unknown out')).toBeInTheDocument();
+    el?.tagName === 'TD' && el.textContent === 'unknown in / unknown out')).toBeInTheDocument();
   expect(screen.getByText('rate_limited')).toBeInTheDocument();
 });
 
