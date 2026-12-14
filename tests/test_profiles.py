@@ -9,7 +9,7 @@ from unittest.mock import patch
 import hermetic  # noqa: F401
 from any_agent.readiness import Readiness
 
-from delegate import harnesses, worker
+from delegate import harnesses, policy, worker
 from delegate.registry import Registry, Request
 from delegate.worker import agent
 
@@ -68,5 +68,7 @@ class Profiles(unittest.TestCase):
             self.assertEqual(seen[0].env["XDG_DATA_HOME"], seen[1].env["XDG_DATA_HOME"])
             self.assertEqual(exports[0]["XDG_DATA_HOME"], seen[0].env["XDG_DATA_HOME"])
             self.assertTrue(Path(seen[0].env["XDG_DATA_HOME"]).is_relative_to(registry.root))
+            for spec, directory in zip(seen, (first, second), strict=True):
+                self.assertEqual(spec.stdin.count(policy.brief_instruction(registry.request(directory).brief)), 1)
             self.assertIn("saved", seen[1].argv)
             self.assertEqual(harnesses.ADAPTERS["grok"].profile, agent.Profile(providers=("xai",), auth_key="xai"))

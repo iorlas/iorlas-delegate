@@ -147,6 +147,7 @@ class Pi(unittest.TestCase):
                     str(exe),
                     "the task",
                 )
+                self.assertIn(worker_policy.brief_instruction(request.brief), spec.argv)
                 self.assertIn("--no-approve", spec.argv)
                 self.assertNotIn("--approve", spec.argv)
                 self.assertEqual(spec.argv[spec.argv.index("--model") + 1], "provider/model")

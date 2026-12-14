@@ -14,12 +14,12 @@ BRANCH = re.compile(r"\bharness\s*(?:==|!=|in\b|not in\b)")
 KNOWN_LEAKS = {
     "console.py": 3,
     "launcher.py": 4,
-    "policy.py": 8,
+    "policy.py": 7,
     "quota.py": 2,
     "registry.py": 3,
     "routing.py": 2,
     "upgrade.py": 1,
-    "worker.py": 12,
+    "worker.py": 4,
 }  # lower, never raise: vendor literals and harness branches left per module
 
 

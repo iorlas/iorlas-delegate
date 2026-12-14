@@ -64,36 +64,23 @@ def launch_spec(harness: agent.Harness, request: Request, state: Session, env: d
         raise ValueError(f"explicit model {request.requested} cannot launch as {request.harness}:{request.model}")
     extras = policy.inputs(request)
     pin = policy.brief_instruction(request.brief)
-    spec = harness.launch_spec(
+    return harness.launch_spec(
         agent.LaunchInputs(
             exe=exe,
             cwd=request.cwd,
             model=request.model,
             effort=model_effort(harness, request.model, request.effort),
-            prompt=policy.RULES
-            + policy.instructions(request.cwd, request.write)
-            + "\n"
-            + brief
-            + ("\n" + pin if request.harness not in {"codex", "claude", "pi"} else ""),
+            prompt=policy.RULES + policy.instructions(request.cwd, request.write) + "\n" + brief,
             system=pin,
             env=env,
-            session=str(uuid.UUID(state["attempt_id"])) if request.harness == "claude" and not request.resume else state["attempt_id"],
+            session=state["attempt_id"],
             write=request.write,
             sandbox=request.sandbox,
             resume=request.resume,
             access_policy=extras.get("access_policy"),
-            access=extras.get("access", []),
-            settings=extras.get("settings", ""),
+            read_roots=extras.get("read_roots", ()),
         )
     )
-    if request.harness == "codex":
-        spec.argv[1:1] = ["-c", "developer_instructions=" + json.dumps(pin)]
-    # Claude/OpenCode still emit empty model/effort flags; keep their native defaults.
-    for flag, value in (("-m", request.model), ("--model", request.model), ("--variant", request.effort), ("--effort", request.effort)):
-        if not value and flag in spec.argv:
-            index = spec.argv.index(flag)
-            del spec.argv[index : index + 2]
-    return spec
 
 
 def resolve_exe(request: Request, env: dict[str, str], result: Session) -> str:

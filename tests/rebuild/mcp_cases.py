@@ -501,6 +501,9 @@ class MCP(unittest.TestCase):
         def spec(inputs: agent.LaunchInputs):
             seen.append(original(inputs))
             self.assertEqual(inputs.resume, "saved-vendor")
+            self.assertEqual(inputs.session, self.registry.read(directory, "state.json")["attempt_id"])
+            self.assertIsInstance(inputs.access_policy, agent.ClaudeAccess)
+            self.assertEqual(inputs.read_roots, (str(directory),))
             return seen[-1]
 
         with (

@@ -31,6 +31,8 @@ SECRET_RE = re.compile(
     rf"{AUTH_FILE_RE}|Library/Keychains|(?<![\w.-])\.env(?:\.(?!(?:example|sample|template|dist)\b)[\w-]+)?(?![\w.-])"
 )
 
+CODEX_HOOK_FLAG = "--codex"
+
 READ_ONLY_HELP = (
     "this step is read-only: use cat, rg, jq, head/tail, ls, wc, sort, diff, print-only sed, "
     "git diff/log/show/status/blame/grep/ls-files or find without -exec/-delete. "
@@ -233,8 +235,7 @@ def brief_instruction(brief: str) -> str:
 
 class Extras(TypedDict, total=False):
     access_policy: agent.AccessPolicy
-    access: list[str]
-    settings: str
+    read_roots: tuple[str, ...]
 
 
 def inputs(request: Request) -> Extras:
@@ -247,23 +248,24 @@ def inputs(request: Request) -> Extras:
                 approval=agent.CodexApproval.NEVER,
                 ignore_user_config=True,
                 ignore_rules=True,
+                skip_git_repo_check=True,
                 compaction_token_limit=250_000,
                 network=False if request.sandbox == "workspace-write" else None,
                 policy_hook=PolicyHook(
-                    command=(sys.executable, str(Path(__file__).resolve()), "--codex", *(() if request.write else ("--read-only",))),
+                    command=(sys.executable, str(Path(__file__).resolve()), CODEX_HOOK_FLAG, *(() if request.write else ("--read-only",))),
                     on_failure="block",
                 ),
             ),
-            # A detached worker runs in whatever directory the caller names; git trust is delegate's own snapshot, not Codex's.
-            "access": ["--skip-git-repo-check"],
         }
     if request.harness == "claude":
-        command = shlex.join([sys.executable, str(Path(__file__).resolve()), *([] if request.write else ["--read-only"])])
-        hooks = {"PreToolUse": [{"matcher": "", "hooks": [{"type": "command", "command": command}]}]}
-        # --restricted confines file tools to cwd; the saved brief (reread pin) lives in the session dir.
-        allow = {"additionalDirectories": [str(Path(request.brief).resolve().parent)]}
-        settings = json.dumps({"hooks": hooks, "permissions": allow})
-        return {"settings": settings}
+        return {
+            "access_policy": agent.ClaudeAccess(
+                policy_hook=PolicyHook(
+                    command=(sys.executable, str(Path(__file__).resolve()), *(() if request.write else ("--read-only",)))
+                )
+            ),
+            "read_roots": (str(Path(request.brief).resolve().parent),),
+        }
     return {}
 
 
@@ -294,7 +296,7 @@ def codex_main() -> int:
 
 
 def main():
-    if "--codex" in sys.argv:
+    if CODEX_HOOK_FLAG in sys.argv:
         return codex_main()
     raw = ""
     try:
