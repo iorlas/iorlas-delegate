@@ -360,7 +360,8 @@ class Evidence(unittest.TestCase):
         self.assertFalse(result["isError"])
         text = result["content"][0]["text"]
         self.assertEqual(text.count("read_only"), 10)
-        self.assertEqual(len(text.splitlines()), 12)
+        self.assertEqual(len(text.splitlines()), 13)
+        self.assertTrue(text.splitlines()[-1].startswith("WARNING: no watch armed, 0 active: "))
         self.assertIn("+30 older; scope=all for more", text)
         self.assertLess(len(text), 1500)
         for excluded in ("Commands may already have executed", "detail", "problem", "/fixture", rows[0]["session_id"]):

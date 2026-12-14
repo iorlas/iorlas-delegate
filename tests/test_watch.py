@@ -27,6 +27,7 @@ from delegate.records import Session
 from delegate.registry import Registry, Request
 from delegate.server import session_line
 from delegate.watch import CURSOR_CAP, claim, event_line, is_stuck, owner_registry, stuck, watch
+from delegate.watch_state import command
 from delegate.worker import execute
 
 
@@ -179,7 +180,12 @@ class Watch(unittest.TestCase):
                 self.finish(directory, state)
                 rc, line = self.run_watch()
                 self.assertEqual(rc, code)
-                self.assertEqual(line, f"{state} {directory.name[:8]} scout · Answer · next: sessions {directory.name[:8]}")
+                self.assertEqual(
+                    line,
+                    f"{state} {directory.name[:8]} scout · Answer · next: sessions {directory.name[:8]}"
+                    + "; then re-run: "
+                    + command(self.registry),
+                )
                 print(line)
 
     def test_failed_cause_is_one_line(self):
@@ -196,7 +202,9 @@ class Watch(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertEqual(
                 line,
-                f"stuck {directory.name[:8]} scout · no activity for 2 s · next: sessions {directory.name[:8]}, stop {directory.name[:8]}",
+                f"stuck {directory.name[:8]} scout · no activity for 2 s · next: sessions {directory.name[:8]}, stop {directory.name[:8]}"
+                + "; then re-run: "
+                + command(self.registry),
             )
             print(line)
             self.registry.update(directory, created_at=time.time() - 5, started_at=time.time() - 5)
@@ -282,7 +290,7 @@ class Watch(unittest.TestCase):
         self.assertEqual(len(line.splitlines()), 1)
         self.assertIn(first.name[:8], line)
         self.assertIn(second.name[:8], line)
-        self.assertEqual({event.split()[0] for event in line.split("; ")}, {"done", "failed"})
+        self.assertEqual({event.split()[0] for event in line.partition("; then re-run:")[0].split("; ")}, {"done", "failed"})
 
     def test_cursor_atomic_bounded_and_competing_claims(self):
         rows = [Session(session_id=f"{i:032x}", state="done", ended_at=self.now + i, reported=False) for i in range(CURSOR_CAP + 10)]

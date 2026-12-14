@@ -62,7 +62,7 @@ Pi readiness and access limits are documented under [Pi integration](docs/dev/in
 
 ### Watch flow
 
-1. After `run` or `resume`, use its single `Watch:` command. In Claude Code with `Monitor`, monitor
+1. After `run` or `resume`, use the watch command in its result. In Claude Code with `Monitor`, monitor
    the command with `--follow --timeout 1800`: each stdout line becomes a notification. Act on each event;
    the stream ends with `all quiet: no active sessions` when this owner has no active workers.
 2. On expiry (`watch ended: no more events (timeout)`, exit 2), re-arm Monitor if work remains.
@@ -72,6 +72,15 @@ Pi readiness and access limits are documented under [Pi integration](docs/dev/in
 3. On hosts without Monitor, including Codex, run one-shot `watch` in the background; act on its line
    and re-run after every exit. It exits on the first event batch: 0 for done/stopped/interrupted,
    1 for failed/stuck, 2 for timeout (`no events`). Its `--timeout SECONDS` defaults to six hours.
+
+The enabled plugin ships a Stop guard for Claude Code and local Codex (review/trust it in Codex's `/hooks`).
+When this owner has active sessions without a live watch, the guard asks the agent to arm one before ending its turn.
+A second Stop pass only warns; errors fail open. It reads the hook's `session_id`, never its transcript.
+The guard runs offline with a 700 ms check deadline; before the plugin environment is installed it fails open.
+Other hosts use result warnings and the watch flow above. All `run`, `resume` and `sessions` results report watch state.
+`watch-check [--owner ID-OR-LABEL] [--json]` is silent with exit 0 when quiet or armed, otherwise prints the reason and exits 2.
+The watch holds an exclusive owner lock for its lifetime; the OS releases it even on SIGKILL.
+Metadata (`watch.armed.json`) records its mode and last poll, without establishing liveness.
 
 Monitor delivery was measured by the coordinator in the Claude Desktop Code tab on 2026-12-14.
 The local follow CLI was checked with two real Luna scouts on 2026-12-14; Monitor delivery from this

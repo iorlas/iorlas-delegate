@@ -381,16 +381,16 @@ class MCP(unittest.TestCase):
         with (
             patch("delegate.server.sys.executable", interpreter),
             patch("delegate.server.__file__", str(script)),
+            patch("delegate.watch_state.__file__", str(script.with_name("watch_state.py"))),
             patch.object(self.server, "perform", return_value=(directory.name, "Started")),
         ):
             result = self.server.call("run", {"role": "scout", "brief": "go"})
         notify = result["content"][0]["text"].split("Notify: ")[1].splitlines()[0]
         self.assertEqual(shlex.split(notify), [interpreter, "-B", str(script.resolve()), "wait", directory.name])
         text = result["content"][0]["text"]
-        self.assertEqual(text.count("Watch: "), 1)
-        command, clause = text.split("Watch: ")[1].rsplit("; ", 1)
-        self.assertEqual(shlex.split(command), [interpreter, "-B", str(script.resolve()), "watch"])
-        self.assertEqual(clause, "stream: add --follow")
+        self.assertEqual(text.count("WARNING: no watch armed, 1 active: "), 1)
+        command = text.split("WARNING: no watch armed, 1 active: ")[1]
+        self.assertEqual(shlex.split(command), [interpreter, "-B", str(script.resolve()), "watch", "--owner", self.registry.parent])
 
     def test_wait_uses_registry_grace_for_a_late_result(self):
         _, directory = self.create(state="running")

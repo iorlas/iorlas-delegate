@@ -25,6 +25,7 @@ from delegate.evidence import compact, problems_text, result_text, tokens_text, 
 from delegate.records import FileInfo, Reply, ToolResult
 from delegate.registry import _MUTEX, TERMINAL, Record, Registry, Request, Session, observation, owner_label
 from delegate.watch import is_stuck
+from delegate.watch_state import warning
 from delegate.web import Manage
 
 PROPERTIES: dict[str, dict[str, dict[str, str | int | list[str]]]] = {
@@ -267,6 +268,7 @@ class Server:
                 message += " " + describe(row)
         except (OSError, ValueError, RuntimeError, TypeError) as exc:
             error, message = True, "Delegate failed: " + str(exc)
+        notice = warning(self.registry, rows) if name in ("run", "resume", "sessions") else ""
         if name == "sessions" and scope != "models" and selected is None:
             rows, _ = recent([r for r in rows if scope == "all" or r["parent_id"] == self.registry.parent], all_rows=scope == "all")
         files: list[FileInfo] = [
@@ -296,7 +298,8 @@ class Server:
         if name in ("run", "resume") and selected and not error:
             command = shlex.join([sys.executable, "-B", str(Path(__file__).resolve()), "wait", selected])
             text += (" Notify: " if upgrade.pending else ". Notify: ") + command
-            text += "\nWatch: " + shlex.join([sys.executable, "-B", str(Path(__file__).resolve()), "watch"]) + "; stream: add --follow"
+        if notice:
+            text += "\n" + notice
         return {
             "content": [{"type": "text", "text": text}],
             "isError": error,
@@ -373,7 +376,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] in (["wait"], ["watch"]):  # the notify command: same entry point, so no PYTHONPATH is needed
+    if sys.argv[1:2] in (["wait"], ["watch"], ["watch-check"]):  # the notify command: same entry point, so no PYTHONPATH is needed
         from delegate.__main__ import main as cli
 
         sys.exit(cli(sys.argv[1:]))
