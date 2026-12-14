@@ -123,9 +123,12 @@ MCP list file metadata follows the session filter described in the [README](../.
 
 ## Completion delivery
 
-Run the Watch command from a run/resume result in the background once; when it exits, act on the line, then run it again.
+The [README Watch flow](../../README.md#watch-flow) owns the agent recipe and measured host support.
 `server.py watch [--owner ID-OR-LABEL] [--timeout SECONDS]` uses the same owner resolution as `sessions scope=this`.
-Watch polls at most once per second, exits on the first event batch and prints one line containing every event in that poll.
+Watch polls at most once per second and prints one line containing every event in that poll.
+One-shot exits on the first batch; `--follow` shares the same claim loop and cursor, continuing until quiet or timeout.
+Follow reports active-ID changes, bounds status lines to 160 characters, and optionally emits `--heartbeat MIN` summaries
+(minimum five minutes). It exits 0 when no active sessions remain, or 2 at its default 30-minute timeout; event failures do not end it.
 It reports terminal transitions after startup plus unreported terminal results from the preceding 30 minutes.
 Already-stuck sessions at startup remain silent until activity resumes and they become stuck again.
 An owner-locked atomic `sessions/<parent>/watch.json` cursor stores session-id/state event ids and a time floor.

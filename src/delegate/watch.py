@@ -1,4 +1,4 @@
-"""Owner-scoped, one-shot activity and completion notifications."""
+"""Owner-scoped activity and completion notifications."""
 
 import json
 import math
@@ -98,28 +98,59 @@ def claim(registry: Registry, rows: list[Session], began: float, now: float, qui
 
 def watch(
     owner: str | None = None,
-    timeout: float = 21600,
+    timeout: float | None = None,
     *,
+    follow: bool = False,
+    heartbeat: float = 0,
     clock: Callable[[], float] = time.time,
     monotonic: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
+    timeout = (1800 if follow else 21600) if timeout is None else timeout
     if not math.isfinite(timeout) or timeout < 0:
         raise ValueError("timeout must be finite and nonnegative")
+    if not math.isfinite(heartbeat) or heartbeat < 0:
+        raise ValueError("heartbeat must be finite and nonnegative")
+    if heartbeat and not follow:
+        raise ValueError("heartbeat requires --follow")
+    interval = max(5, heartbeat) * 60 if heartbeat else math.inf
     began, deadline = clock(), monotonic() + timeout
+    beat = monotonic() + interval
     registry = owner_registry(owner)
     rows = registry.list()
     quiet = {row["session_id"] + ":stuck" for row in rows if is_stuck(row, began)}
+    watching: set[str] | None = None
     while True:
         now = clock()
+        active = [row for row in rows if row["state"] in ("running", "launching", "verifying")]
+        ids = {row["session_id"] for row in active}
+        if follow and ids and ids != watching:
+            print(status_line(active), flush=True)
+        watching = ids
         found = claim(registry, rows, began, now, quiet)
         if found:
             print("; ".join(event_line(row, state, now) for row, state in found), flush=True)
-            return int(any(state in ("failed", "stuck") for _, state in found))
+            if not follow:
+                return int(any(state in ("failed", "stuck") for _, state in found))
+        if follow and not active:
+            print("all quiet: no active sessions", flush=True)
+            return 0
         quiet.intersection_update(row["session_id"] + ":stuck" for row in rows if is_stuck(row, now))
         remaining = deadline - monotonic()
         if remaining <= 0:
-            print("no events", flush=True)
+            print("watch ended: no more events (timeout)" if follow else "no events", flush=True)
             return 2
+        if follow and monotonic() >= beat:
+            oldest = int(max(activity_age(row, now) for row in active) // 60)
+            print(f"still running: {len(active)}, oldest silent {oldest} min", flush=True)
+            beat = monotonic() + interval
         sleep(min(1.0, remaining))
         rows = registry.list()
+
+
+def status_line(rows: list[Session]) -> str:
+    running = [row for row in rows if not (row.get("reason") or "").startswith("queued: provider ")]
+    names = ", ".join(row["session_id"][:8] + " " + " ".join((row.get("title") or "untitled").split()) for row in running)
+    prefix, suffix = f"watching: {len(running)} running (", f"), {len(rows) - len(running)} queued"
+    room = 160 - len(prefix) - len(suffix)
+    return prefix + (names if len(names) <= room else names[: room - 3] + "...") + suffix

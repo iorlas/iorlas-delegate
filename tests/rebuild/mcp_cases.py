@@ -388,7 +388,9 @@ class MCP(unittest.TestCase):
         self.assertEqual(shlex.split(notify), [interpreter, "-B", str(script.resolve()), "wait", directory.name])
         text = result["content"][0]["text"]
         self.assertEqual(text.count("Watch: "), 1)
-        self.assertEqual(shlex.split(text.split("Watch: ")[1]), [interpreter, "-B", str(script.resolve()), "watch"])
+        command, clause = text.split("Watch: ")[1].rsplit("; ", 1)
+        self.assertEqual(shlex.split(command), [interpreter, "-B", str(script.resolve()), "watch"])
+        self.assertEqual(clause, "stream: add --follow")
 
     def test_wait_uses_registry_grace_for_a_late_result(self):
         _, directory = self.create(state="running")

@@ -60,13 +60,27 @@ Pi is an explicit lane: use `model="pi"` for its native provider/model or `model
 It is absent from default tiers. The Qwen aliases are explicit-only, even when listed in local tiers.
 Pi readiness and access limits are documented under [Pi integration](docs/dev/integrations.md#pi-integration).
 
-`run` and `resume` results end with `Watch: <project-python> -B <server.py> watch`.
-Run the Watch command in the background once; when it exits, act on the line, then run it again.
-It watches the calling owner (`scope=this`), including sessions launched later. `--owner ID-OR-LABEL` selects another owner;
-ambiguous labels require an id. Each poll reports all newly completed, failed, stopped/interrupted or stuck sessions on one line.
-Exit codes: 0 for done/stopped/interrupted, 1 for failed/stuck, 2 for timeout (`no events`).
-`--timeout SECONDS` defaults to six hours. Recent unreported completions (30 minutes) are included on startup;
-already-stuck sessions are inspected with `sessions` or `wait ID`. A per-owner cursor prevents repeated events when re-armed.
+### Watch flow
+
+1. After `run` or `resume`, use its single `Watch:` command. In Claude Code with `Monitor`, monitor
+   the command with `--follow --timeout 1800`: each stdout line becomes a notification. Act on each event;
+   the stream ends with `all quiet: no active sessions` when this owner has no active workers.
+2. On expiry (`watch ended: no more events (timeout)`, exit 2), re-arm Monitor if work remains.
+   Follow defaults to 30 minutes; failed/stuck events are printed without ending the stream. Quiet exit is 0.
+   It prints a status on startup and active-session ID changes (at most 160 characters), with no periodic output.
+   Optional `--heartbeat MIN` adds silence summaries, at most every MIN minutes (minimum 5).
+3. On hosts without Monitor, including Codex, run one-shot `watch` in the background; act on its line
+   and re-run after every exit. It exits on the first event batch: 0 for done/stopped/interrupted,
+   1 for failed/stuck, 2 for timeout (`no events`). Its `--timeout SECONDS` defaults to six hours.
+
+Monitor delivery was measured by the coordinator in the Claude Desktop Code tab on 2026-12-14.
+The local follow CLI was checked with two real Luna scouts on 2026-12-14; Monitor delivery from this
+Codex worker and other hosts was not measured.
+Both modes watch the calling owner (`scope=this`), including sessions launched later while waiting.
+`--owner ID-OR-LABEL` selects another owner; ambiguous labels require an id.
+Each poll reports all newly completed, failed, stopped/interrupted or stuck sessions on one flushed line.
+Recent unreported completions (30 minutes) are included on startup; already-stuck sessions are inspected
+with `sessions` or `wait ID`. Both modes share a durable per-owner cursor, preventing repeated events.
 Stuck means no `activity.jsonl` progress for ten minutes, shortened to 90% of the harness silence limit
 (or first-event limit while launching). Provider queues never count; a long tool call can count as stuck.
 `DELEGATE_STUCK_AFTER_S` overrides the threshold for diagnostics. Stuck is an observation; it does not stop the worker.
