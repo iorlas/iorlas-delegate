@@ -30,7 +30,7 @@ export function Usage({ row }: { row: Worker }) {
   return <span title={row.tokens ? tokenText(row.tokens, exact) : 'unknown token usage'}>{tokens == null ? '—'
       : <>{partial && '≥'}<Num value={tokens}/><span className="sr-only"> tokens</span></>}</span>;
 }
-export function QuotaLimits({ quota, now, heading = 'Codex limits' }: {
+export function QuotaLimits({ quota, now, heading = 'Quota' }: {
   quota: Overview['quota']; now: number; heading?: string;
 }) {
   const entries = Object.entries(quota ?? {}).filter(([, reading]) => reading.windows.length);
