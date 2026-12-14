@@ -60,6 +60,8 @@ def spawn(request: Request) -> str:
 
 
 def launch_spec(harness: agent.Harness, request: Request, state: Session, env: dict[str, str], exe: str, brief: str) -> agent.LaunchSpec:
+    if request.requested and (request.harness, request.model) != routing.resolve(request.requested):
+        raise ValueError(f"explicit model {request.requested} cannot launch as {request.harness}:{request.model}")
     extras = policy.inputs(request)
     pin = policy.brief_instruction(request.brief)
     spec = harness.launch_spec(
@@ -257,7 +259,11 @@ def execute(directory: Path) -> None:
                     break
                 if pending or result["state"] == "unknown":
                     break
-                if not request.fallback or (result.get("outcome") or {}).get("reason") not in routing.LIMITS | {"unavailable"}:
+                if (
+                    request.requested
+                    or not request.fallback
+                    or (result.get("outcome") or {}).get("reason") not in routing.LIMITS | {"unavailable"}
+                ):
                     break
                 pair, *remaining = request.fallback
                 request = replace(routing.apply(request, pair), fallback=tuple(remaining))

@@ -56,12 +56,12 @@ class Pi(unittest.TestCase):
         self.assertEqual(routing.resolve("PI:provider/model-id"), ("pi", "provider/model-id"))
         self.assertNotIn("pi", harnesses.PROFILES)
         with patch("delegate.harnesses.ready", return_value=(True, "", Readiness(state="ready", executable="/fake"))):
-            for role, (tier, effort) in routing.ROLES.items():
+            for role, (_, effort) in routing.ROLES.items():
                 self.assertTrue(all(pair[0] != "pi" for pair in routing.select(role)))
                 for selector, model in (("pi", ""), ("pi:provider/model-id", "provider/model-id")):
                     request = run_request({"role": role, "model": selector}, ".")
                     self.assertEqual((request.harness, request.model, request.effort), ("pi", model, effort))
-                    self.assertEqual(request.fallback, tuple(routing.CATALOG[a] for a in routing.TIERS[tier]))
+                    self.assertEqual(request.fallback, ())
                     self.assertEqual(request.write, role == "build")
                     self.assertEqual(request.sandbox, "")
 
@@ -83,14 +83,14 @@ class Pi(unittest.TestCase):
                     for role, (_, effort) in routing.ROLES.items():
                         request = run_request({"role": role, "model": selector}, ".")
                         self.assertEqual((request.harness, request.model, request.effort), ("pi", model, effort))
-                        self.assertEqual(request.fallback, tuple(routing.CATALOG[a] for a in routing.TIERS["low"]))
+                        self.assertEqual(request.fallback, ())
                         self.assertEqual(request.sandbox, "")
             path = config_dir("delegate") / "models.json"
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps({"tiers": {t: ["qwen", "qwen-open", "luna"] for t in routing.TIERS}}))
             for role in routing.ROLES:
                 self.assertEqual(routing.select(role), (routing.CATALOG["luna"],))
-                self.assertEqual(routing.select(role, selector="qwen"), (routing.CATALOG["qwen"], routing.CATALOG["luna"]))
+                self.assertEqual(routing.select(role, selector="qwen"), (routing.CATALOG["qwen"],))
 
         def unavailable(h: str, m: str, e: dict[str, str]):
             return h == "pi", "absent", Readiness(state="not_ready")

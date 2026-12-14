@@ -123,7 +123,8 @@ def describe(row: Session, *, compact: bool = False) -> str:
         return text if len(text) <= 160 else text[:157] + "..."
     row = row | {"state": "stuck" if is_stuck(row) else row["state"]}
     asked = f" (asked {row['requested']})" if row.get("requested") else ""
-    text = f"{row['session_id']} {row['state']} {row['harness']}/{row['model']}{asked} · {owner_label(row)}"
+    model = row.get("actual_model") or row["model"]
+    text = f"{row['session_id']} {row['state']} {row['harness']}/{model}{asked} · {owner_label(row)}"
     text += " · " + row["reason"] if row.get("reason") else ""
     text += " · verification scheduled" if row.get("role") == "build" and row["state"] not in TERMINAL else ""
     done = row["state"] in TERMINAL

@@ -49,15 +49,15 @@ The owner is the calling session: `CLAUDE_CODE_SESSION_ID`, else `CODEX_THREAD_I
 
 Models: `run` takes a required `role` and an optional `model`, the name the user gave: an alias (`sol`, `luna`, `astra`, `sonnet`,
 `haiku`, `opus`, `fable`, `deepseek`, `grok`, `glm`, `opencode`, `pi`, `qwen`, `qwen-open`; case-insensitive), a cataloged model id, or `harness:model-id` for anything else.
-The role sets permissions and effort; a named model sets the tier (highest if shared) and starts first when ready.
-On unavailability or quota failure, the rest of that tier is tried in preference order, never a lower tier. An uncataloged `harness:model-id` uses the role's tier
-for fallback. An unknown name returns the valid ones; `sessions` with `scope=models` lists the catalog with per-model readiness,
+The role sets permissions and effort. An explicit model runs only that model: an unready request fails before creating a session,
+with the readiness reason and upgrade advice when available. Quota failures stop without fallback.
+Role-only requests filter unready models and try the rest of the role's tier on unavailability or quota failure, never a lower tier.
+An unknown name returns the valid ones; `sessions` with `scope=models` lists the catalog with per-model readiness,
 tier membership, effective tier lists and sandbox mode per harness. Single-session results show the requested model next to the model that ran.
 The catalog is `CATALOG` in `routing.py`.
 
 Pi is an explicit lane: use `model="pi"` for its native provider/model or `model="pi:provider/model-id"` for a specific one.
-It is absent from default tiers; an explicit Pi request uses the role's tier for fallback.
-The Qwen aliases are explicit-only with low-tier fallback, even when listed in local tiers.
+It is absent from default tiers. The Qwen aliases are explicit-only, even when listed in local tiers.
 Pi readiness and access limits are documented under [Pi integration](docs/dev/integrations.md#pi-integration).
 
 `run` and `resume` results end with `Watch: <project-python> -B <server.py> watch`.
