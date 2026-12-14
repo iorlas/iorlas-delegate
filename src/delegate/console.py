@@ -20,7 +20,7 @@ from .jsonl import complete_records
 from .launcher import launcher_name
 from .records import ActivitySummary, ConsoleRow, Counts, HistoryPage, Overview, Spend, SpendGroup, SpendRow
 from .registry import Record, Registry, Session, owner_label, token_counts, usage
-from .watch import is_stuck
+from .stuck import is_stuck
 
 ACTIVE = {"running", "launching", "queued", "verifying"}
 DAY = 86400

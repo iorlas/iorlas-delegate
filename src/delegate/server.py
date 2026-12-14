@@ -3,15 +3,14 @@
 
 from __future__ import annotations
 
-import importlib
 import json
 import os
-import shlex
 import signal
 import sys
 import tempfile
 import time
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 
 # Direct script registration works without PYTHONPATH or an installed package.
@@ -21,12 +20,14 @@ if __package__ in (None, ""):
 from any_agent.version import HarnessVersion, harness_version
 
 from delegate import harnesses, routing, upgrade, verification, worker
-from delegate.evidence import compact, problems_text, result_text, tokens_text, verification_text
+from delegate.evidence import compact, result_text, tokens_text, verification_text
 from delegate.records import FileInfo, Reply, ToolResult
-from delegate.registry import _MUTEX, TERMINAL, Record, Registry, Request, Session, observation, owner_label
-from delegate.watch import is_stuck
-from delegate.watch_state import warning
+from delegate.registry import _MUTEX, ANSWER, TERMINAL, Record, Registry, Request, Session, observation, owner_label
+from delegate.stuck import is_stuck
 from delegate.web import Manage
+
+VERSIONS = ["2026-07-28", "2025-11-25"]
+TASKS = "io.modelcontextprotocol/tasks"
 
 PROPERTIES: dict[str, dict[str, dict[str, str | int | list[str]]]] = {
     "run": {
@@ -45,7 +46,7 @@ REQUIRED: dict[str, list[str]] = {"run": ["brief", "role"], "sessions": [], "sto
 DESCRIPTIONS = {
     "run": (
         "scout=find facts; think=analyze/plan/review; both return text only. build=write any file, even reports. "
-        "Set model only if user-named. Pass cwd and owner. Show Live view; run Notify in background for completion. "
+        "Set model only if user-named. Pass cwd and owner. Show Live view. "
         "Workers must not run git mutations."
     ),
     "sessions": "List scope=this/all/models, or inspect session. IDs accept unique prefixes (8+ chars).",
@@ -116,12 +117,7 @@ def models_text() -> str:
     )
 
 
-def describe(row: Session, *, compact: bool = False) -> str:
-    if compact:
-        text = f"{row['session_id'][:8]} {row['state']} {row.get('title') or 'untitled'}"
-        closing = problems_text(row)
-        text += f" ({closing})" if closing else ""
-        return text if len(text) <= 160 else text[:157] + "..."
+def describe(row: Session) -> str:
     row = row | {"state": "stuck" if is_stuck(row) else row["state"]}
     asked = f" (asked {row['requested']})" if row.get("requested") else ""
     model = row.get("actual_model") or row["model"]
@@ -240,21 +236,10 @@ class Server:
         rows = [r for r in rows if args.get("scope") == "all" or r["parent_id"] == self.registry.parent]
         return None, sessions_text(rows, all_rows=args.get("scope") == "all")
 
-    def finished(self, rows: list[Session], since: float) -> tuple[str, list[Session]]:
-        unseen = self.registry.unreported(rows, since=since)
-        shown = [row for row in unseen[:5] if self.registry.reported(row["session_id"])]
-        if not shown:
-            return "", unseen
-        text = "; ".join(describe(row, compact=True) for row in shown)
-        more = f" +{len(unseen) - 5} more" if len(unseen) > 5 else ""
-        return f"Finished since you last looked: {text}{more}. Run `sessions` for details. ", unseen
-
     def call(self, name: object, args: object) -> ToolResult:
         selected, error = None, False
         scope = args.get("scope") if isinstance(args, dict) else None
-        since = self.registry.since()
         rows = self.registry.list_all()
-        prefix, _unseen = self.finished(rows, since)
         try:
             name, args = validate(name, args)
             selected, message = self.perform(name, args, rows)
@@ -268,7 +253,6 @@ class Server:
                 message += " " + describe(row)
         except (OSError, ValueError, RuntimeError, TypeError) as exc:
             error, message = True, "Delegate failed: " + str(exc)
-        notice = warning(self.registry, rows) if name in ("run", "resume", "sessions") else ""
         if name == "sessions" and scope != "models" and selected is None:
             rows, _ = recent([r for r in rows if scope == "all" or r["parent_id"] == self.registry.parent], all_rows=scope == "all")
         files: list[FileInfo] = [
@@ -292,14 +276,9 @@ class Server:
         link = self.web.url + ("#" + selected if selected else "")
         message = "\n".join(" ".join(line.split()) for line in message.splitlines())
         view = ". Live view unavailable: " + unavailable if unavailable else ". Live view: " + link
-        text = prefix + (message if name == "sessions" and scope != "models" else message[:3500]) + view
-        if upgrade.pending:
-            text += ". Update ready: reconnect the delegate server to apply it."
+        text = (message if name == "sessions" and scope != "models" else message[:3500]) + view
         if name in ("run", "resume") and selected and not error:
-            command = shlex.join([sys.executable, "-B", str(Path(__file__).resolve()), "wait", selected])
-            text += (" Notify: " if upgrade.pending else ". Notify: ") + command
-        if notice:
-            text += "\n" + notice
+            text += ". Call sessions for status."
         return {
             "content": [{"type": "text", "text": text}],
             "isError": error,
@@ -310,19 +289,76 @@ class Server:
             },
         }
 
+    def task(self, session: str, *, creating: bool = False) -> Reply:
+        scoped, directory = self.registry.locate(session)
+        if directory.name != session:
+            raise ValueError("taskId must be a full session id")
+        row = verification.current(scoped.status(session))
+        state = row["state"]
+        status = {"done": "completed", "failed": "failed", "interrupted": "failed", "stopped": "cancelled"}.get(state, "working")
+        task: Reply = {
+            "resultType": "task" if creating else "complete",
+            "taskId": session,
+            "status": status,
+            "createdAt": datetime.fromtimestamp(row["created_at"], UTC).isoformat(),
+            "lastUpdatedAt": datetime.fromtimestamp(row.get("ended_at") or row["updated_at"], UTC).isoformat(),
+            "ttlMs": None,
+            "pollIntervalMs": 2000,
+        }
+        if row.get("reason"):
+            task["statusMessage"] = row["reason"]
+        if state in TERMINAL and not creating:
+            lines = [describe(row)]
+            if scoped.file(directory, "result.json").exists():
+                answer = scoped.read(directory, "result.json").get("summary", {}).get("text") or ""
+                if answer:
+                    lines.append(answer[:ANSWER] + (f"\n[cut at {ANSWER} characters]" if len(answer) > ANSWER else ""))
+            path = row["transcript"].get("path")
+            lines.append(f"full record: {path}" if path else f"no transcript: {row['transcript'].get('unavailable')}")
+            text = "\n".join(lines)
+            if status == "failed":
+                task["error"] = {"code": -32603, "message": text}
+            elif status == "completed":
+                task["result"] = {"resultType": "complete", "content": [{"type": "text", "text": text}], "isError": False}
+            else:
+                task["statusMessage"] = text
+        return task
+
     def handle(self, message: Record) -> Reply:
         method, raw_params = message.get("method"), message.get("params", {})
         if not isinstance(raw_params, dict):
             raise ValueError("params must be an object")
         params: Record = raw_params
-        if method == "initialize":
-            return {
-                "protocolVersion": params.get("protocolVersion", "2025-11-25"),
-                "capabilities": {"tools": {"listChanged": True}},
-                "serverInfo": {"name": "delegate", "version": ".".join(map(str, upgrade.version()))},
-            }
+        meta = raw_params.get("_meta", {})
+        if not isinstance(meta, dict):
+            raise ValueError("_meta must be an object")
+        requested = meta.get("io.modelcontextprotocol/protocolVersion")
+        if requested is not None and requested not in VERSIONS:
+            raise UnsupportedVersion(str(requested))
+        capabilities: Record = {"tools": {}, "extensions": {TASKS: {}}}
+        info = {"name": "delegate", "version": ".".join(map(str, upgrade.version()))}
+        if method in ("server/discover", "initialize"):
+            return (
+                {"protocolVersion": VERSIONS[-1], "capabilities": {"tools": {}}, "serverInfo": info}
+                if method == "initialize"
+                else {
+                    "resultType": "complete",
+                    "supportedVersions": VERSIONS,
+                    "capabilities": capabilities,
+                    "_meta": {"io.modelcontextprotocol/serverInfo": info},
+                }
+            )
+        if method in ("tasks/get", "tasks/cancel"):
+            session = params.get("taskId")
+            if not isinstance(session, str):
+                raise ValueError("taskId must be a string")
+            task = self.task(session)
+            if method == "tasks/cancel":
+                self.perform("stop", {"session": session}, [])
+            return task if method == "tasks/get" else {"resultType": "complete"}
         if method == "tools/list":
             return {
+                "resultType": "complete",
                 "tools": [
                     {
                         "name": name,
@@ -335,14 +371,21 @@ class Server:
                         },
                     }
                     for name, props in PROPERTIES.items()
-                ]
+                ],
             }
         if method == "tools/call":
             result = self.call(params.get("name"), params.get("arguments", {}))
-            return {"content": result["content"], "isError": result["isError"], "_meta": result["_meta"]}
-        if method in ("ping", "shutdown"):
-            return {}
+            extensions = meta.get("io.modelcontextprotocol/clientCapabilities", {}).get("extensions", {})
+            if params.get("name") in ("run", "resume") and not result["isError"] and TASKS in extensions:
+                return self.task(result["_meta"]["delegate/files"][0]["session"], creating=True)
+            return {"resultType": "complete", "content": result["content"], "isError": result["isError"], "_meta": result["_meta"]}
+        if method == "ping":
+            return {"resultType": "complete"}
         raise LookupError("method not found")
+
+
+class UnsupportedVersion(ValueError):
+    pass
 
 
 def main() -> None:
@@ -351,10 +394,6 @@ def main() -> None:
     for line in sys.stdin:
         ident = None
         try:
-            fresh = importlib.import_module("delegate.upgrade").fresh(server)
-            if fresh is not server:
-                server = fresh
-                print(json.dumps({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}), flush=True)
             message = json.loads(line)
             if not isinstance(message, dict) or message.get("jsonrpc") != "2.0" or not isinstance(message.get("method"), str):
                 raise ValueError("invalid JSON-RPC request")
@@ -363,6 +402,17 @@ def main() -> None:
             ident = message["id"]
             result = server.handle(message)
             reply = {"result": result}
+        except UnsupportedVersion as exc:
+            reply = {
+                "error": {
+                    "code": -32022,
+                    "message": "Unsupported protocol version",
+                    "data": {
+                        "supported": VERSIONS,
+                        "requested": str(exc),
+                    },
+                }
+            }
         except json.JSONDecodeError:
             reply = {"error": {"code": -32700, "message": "invalid JSON"}}
         except (ValueError, TypeError, AttributeError) as exc:
@@ -376,8 +426,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] in (["wait"], ["watch"], ["watch-check"]):  # the notify command: same entry point, so no PYTHONPATH is needed
-        from delegate.__main__ import main as cli
-
-        sys.exit(cli(sys.argv[1:]))
     main()

@@ -4,15 +4,10 @@ from __future__ import annotations
 
 import json
 import os
-import shlex
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import redirect_stdout
-from io import StringIO
 from pathlib import Path
 from typing import override
 from unittest.mock import patch
@@ -22,12 +17,11 @@ import any_agent as agent
 from any_agent.readiness import Readiness
 from stream_proc import ProcessObservation
 
-from delegate import __main__ as cli
 from delegate import console, routing, upgrade, worker
 from delegate.process import invoke
 from delegate.records import ProcessIdentity, Session
 from delegate.registry import Record, Registry, Request, owner_label
-from delegate.server import DESCRIPTIONS, Server, ToolResult, describe
+from delegate.server import DESCRIPTIONS, Server, describe
 
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "fixture"}
@@ -62,7 +56,6 @@ class MCP(unittest.TestCase):
         self.brief.write_text('hostile </script><img src=x onerror=alert(1)> & "')
         self.registry = Registry()
         self.server = Server()
-        self.registry.since()
         mock = patch.object(self.server.web, "start", return_value="")
         mock.start()
         self.addCleanup(mock.stop)
@@ -111,7 +104,7 @@ class MCP(unittest.TestCase):
 
     def test_listing_and_result_shape(self):
         init = self.server.handle({"method": "initialize", "params": {"protocolVersion": "2025-11-25"}})
-        self.assertEqual(init["capabilities"], {"tools": {"listChanged": True}})
+        self.assertEqual(init["capabilities"], {"tools": {}})
         self.assertEqual(init["serverInfo"]["version"], json.loads((ROOT / ".claude-plugin/plugin.json").read_text())["version"])
         with patch.object(upgrade, "version", return_value=(9, 8, 7)):
             self.assertEqual(self.server.handle({"method": "initialize"})["serverInfo"]["version"], "9.8.7")
@@ -124,178 +117,87 @@ class MCP(unittest.TestCase):
         self.assertIn("Live view: ", result["content"][0]["text"])
         self.assertLess(len(json.dumps(result).encode()), 100000)
 
-    def test_unreported_terminal_states_are_owner_scoped_and_recent(self):
-        expected = []
-        for state in ("done", "failed", "stopped", "interrupted"):
-            scoped, directory = self.create(state=state)
-            if state == "interrupted":
-                scoped.update(directory, interrupted_at=time.time())
-            expected.append(directory.name)
-        _, foreign = self.create("parent_b")
-        scoped, old = self.create()
-        scoped.update(old, ended_at=time.time() - 8 * 86400)
-        _, active = self.create(state="running")
-        scoped, unknown = self.create(state="unknown")
-        scoped.update(unknown, ended_at=time.time())
-        self.assertEqual({r["session_id"] for r in self.registry.unreported()}, set(expected))
-        self.assertTrue(self.registry.reported(expected[0]))
-        self.assertFalse(self.registry.reported(expected[0]))
-        self.assertEqual({r["session_id"] for r in self.registry.unreported()}, set(expected[1:]))
-        result = self.server.call("stop", {"session": expected[0]})["content"][0]["text"]
-        prefix = result.split("Run `sessions` for details.")[0]
-        for directory in (foreign, old, active, unknown):
-            self.assertNotIn(directory.name[:8], prefix)
-            self.assertFalse((directory / "reported").exists())
+    def test_july_discovery_and_per_request_opt_in(self):
+        found = self.server.handle({"method": "server/discover"})
+        self.assertEqual(found["supportedVersions"], ["2026-07-28", "2025-11-25"])
+        self.assertEqual(found["capabilities"]["extensions"], {"io.modelcontextprotocol/tasks": {}})
+        params = {"name": "run", "arguments": {"role": "scout", "brief": "go"}}
+        caps: Record = {"io.modelcontextprotocol/clientCapabilities": {"extensions": {"io.modelcontextprotocol/tasks": {}}}}
+        with (
+            patch("delegate.worker.spawn", side_effect=self.spawn_fixture),
+            patch("delegate.routing.select", return_value=(routing.CATALOG["luna"],)),
+        ):
+            task = self.server.handle({"method": "tools/call", "params": params | {"_meta": caps}})
+            plain = self.server.handle({"method": "tools/call", "params": params})
+        self.assertEqual(task["resultType"], "task")
+        self.assertEqual(task["status"], "working")
+        self.assertEqual(len(task["taskId"]), 32)
+        self.assertEqual(plain["resultType"], "complete")
+        self.assertIn("Live view:", plain["content"][0]["text"])
+        self.assertIn("Call sessions for status.", plain["content"][0]["text"])
+        for removed in ("Notify:", "Watch:", "WARNING:", "Finished since"):
+            self.assertNotIn(removed, plain["content"][0]["text"])
+        self.assertFalse(list(self.registry.base.glob("*watch*")))
+        with self.assertRaises(ValueError):
+            self.server.handle({"method": "ping", "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "1900-01-01"}}})
 
-    def test_first_call_seeds_each_owner_and_only_reports_later_endings(self):
-        scoped, old = self.create("first_owner")
-        _, running = self.create("first_owner", state="running")
-        self.server.registry = scoped
-        self.assertFalse((scoped.base / "since").exists())
-        text = self.server.call("sessions", {})["content"][0]["text"]
-        self.assertNotIn("Finished since you last looked:", text)
-        self.assertFalse((old / "reported").exists())
-        seeded = float((scoped.base / "since").read_text())
-        ended = scoped.status(old.name)["ended_at"]
-        self.assertIsNotNone(ended)
-        if ended is None:
-            self.fail("completed session has no end time")
-        self.assertGreater(seeded, ended)
-        self.assertLess(scoped.status(running.name)["created_at"], seeded)
-        scoped.finish(running, {"state": "done"})
-        text = self.server.call("sessions", {})["content"][0]["text"]
-        self.assertTrue(text.startswith(f"Finished since you last looked: {running.name[:8]} done"))
-        self.assertEqual(scoped.since(), seeded)
-        second, old_second = self.create("second_owner")
-        self.server.registry = second
-        self.assertFalse((second.base / "since").exists())
-        text = self.server.call("sessions", {})["content"][0]["text"]
-        self.assertNotIn("Finished since you last looked:", text)
-        self.assertGreater(second.since(), seeded)
-        self.assertFalse((old_second / "reported").exists())
-        _, new_second = self.create("second_owner")
-        text = self.server.call("sessions", {})["content"][0]["text"]
-        self.assertTrue(text.startswith(f"Finished since you last looked: {new_second.name[:8]} done"))
+    def test_task_terminal_results_survive_restart_and_owner_change(self):
+        scoped, directory = self.create("parent_b", state="running")
+        for state, status in (
+            ("launching", "working"),
+            ("unknown", "working"),
+            ("done", "completed"),
+            ("failed", "failed"),
+            ("stopped", "cancelled"),
+            ("interrupted", "failed"),
+        ):
+            if state in ("launching", "unknown"):
+                scoped.update(directory, state=state, reason="queued: provider busy")
+            else:
+                scoped.finish(
+                    directory,
+                    {
+                        "state": state,
+                        "summary": {"text": "ANSWER " * 800},
+                        "outcome": {"reason": "hung", "detail": "failure text"},
+                        "transcript": {"path": "/x/t.jsonl"},
+                    },
+                )
+            task = Server().handle({"method": "tasks/get", "params": {"taskId": directory.name}})
+            self.assertEqual(task["status"], status)
+            self.assertEqual(task["resultType"], "complete")
+            self.assertIsNone(task["ttlMs"])
+            if status == "completed":
+                text = task["result"]["content"][0]["text"]
+                self.assertIn("ANSWER ANSWER", text)
+                self.assertIn("[cut at 4000 characters]", text)
+                self.assertIn("full record: /x/t.jsonl", text)
+                self.assertIn("full answer:", text)
+            elif status == "failed":
+                self.assertIn("failure text", task["error"]["message"])
+                self.assertNotIn("result", task)
+            elif status == "working":
+                self.assertEqual(task["statusMessage"], "queued: provider busy")
+                self.assertNotIn("result", task)
+        for ident in (directory.name[:8], "missing"):
+            with self.assertRaises((ValueError, FileNotFoundError)):
+                self.server.handle({"method": "tasks/get", "params": {"taskId": ident}})
 
-    def test_compact_prefix_caps_each_entry_and_omits_full_answer_and_recovery(self):
-        scoped, directory = self.create(title="worker")
-        scoped.finish(
-            directory,
-            {
-                "state": "done",
-                "summary": {"text": "ANSWER" * 1000},
-                "problems": ["long diagnostic " * 100],
-                "outcome": {"reason": "read_only", "detail": "long recovery detail " * 100},
-            },
-        )
-        text = self.server.call("sessions", {})["content"][0]["text"]
-        prefix, listing = text.split("Run `sessions` for details. ")
-        entry = prefix.removeprefix("Finished since you last looked: ").removesuffix(". ")
-        self.assertEqual(len(entry), 160)
-        self.assertTrue(entry.startswith(f"{directory.name[:8]} done worker (problems: long diagnostic"))
-        self.assertTrue(entry.endswith("..."))
-        self.assertNotIn("full answer:", prefix)
-        self.assertNotIn("Read-only policy", prefix)
-        self.assertNotIn("full answer:", listing)
-        self.assertNotIn("long recovery detail", listing)
-        self.assertIn(f"Sessions:\n{directory.name[:8]} done", listing)
-        self.assertEqual(describe(Session(scoped.status(directory.name), problems=[]), compact=True), f"{directory.name[:8]} done worker")
-
-    def test_prefix_caps_and_marks_only_the_five_listed_sessions(self):
-        directories = [self.create(title=f"worker {i}")[1] for i in range(7)]
-        first = self.server.call("sessions", {})["content"][0]["text"]
-        prefix = first.split("Run `sessions` for details.")[0]
-        self.assertTrue(prefix.startswith("Finished since you last looked: "))
-        self.assertIn(" +2 more", prefix)
-        for directory in directories:
-            self.assertEqual((directory / "reported").exists(), directory.name[:8] in prefix)
-        self.assertEqual(len(self.registry.unreported()), 2)
-        second = self.server.call("sessions", {})["content"][0]["text"]
-        self.assertIn("Finished since you last looked:", second)
-        self.assertEqual(self.registry.unreported(), [])
-        self.assertNotIn("Finished since you last looked:", self.server.call("sessions", {})["content"][0]["text"])
-
-    def test_default_sessions_keeps_recent_completion_prefix_and_terse_newest_rows(self):
-        scoped, finished = self.create(title="old creation, recent completion")
-        scoped.finish(finished, {"state": "done", "summary": {"text": "ANSWER" * 100}, "problems": ["missing tool"]})
-        scoped.update(finished, created_at=time.time() - 8 * 86400)
-        _, active = self.create(state="running")
-        text = self.server.call("sessions", {})["content"][0]["text"]
-        prefix, listing = text.split("Run `sessions` for details. ")
-        self.assertIn(f"{finished.name[:8]} done old creation, recent completion (problems: missing tool)", prefix)
-        self.assertIn(f"Sessions:\n{active.name[:8]} running", listing)
-        self.assertNotIn(finished.name[:8], listing)
-        self.assertIn("+1 older; scope=all for more", listing)
-        self.assertNotIn("ANSWER", listing)
-        self.assertTrue((finished / "reported").exists())
-
-    def test_run_reports_previous_completion_but_never_the_new_run(self):
-        _, finished = self.create(title="earlier worker")
-
-        def spawn(request: Request):
-            directory = self.registry.create(request)
-            self.registry.finish(directory, {"state": "done"})
-            return directory.name
-
-        with patch("delegate.routing.select", return_value=(routing.CATALOG["luna"],)), patch("delegate.worker.spawn", side_effect=spawn):
-            result = self.server.call("run", {"role": "scout", "brief": "go"})
-        self.assertFalse(result["isError"], result)
-        text = result["content"][0]["text"]
-        prefix = text.split("Run `sessions` for details.")[0]
-        selected = result["_meta"]["delegate/files"][0]["session"]
-        self.assertIn(f"{finished.name[:8]} done earlier worker", prefix)
-        self.assertNotIn(selected[:8], prefix)
-        self.assertFalse((self.registry.path(selected) / "reported").exists())
-
-    def test_wait_marks_terminal_seen_and_leaves_active_and_unknown_unmarked(self):
-        for state in ("done", "failed", "stopped", "interrupted"):
-            scoped, directory = self.create(state=state)
-            scoped.finish(directory, {"state": state})
-            with redirect_stdout(StringIO()):
-                cli.wait(directory.name, 0)
-            self.assertTrue((directory / "reported").exists())
-        _, unknown = self.create(state="unknown")
-        with redirect_stdout(StringIO()):
-            cli.wait(unknown.name, 0)
-        self.assertFalse((unknown / "reported").exists())
-        self.assertEqual(self.registry.unreported(), [])
-
-    def test_resume_has_no_reported_marker_and_reports_its_next_completion(self):
-        _, original = self.create()
-        self.registry.reported(original.name)
+    def test_task_cancel_uses_stop_and_resume_creates_a_new_task(self):
+        _, directory = self.create(state="running")
+        with patch("delegate.worker.stop", return_value={"survivors": [], "uncertain": False}) as stop:
+            cancelled = self.server.handle({"method": "tasks/cancel", "params": {"taskId": directory.name}})
+            stop.assert_called_once_with(directory.name)
+        self.assertEqual(cancelled, {"resultType": "complete"})
+        self.registry.finish(directory, {"state": "done", "vendor_ref": "vendor-1"})
+        caps: Record = {"io.modelcontextprotocol/clientCapabilities": {"extensions": {"io.modelcontextprotocol/tasks": {}}}}
         with patch("delegate.worker.spawn", side_effect=self.spawn_fixture):
-            result = self.server.call("resume", {"session": original.name})
-        self.assertFalse(result["isError"], result)
-        selected = result["_meta"]["delegate/files"][0]["session"]
-        directory = self.registry.path(selected)
-        self.assertFalse((directory / "reported").exists())
-        self.assertTrue((original / "reported").exists())
-        self.registry.finish(directory, {"state": "done"})
-        self.assertEqual([row["session_id"] for row in self.registry.unreported()], [selected])
-        self.registry.reported(selected)
-        self.registry.reported(selected, clear=True)
-        self.assertFalse((directory / "reported").exists())
-
-    def test_concurrent_calls_report_each_completion_once(self):
-        _, directory = self.create()
-        servers = [self.server, Server()]
-        with patch("delegate.web.Manage.start", return_value=""), ThreadPoolExecutor(max_workers=2) as pool:
-
-            def sessions(server: Server) -> ToolResult:
-                return server.call("sessions", {})
-
-            results = list(pool.map(sessions, servers))
-        prefixes = [result["content"][0]["text"].split("Sessions:")[0] for result in results]
-        self.assertEqual(sum("Finished since you last looked:" in prefix for prefix in prefixes), 1)
-        self.assertTrue((directory / "reported").exists())
-
-    def test_errors_and_models_scope_also_report_completions(self):
-        for name, args in (("run", dict[str, str]()), ("sessions", {"scope": "models"})):
-            _, directory = self.create()
-            with patch("delegate.harnesses.ready", return_value=(False, "not logged in", Readiness(state="not_ready"))):
-                result = self.server.call(name, args)
-            self.assertTrue(result["content"][0]["text"].startswith(f"Finished since you last looked: {directory.name[:8]}"))
-            self.assertTrue((directory / "reported").exists())
+            task = self.server.handle(
+                {"method": "tools/call", "params": {"name": "resume", "arguments": {"session": directory.name}, "_meta": caps}}
+            )
+        self.assertEqual(task["resultType"], "task")
+        self.assertNotEqual(task["taskId"], directory.name)
+        self.assertEqual(self.registry.request(self.registry.path(task["taskId"])).previous_session, directory.name)
 
     def test_owner_label_and_notice(self):
         row = {"owner": "", "host": "Codex", "cwd": "/x/repo", "parent_id": "abcdef123"}
@@ -306,39 +208,7 @@ class MCP(unittest.TestCase):
             worker.notify(Session(row, state="done", session_id="s" * 32, title='a"b'))
         self.assertIn("done · Codex · repo · abcdef", run.call_args.args[1][2])
 
-    def test_wait_prints_the_closing_answer_and_run_hands_out_the_command(self):
-        _, directory = self.create(state="running")
-        out = StringIO()
-        with redirect_stdout(out):
-            self.assertEqual(cli.wait(directory.name, 0.2), 2)  # still running after the timeout
-        self.assertIn("still running", out.getvalue())
-        self.assertFalse((directory / "reported").exists())
-        done = {"state": "done", "transcript": {"path": "/x/t.jsonl", "unavailable": None}, "summary": {"text": "ANSWER " * 800}}
-        self.registry.finish(directory, done)
-        out = StringIO()
-        with redirect_stdout(out):
-            self.assertEqual(cli.wait(directory.name, 0), 0)
-        text = out.getvalue()
-        self.assertIn(f"{directory.name} done claude/model", text)
-        self.assertIn("ANSWER ANSWER", text)
-        self.assertIn("[cut at 4000 characters]", text)
-        self.assertIn("full record: /x/t.jsonl", text)
-        full_answer = f"full answer: {directory / 'result.json'}"
-        self.assertIn(full_answer, text)
-        self.assertIn(full_answer, describe(self.registry.status(directory.name)))
-        _, failed = self.create(state="failed")
-        with redirect_stdout(StringIO()):
-            self.assertEqual(cli.wait(failed.name, 0), 1)
-        spawn = patch("delegate.worker.spawn", side_effect=self.spawn_fixture)
-        with patch("delegate.routing.select", return_value=(routing.CATALOG["luna"],)), spawn:
-            result = self.server.call("run", {"role": "scout", "brief": "go"})
-        self.assertFalse(result["isError"], result)
-        notify = result["content"][0]["text"].split("Notify: ")[1].splitlines()[0]
-        command = shlex.split(notify)
-        self.assertEqual(command, [sys.executable, "-B", str(ROOT / "src/delegate/server.py"), "wait", command[-1]])
-        self.assertTrue((self.registry.path(command[-1]) / "request.json").is_file())
-
-    def test_read_only_recovery_is_identical_in_describe_and_notify(self):
+    def test_read_only_recovery_is_identical_in_describe_and_task(self):
         _, directory = self.create(state="failed")
         detail = "output redirection or command substitution"
         self.registry.finish(
@@ -355,10 +225,7 @@ class MCP(unittest.TestCase):
             "For an authorized file write, start a new run with role=build and inspect partial work first. "
             "For analysis, request final text. Plain resume keeps the same restriction."
         )
-        output = StringIO()
-        with redirect_stdout(output):
-            self.assertEqual(cli.wait(directory.name, 0), 1)
-        for text in (output.getvalue(), describe(self.registry.status(directory.name))):
+        for text in (self.server.task(directory.name)["error"]["message"], describe(self.registry.status(directory.name))):
             self.assertIn(recovery, text)
             self.assertIn("read_only", text)
             self.assertIn(detail, text)
@@ -368,47 +235,9 @@ class MCP(unittest.TestCase):
         _, directory = self.create()
         for state, length in (("done", 4000), ("done", 4001), ("failed", 4001)):
             self.registry.finish(directory, {"state": state, "summary": {"text": "x" * length}})
-            output = StringIO()
-            with redirect_stdout(output):
-                cli.wait(directory.name, 0)
-            for text in (output.getvalue(), describe(self.registry.status(directory.name))):
-                self.assertEqual("full answer: " in text, state == "done" and length > 4000)
+            self.assertEqual("full answer: " in describe(self.registry.status(directory.name)), state == "done" and length > 4000)
 
-    def test_notify_quotes_the_project_interpreter_and_script(self):
-        _, directory = self.create(state="running")
-        interpreter = str(self.home / "env with 'quotes'/bin/python")
-        script = self.home / "plugin with 'quotes'/src/delegate/server.py"
-        with (
-            patch("delegate.server.sys.executable", interpreter),
-            patch("delegate.server.__file__", str(script)),
-            patch("delegate.watch_state.__file__", str(script.with_name("watch_state.py"))),
-            patch.object(self.server, "perform", return_value=(directory.name, "Started")),
-        ):
-            result = self.server.call("run", {"role": "scout", "brief": "go"})
-        notify = result["content"][0]["text"].split("Notify: ")[1].splitlines()[0]
-        self.assertEqual(shlex.split(notify), [interpreter, "-B", str(script.resolve()), "wait", directory.name])
-        text = result["content"][0]["text"]
-        self.assertEqual(text.count("WARNING: no watch armed, 1 active: "), 1)
-        command = text.split("WARNING: no watch armed, 1 active: ")[1]
-        self.assertEqual(shlex.split(command), [interpreter, "-B", str(script.resolve()), "watch", "--owner", self.registry.parent])
-
-    def test_wait_uses_registry_grace_for_a_late_result(self):
-        _, directory = self.create(state="running")
-        done = {"state": "done", "transcript": {"path": "/x/t.jsonl", "unavailable": None}, "summary": {"text": "LATE ANSWER"}}
-
-        def land(_seconds):  # the worker's own result arrives while wait is still in doubt
-            self.registry.finish(directory, done)
-
-        out = StringIO()
-        with (
-            patch("delegate.registry.observation", return_value="gone"),
-            patch("delegate.__main__.time.sleep", side_effect=land),
-            redirect_stdout(out),
-        ):
-            self.assertEqual(cli.wait(directory.name, 0), 0)
-        self.assertIn("LATE ANSWER", out.getvalue())
-
-    def test_models_scope_lists_the_catalog_and_descriptions_carry_the_notify_rule(self):
+    def test_models_scope_lists_the_catalog_and_descriptions_stay_small(self):
         with patch("delegate.harnesses.ready", return_value=(False, "not logged in", Readiness(state="not_ready"))):
             result = self.server.call("sessions", {"scope": "models"})
         text = result["content"][0]["text"]
@@ -417,12 +246,11 @@ class MCP(unittest.TestCase):
         self.assertIn("high=[sol,opus,astra,fable]", text)
         for name, mode in routing.SANDBOX.items():
             self.assertIn(f"{name}: {mode}", text)
-        self.assertIn("Notify", DESCRIPTIONS["run"])
         self.assertEqual(
             DESCRIPTIONS["run"],
             (
                 "scout=find facts; think=analyze/plan/review; both return text only. build=write any file, even reports. "
-                "Set model only if user-named. Pass cwd and owner. Show Live view; run Notify in background for completion. "
+                "Set model only if user-named. Pass cwd and owner. Show Live view. "
                 "Workers must not run git mutations."
             ),
         )
@@ -502,7 +330,7 @@ class MCP(unittest.TestCase):
             result = self.server.call("run", {"brief": "fixture", "role": "scout"})
             self.assertFalse(result["isError"], result)
             self.assertIn("Live view unavailable: port busy", result["content"][0]["text"])
-            self.assertIn("Notify:", result["content"][0]["text"])
+            self.assertIn("Call sessions for status.", result["content"][0]["text"])
             session = result["_meta"]["delegate/files"][0]["session"]
             with patch("delegate.worker.stop", return_value={"survivors": [], "uncertain": False}) as stop:
                 result = self.server.call("stop", {"session": session})

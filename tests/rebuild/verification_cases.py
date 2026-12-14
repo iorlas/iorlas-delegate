@@ -6,9 +6,7 @@ import os
 import sys
 import threading
 import unittest
-from contextlib import redirect_stdout
 from dataclasses import asdict, replace
-from io import StringIO
 from pathlib import Path
 from typing import cast, override
 from unittest.mock import patch
@@ -18,10 +16,9 @@ from app_dirs import config_dir
 from stream_proc import OwnedProcess, Result, observe_tree, table
 
 from delegate import candidate, console, evidence, verification, worker
-from delegate.__main__ import wait
 from delegate.records import Candidate, Record, Session, Verification, verification_record
 from delegate.registry import Registry, Request
-from delegate.server import session_line
+from delegate.server import Server, session_line
 from rebuild.network_cases import install_fake_claude, wait_for
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -84,10 +81,7 @@ class Receipts(ReceiptFixture):
         self.assertIn("src/code.py", {c["path"] for c in cast(Candidate, receipt["candidate"])["changes"]})
         row = self.registry.status(self.directory.name)
         self.assertEqual(evidence.verification_text(row), console.Data(self.registry).session(self.directory.name)["verification_text"])
-        output = StringIO()
-        with redirect_stdout(output):
-            self.assertEqual(wait(self.directory.name, 1), 0)
-        self.assertIn("? unverified · no declaration", output.getvalue().splitlines()[1])
+        self.assertIn("? unverified · no declaration", Server().task(self.directory.name)["result"]["content"][0]["text"])
         self.assertIn("unverified@", session_line(row))
 
     def test_exact_bytes_modes_deletions_and_untracked_paths_without_git_writes(self):
@@ -312,23 +306,17 @@ class Gates(ReceiptFixture):
                 self.assertFalse((self.directory / "verify.log").exists())
                 target.write_bytes(original)
 
-    def test_positive_gate_approval_and_same_size_edit_supersedes_next_wait(self):
+    def test_positive_gate_approval_and_same_size_edit_supersedes_next_task(self):
         result = self.fake_build({"src/code.py": "good"})
         receipt = cast(Verification, result["verification"])
         self.assertEqual(receipt["disposition"], "accepted", receipt)
         self.assertEqual(receipt["isolation"], "none")
         self.assertEqual(receipt["verifier"], "same-user supervisor child")
-        output = StringIO()
-        with redirect_stdout(output):
-            wait(self.directory.name, 1)
-        self.assertIn("✓ accepted", output.getvalue())
+        self.assertIn("✓ accepted", Server().task(self.directory.name)["result"]["content"][0]["text"])
         stamp = self.source.stat()
         self.source.write_text("evil")
         os.utime(self.source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
-        output = StringIO()
-        with redirect_stdout(output):
-            wait(self.directory.name, 1)
-        self.assertIn("superseded", output.getvalue())
+        self.assertIn("superseded", Server().task(self.directory.name)["result"]["content"][0]["text"])
         self.assertEqual(cast(Verification, self.registry.read(self.directory, "result.json")["verification"])["disposition"], "accepted")
 
     def test_review_approval_records_pass_without_acceptance(self):
