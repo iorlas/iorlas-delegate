@@ -8,6 +8,7 @@ from dataclasses import replace
 from app_dirs import config_dir
 
 from . import harnesses
+from .access import access, weaker
 from .registry import Request, component
 
 type Providers = dict[tuple[str, str], tuple[str, int]]
@@ -169,12 +170,13 @@ def select(role: str, env: dict[str, str] | None = None, selector: str = "") -> 
 
 def apply(request: Request, pair: tuple[str, str], env: Mapping[str, str] | None = None) -> Request:
     harness, model = pair
-    mode = sandbox(env)[harness]
-    access_sandbox = "workspace-write" if request.role == "build" else "read-only"
-    if harness == "codex" and request.role == "build" and mode == "open":
-        access_sandbox = "danger-full-access"
-    if harness == "pi":
-        access_sandbox = ""  # PiAccess explicitly accepts an unsandboxed process; PI rejects sandbox flags.
+    write = request.role == "build"
+    # Only Codex has a configurable mode; its read-only roles are clamped again by Request.
+    codex_open = harness == "codex" and sandbox(env)[harness] == "open"
+    vendor = "" if harness == "pi" else ("danger-full-access" if codex_open else "workspace-write") if write else "read-only"
+    level = access(harness, write, vendor)
+    if request.floor and (why := weaker(request.floor, level)):
+        raise ValueError(f"{harness}:{model or 'native'} skipped, {why}")
     return replace(
         request,
         harness=harness,
@@ -183,6 +185,6 @@ def apply(request: Request, pair: tuple[str, str], env: Mapping[str, str] | None
         exe="",
         resume=None,
         harness_root="",
-        write=request.role == "build",
-        sandbox=access_sandbox,
+        write=write,
+        sandbox=vendor,
     )

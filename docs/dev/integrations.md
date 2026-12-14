@@ -181,10 +181,13 @@ run `mise trust <config-file>` yourself when appropriate. The repository cannot 
 `routing.SANDBOX` defaults Codex build and Claude to `open`; every OpenCode profile (opencode, deepseek, grok, zai) to `sandboxed`.
 `models.json` overrides supplied harnesses; unknown names or values other than `open`/`sandboxed` fail with the offending harness key.
 Codex build uses `danger-full-access` by default (`sandbox.codex = open`); `sandboxed` selects `workspace-write` with network disabled.
-Codex scout/think always force `read-only`, regardless of mode. Fallback applies the same mode; resume retains the saved sandbox.
+Codex scout/think always force `read-only`, regardless of mode. Resume retains the saved sandbox.
+`access.access` is the one projection of a launch's guarantees (writes, network, pre-exec command filter; Pi none, OpenCode shell-sandboxed
+without a filter). The first launch's levels freeze as `Request.floor`, kept through fallback and resume. `routing.apply` refuses any
+fallback candidate that is weaker or incomparable, with its reason in the result `problems`; a later `models.json` change cannot widen it.
 Approvals remain `never`. Verification ownership and limits live in [Verification receipts](verification.md).
 The typed access policy carries the effective sandbox on launch and resume; launch failures never retry open.
-State, result and each attempt retain the Codex `sandbox`; other harnesses leave it empty.
+State, result and each attempt retain `sandbox`: Codex's vendor sandbox, or the projected levels for other harnesses.
 Sessions and console Info display the effective mode; Info’s Raw fields retain every attempt.
 Claude retains `auto` permission mode; `policy.inputs` installs its private PreToolUse filter with the strict
 read-only command whitelist for scout/think. The adapter exposes no equivalent safe sandbox switch.
