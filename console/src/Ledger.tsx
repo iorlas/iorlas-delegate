@@ -73,7 +73,7 @@ export function Ledger({ data }: { data: Overview }) {
     <div role="status">{error && <p className={`${styles.notice} text-warning`}>
       Disconnected while loading coverage. Retrying; unloaded time remains unobserved.
     </p>}</div>
-    {rows.some(row => details[row.session_id]!?.capped) && <p className={`${styles.notice} text-warning`}>
+    {rows.some(row => details[row.session_id]?.capped) && <p className={`${styles.notice} text-warning`}>
       Some recordings are capped; observed coverage is a lower bound.
     </p>}
     <LedgerBars title="By model / harness" entries={modelEntries} percent={percent}/>

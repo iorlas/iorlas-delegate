@@ -17,10 +17,11 @@ from any_agent.activity import decode
 
 from . import evidence, quota, verification
 from .jsonl import complete_records
-from .records import ActivitySummary, ConsoleRow, Counts, Overview, Spend, SpendGroup, SpendRow
+from .launcher import launcher_name
+from .records import ActivitySummary, ConsoleRow, Counts, HistoryPage, Overview, Spend, SpendGroup, SpendRow
 from .registry import Record, Registry, Session, owner_label, token_counts, usage
 
-ACTIVE = {"running", "launching"}
+ACTIVE = {"running", "launching", "queued", "verifying"}
 DAY = 86400
 FIELDS = (
     "session_id",
@@ -281,14 +282,17 @@ class Data:
             )[:5],
         }
 
+    def rows(self, raw: list[Session]) -> list[ConsoleRow]:
+        launchers = {(r["host"], r["parent_id"]): r for r in raw}
+        names = {key: launcher_name(row) for key, row in launchers.items()}
+        return [ConsoleRow(self.row(r), launcher_name=names[(r["host"], r["parent_id"])]) for r in raw]
+
     def overview(self) -> Overview:
         now = time.time()
         raw = self.sessions()
-        history = [r for r in raw if r["state"] not in ACTIVE and r["created_at"] >= now - 30 * DAY]
-        visible = {r["session_id"] for r in history[:500]}
-        selected = [r for r in raw if r["state"] in ACTIVE or r["session_id"] in visible]
-        omitted = max(0, len(history) - 500)
-        rows = [self.row(r) for r in selected]
+        selected = self.window(raw, now)
+        omitted = len(raw) - len(selected)
+        rows = self.rows(selected)
         limits = quota.snapshot() or None
         return {
             "now": now,
@@ -301,6 +305,22 @@ class Data:
             "issues": issues(rows, [self.summary(r) for r in selected], limits, now),
         }
 
+    def window(self, raw: list[Session], now: float) -> list[Session]:
+        recent = [r for r in raw if r["state"] not in ACTIVE and now - 7 * DAY <= r["created_at"] <= now][:10]
+        visible = {r["session_id"] for r in recent}
+        return [r for r in raw if r["state"] in ACTIVE or r["session_id"] in visible]
+
+    def history(self, offset: int = 0) -> HistoryPage:
+        rows = [r for r in self.sessions() if r["state"] not in ACTIVE]
+        page = rows[offset : offset + 50]
+        visible = self.rows(page)
+        return {
+            "rows": visible,
+            "next": offset + len(page),
+            "remaining": max(0, len(rows) - offset - len(page)),
+            "issues": issues(visible, [self.summary(r) for r in page], None, time.time()),
+        }
+
     def session(self, session: str, after: int = 0) -> ConsoleRow:
         scoped, directory = self.registry.locate(session)
         raw = verification.current(scoped.status(directory.name))
@@ -308,7 +328,7 @@ class Data:
         result = json.loads(path.read_text()) if path.exists() else {}
         items, next_line = activity(self.file(raw, "activity.jsonl"), after)
         return {
-            **self.row(raw),
+            **self.rows([raw])[0],
             "host_session_id": raw.get("host_session_id"),
             "brief": self.brief(raw),
             "answer": result.get("summary", {}).get("text") or "",

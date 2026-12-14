@@ -327,6 +327,7 @@ class Console(unittest.TestCase):
         row = self.overview()["rows"][0]
         expected = set(console.FIELDS) | {
             "owner_label",
+            "launcher_name",
             "verification",
             "verification_text",
             "owner",
@@ -366,30 +367,70 @@ class Console(unittest.TestCase):
         (directory / "activity.jsonl").unlink()
         self.assertEqual(self.overview()["rows"][0]["last_activity_at"], NOW - 300)
 
-    def test_history_includes_live_and_boundary_orders_and_caps(self):
+    def test_history_window_paging_and_deep_link(self):
         directory = self.create()
         base = self.registry.status(directory.name)
-        rows = [Session(base, session_id=f"{i:032x}", created_at=NOW - i) for i in range(505)]
-        boundary = Session(base, session_id="boundary", created_at=NOW - 30 * console.DAY)
-        old = Session(base, session_id="old", created_at=NOW - 30 * console.DAY - 1)
-        live = Session(old, session_id="live", state="running")
-        with patch.object(self.registry, "list_all", return_value=[old, boundary, live]):
-            self.assertEqual([r["session_id"] for r in self.overview()["rows"]], ["boundary", "live"])
-        launching = Session(live, session_id="launching", state="launching", created_at=NOW - 60 * console.DAY)
-        with patch.object(self.registry, "list_all", return_value=[*reversed(rows), live, launching]):
+        rows = [Session(base, session_id=f"{i:032x}", created_at=NOW - i, ended_at=NOW - 2 * console.DAY) for i in range(65)]
+        boundary = Session(base, session_id="boundary", created_at=NOW - 7 * console.DAY, ended_at=NOW - 2 * console.DAY)
+        old = Session(boundary, session_id="old", created_at=boundary["created_at"] - 1)
+        attention = Session(old, session_id="attention", ended_at=NOW - console.DAY)
+        expired = Session(old, session_id="expired", ended_at=NOW - console.DAY - 0.01)
+        active = [Session(old, session_id=f"active{i}", state=state) for i, state in enumerate(list(console.ACTIVE) * 4)]
+        with patch.object(self.registry, "list_all", return_value=[old, boundary, attention, expired, *active]):
             result = self.overview()
-            found = result["rows"]
-            self.assertTrue(result["history_truncated"])
-            self.assertEqual(result["history_omitted"], 5)
-            self.assertEqual(len(found), 502)
-            self.assertEqual(found[0]["session_id"], f"{0:032x}")
-            self.assertEqual(found[499]["session_id"], f"{499:032x}")
-            self.assertEqual([r["session_id"] for r in found[500:]], ["live", "launching"])
-        with patch.object(self.registry, "list_all", return_value=[*rows[:500], live]):
+            self.assertEqual({r["session_id"] for r in result["rows"]}, {"boundary", *[r["session_id"] for r in active]})
+            self.assertEqual(result["history_omitted"], 3)
+        with patch.object(self.registry, "list_all", return_value=[*reversed(rows), *active, attention]):
             result = self.overview()
-            self.assertFalse(result["history_truncated"])
-            self.assertEqual(result["history_omitted"], 0)
-            self.assertEqual(len(result["rows"]), 501)
+            self.assertEqual(len(result["rows"]), 10 + len(active))
+            self.assertEqual(result["history_omitted"], 56)
+            page = self.data.history()
+            self.assertEqual((len(page["rows"]), page["next"], page["remaining"]), (50, 50, 16))
+            second = self.data.history(50)
+            self.assertEqual((len(second["rows"]), second["remaining"]), (16, 0))
+        self.registry.update(directory, created_at=NOW - 100 * console.DAY, ended_at=NOW - 99 * console.DAY)
+        self.assertEqual(self.overview()["rows"], [])
+        self.assertEqual(self.data.session(directory.name)["session_id"], directory.name)
+        for query in ("-1", "no", "", "1&offset=2", "9" * 100):
+            self.assertEqual(self.request("/api/history?offset=" + query)[0], 400)
+        self.assertEqual(self.request("/api/history")[0], 200)
+
+    def test_omitted_recent_failures_do_not_read_summaries(self):
+        directory = self.create()
+        base = self.registry.status(directory.name)
+        rows = [Session(base, session_id=f"{i:032x}", created_at=NOW - i, ended_at=NOW) for i in range(30)]
+        rows[-1]["state"] = "failed"
+        with (
+            patch.object(self.registry, "list_all", return_value=rows),
+            patch.object(self.data, "summary", wraps=self.data.summary) as read,
+        ):
+            result = self.overview()
+        expected = {r["session_id"] for r in rows[:10]}
+        self.assertEqual({r["session_id"] for r in result["rows"]}, expected)
+        self.assertEqual({call.args[0]["session_id"] for call in read.call_args_list}, expected)
+        self.assertEqual(result["history_omitted"], 20)
+        with patch.object(self.registry, "list_all", return_value=rows):
+            self.assertEqual(self.data.history()["rows"][-1]["state"], "failed")
+
+    def test_launcher_resolves_once_per_group_per_response(self):
+        directory = self.create()
+        base = self.registry.status(directory.name)
+        rows = [Session(base, session_id=f"{i:032x}") for i in range(40)]
+        with patch("delegate.console.launcher_name", return_value="Exact name") as name:
+            result = self.data.rows(rows)
+            self.assertTrue(all(r["launcher_name"] == "Exact name" for r in result))
+            name.assert_called_once()
+        with patch("delegate.console.launcher_name", return_value="Renamed"):
+            self.assertEqual(self.data.rows(rows)[0]["launcher_name"], "Renamed")
+
+    def test_history_keeps_older_denial_evidence(self):
+        directory = self.create()
+        self.registry.update(directory, created_at=NOW - 8 * console.DAY, ended_at=NOW - 2 * console.DAY)
+        self.write_activity(directory, [command("denial", "denied")])
+        self.assertEqual(self.overview()["rows"], [])
+        page = self.data.history()
+        self.assertEqual([i["kind"] for i in page["issues"]], ["denied"])
+        self.assertEqual(page["rows"][0]["session_id"], directory.name)
 
     def test_incremental_activity_physical_offsets_and_torn_line(self):
         directory = self.create()
@@ -685,11 +726,11 @@ class Console(unittest.TestCase):
             directory = self.create(title="Performance fixture")
             self.write_activity(directory, [command(str(i), at=NOW - i, out="output" * 50) for i in range(200)])
         start = time.perf_counter()
-        self.assertEqual(len(self.overview()["rows"]), 100)
+        self.assertEqual(len(self.overview()["rows"]), 10)
         cold = time.perf_counter() - start
         with patch("delegate.console.activity", side_effect=AssertionError("unchanged activity must use summaries")):
             start = time.perf_counter()
-            self.assertEqual(len(self.overview()["rows"]), 100)
+            self.assertEqual(len(self.overview()["rows"]), 10)
             warm = time.perf_counter() - start
         print(f"Console overview: 100 sessions x 200 commands: cold={cold:.4f}s cached={warm:.4f}s", flush=True)
         self.assertLess(cold, 5)

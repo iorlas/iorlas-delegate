@@ -24,7 +24,7 @@
       "session_id": "00000000000000000000000000000100",
       "parent_id": "conversation-1",
       "owner_label": "Console planning",
-      "title": "01 \u00b7 Build the delegate console",
+      "title": "01 · Build the delegate console",
       "state": "running",
       "host": "Claude",
       "harness": "codex",
@@ -48,13 +48,14 @@
         "failed": 0
       },
       "problems": [],
-      "owner": "Conversation 1"
+      "owner": "Conversation 1",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "00000000000000000000000000000101",
       "parent_id": "conversation-1",
       "owner_label": "Console release",
-      "title": "02 \u00b7 Review API boundaries",
+      "title": "02 · Review API boundaries",
       "state": "running",
       "host": "Claude",
       "harness": "claude",
@@ -78,13 +79,14 @@
         "failed": 2
       },
       "problems": [],
-      "owner": "Conversation 1"
+      "owner": "Conversation 1",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "00000000000000000000000000000102",
       "parent_id": "conversation-1",
       "owner_label": "Console release",
-      "title": "03 \u00b7 Inspect slow startup",
+      "title": "03 · Inspect slow startup",
       "state": "launching",
       "host": "Claude",
       "harness": "codex",
@@ -104,13 +106,14 @@
         "failed": 0
       },
       "problems": [],
-      "owner": "Conversation 1"
+      "owner": "Conversation 1",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "00000000000000000000000000000103",
       "parent_id": "conversation-1",
       "owner_label": "Console release",
-      "title": "04 \u00b7 Measure command coverage",
+      "title": "04 · Measure command coverage",
       "state": "running",
       "host": "Claude",
       "harness": "codex",
@@ -134,13 +137,14 @@
         "failed": 0
       },
       "problems": [],
-      "owner": "Conversation 1"
+      "owner": "Conversation 1",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "00000000000000000000000000000104",
       "parent_id": "conversation-1",
       "owner_label": "Console release",
-      "title": "05 \u00b7 Check CSP and rendering",
+      "title": "05 · Check CSP and rendering",
       "state": "done",
       "host": "Claude",
       "harness": "claude",
@@ -170,13 +174,14 @@
         "Verify the retry output",
         "Review the final answer"
       ],
-      "owner": "Conversation 1"
+      "owner": "Conversation 1",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "00000000000000000000000000000105",
       "parent_id": "conversation-1",
       "owner_label": "Console release",
-      "title": "06 \u00b7 Extract token events",
+      "title": "06 · Extract token events",
       "state": "done",
       "host": "Claude",
       "harness": "codex",
@@ -200,13 +205,14 @@
         "failed": 0
       },
       "problems": [],
-      "owner": "Conversation 1"
+      "owner": "Conversation 1",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "00000000000000000000000000000106",
       "parent_id": "conversation-1",
       "owner_label": "Console release",
-      "title": "07 \u00b7 Validate network preflight",
+      "title": "07 · Validate network preflight",
       "state": "failed",
       "host": "Claude",
       "harness": "codex",
@@ -232,13 +238,14 @@
       "problems": [
         "network preflight failed"
       ],
-      "owner": "Conversation 1"
+      "owner": "Conversation 1",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "00000000000000000000000000000107",
       "parent_id": "conversation-1",
       "owner_label": "Console release",
-      "title": "08 \u00b7 Explore alternative layout",
+      "title": "08 · Explore alternative layout",
       "state": "stopped",
       "host": "Codex",
       "harness": "claude",
@@ -268,7 +275,7 @@
       "session_id": "00000000000000000000000000000108",
       "parent_id": "conversation-2",
       "owner_label": "Console planning",
-      "title": "09 \u00b7 Build the delegate console",
+      "title": "09 · Build the delegate console",
       "state": "running",
       "host": "Claude",
       "harness": "codex",
@@ -292,13 +299,14 @@
         "failed": 0
       },
       "problems": [],
-      "owner": "Conversation 2"
+      "owner": "Conversation 2",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "00000000000000000000000000000109",
       "parent_id": "conversation-2",
       "owner_label": "Console release",
-      "title": "10 \u00b7 Review API boundaries",
+      "title": "10 · Review API boundaries",
       "state": "running",
       "host": "Claude",
       "harness": "claude",
@@ -322,13 +330,14 @@
         "failed": 2
       },
       "problems": [],
-      "owner": "Conversation 2"
+      "owner": "Conversation 2",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "0000000000000000000000000000010a",
       "parent_id": "conversation-2",
       "owner_label": "Console release",
-      "title": "11 \u00b7 Inspect slow startup",
+      "title": "11 · Inspect slow startup",
       "state": "launching",
       "host": "Claude",
       "harness": "codex",
@@ -348,13 +357,14 @@
         "failed": 0
       },
       "problems": [],
-      "owner": "Conversation 2"
+      "owner": "Conversation 2",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "0000000000000000000000000000010b",
       "parent_id": "conversation-2",
       "owner_label": "Console release",
-      "title": "12 \u00b7 Measure command coverage",
+      "title": "12 · Measure command coverage",
       "state": "running",
       "host": "Claude",
       "harness": "codex",
@@ -378,13 +388,14 @@
         "failed": 0
       },
       "problems": [],
-      "owner": "Conversation 2"
+      "owner": "Conversation 2",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "0000000000000000000000000000010c",
       "parent_id": "conversation-2",
       "owner_label": "Console release",
-      "title": "13 \u00b7 Check CSP and rendering",
+      "title": "13 · Check CSP and rendering",
       "state": "done",
       "host": "Claude",
       "harness": "claude",
@@ -414,13 +425,14 @@
         "Verify the retry output",
         "Review the final answer"
       ],
-      "owner": "Conversation 2"
+      "owner": "Conversation 2",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "0000000000000000000000000000010d",
       "parent_id": "conversation-2",
       "owner_label": "Console release",
-      "title": "14 \u00b7 Extract token events",
+      "title": "14 · Extract token events",
       "state": "done",
       "host": "Claude",
       "harness": "codex",
@@ -444,13 +456,14 @@
         "failed": 0
       },
       "problems": [],
-      "owner": "Conversation 2"
+      "owner": "Conversation 2",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "0000000000000000000000000000010e",
       "parent_id": "conversation-2",
       "owner_label": "Console release",
-      "title": "15 \u00b7 Validate network preflight",
+      "title": "15 · Validate network preflight",
       "state": "failed",
       "host": "Claude",
       "harness": "codex",
@@ -476,13 +489,14 @@
       "problems": [
         "network preflight failed"
       ],
-      "owner": "Conversation 2"
+      "owner": "Conversation 2",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "0000000000000000000000000000010f",
       "parent_id": "conversation-2",
       "owner_label": "Console release",
-      "title": "16 \u00b7 Explore alternative layout",
+      "title": "16 · Explore alternative layout",
       "state": "stopped",
       "host": "Codex",
       "harness": "claude",
@@ -512,7 +526,7 @@
       "session_id": "00000000000000000000000000000110",
       "parent_id": "conversation-3",
       "owner_label": "Console planning",
-      "title": "17 \u00b7 Build the delegate console",
+      "title": "17 · Build the delegate console",
       "state": "running",
       "host": "Claude",
       "harness": "codex",
@@ -536,13 +550,14 @@
         "failed": 0
       },
       "problems": [],
-      "owner": "Conversation 3"
+      "owner": "Conversation 3",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "00000000000000000000000000000111",
       "parent_id": "conversation-3",
       "owner_label": "Console release",
-      "title": "18 \u00b7 Review API boundaries",
+      "title": "18 · Review API boundaries",
       "state": "running",
       "host": "Claude",
       "harness": "claude",
@@ -566,13 +581,14 @@
         "failed": 2
       },
       "problems": [],
-      "owner": "Conversation 3"
+      "owner": "Conversation 3",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "00000000000000000000000000000112",
       "parent_id": "conversation-3",
       "owner_label": "Console release",
-      "title": "19 \u00b7 Inspect slow startup",
+      "title": "19 · Inspect slow startup",
       "state": "launching",
       "host": "Claude",
       "harness": "codex",
@@ -592,13 +608,14 @@
         "failed": 0
       },
       "problems": [],
-      "owner": "Conversation 3"
+      "owner": "Conversation 3",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "00000000000000000000000000000113",
       "parent_id": "conversation-3",
       "owner_label": "Console release",
-      "title": "20 \u00b7 Measure command coverage",
+      "title": "20 · Measure command coverage",
       "state": "running",
       "host": "Claude",
       "harness": "codex",
@@ -622,13 +639,14 @@
         "failed": 0
       },
       "problems": [],
-      "owner": "Conversation 3"
+      "owner": "Conversation 3",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "00000000000000000000000000000114",
       "parent_id": "conversation-3",
       "owner_label": "Console release",
-      "title": "21 \u00b7 Check CSP and rendering",
+      "title": "21 · Check CSP and rendering",
       "state": "done",
       "host": "Claude",
       "harness": "claude",
@@ -658,13 +676,14 @@
         "Verify the retry output",
         "Review the final answer"
       ],
-      "owner": "Conversation 3"
+      "owner": "Conversation 3",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "00000000000000000000000000000115",
       "parent_id": "conversation-3",
       "owner_label": "Console release",
-      "title": "22 \u00b7 Extract token events",
+      "title": "22 · Extract token events",
       "state": "done",
       "host": "Claude",
       "harness": "codex",
@@ -688,13 +707,14 @@
         "failed": 0
       },
       "problems": [],
-      "owner": "Conversation 3"
+      "owner": "Conversation 3",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "00000000000000000000000000000116",
       "parent_id": "conversation-3",
       "owner_label": "Console release",
-      "title": "23 \u00b7 Validate network preflight",
+      "title": "23 · Validate network preflight",
       "state": "failed",
       "host": "Claude",
       "harness": "codex",
@@ -703,11 +723,11 @@
       "requested": "gpt-6.1-mini",
       "effort": "high",
       "role": "build",
-      "created_at": 1797066200,
-      "started_at": 1797066205,
-      "ended_at": 1797066549,
+      "created_at": 1796378400,
+      "started_at": 1796378460,
+      "ended_at": 1796896800,
       "stop_requested": false,
-      "last_activity_at": 1797066539,
+      "last_activity_at": 1796896800,
       "tokens": {
         "in": 252000,
         "cached": 147000,
@@ -720,13 +740,14 @@
       "problems": [
         "network preflight failed"
       ],
-      "owner": "Conversation 3"
+      "owner": "Conversation 3",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "00000000000000000000000000000117",
       "parent_id": "conversation-3",
       "owner_label": "Console release",
-      "title": "24 \u00b7 Explore alternative layout",
+      "title": "24 · Explore alternative layout",
       "state": "stopped",
       "host": "Codex",
       "harness": "claude",
@@ -735,11 +756,11 @@
       "requested": "claude-sonnet-4.6",
       "effort": "medium",
       "role": "scout",
-      "created_at": 1797064800,
-      "started_at": 1797064805,
-      "ended_at": 1797065156,
+      "created_at": 1796378400,
+      "started_at": 1796378460,
+      "ended_at": 1796896800,
       "stop_requested": false,
-      "last_activity_at": 1797065146,
+      "last_activity_at": 1796896800,
       "tokens": {
         "in": 288000,
         "cached": 168000,
@@ -756,7 +777,7 @@
       "session_id": "00000000000000000000000000000118",
       "parent_id": "conversation-4",
       "owner_label": "Console planning",
-      "title": "25 \u00b7 Build the delegate console",
+      "title": "25 · Build the delegate console",
       "state": "running",
       "host": "Claude",
       "harness": "codex",
@@ -780,13 +801,14 @@
         "failed": 0
       },
       "problems": [],
-      "owner": "Conversation 4"
+      "owner": "Conversation 4",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "00000000000000000000000000000119",
       "parent_id": "conversation-4",
       "owner_label": "Console release",
-      "title": "26 \u00b7 Review API boundaries",
+      "title": "26 · Review API boundaries",
       "state": "running",
       "host": "Claude",
       "harness": "claude",
@@ -810,13 +832,14 @@
         "failed": 2
       },
       "problems": [],
-      "owner": "Conversation 4"
+      "owner": "Conversation 4",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "0000000000000000000000000000011a",
       "parent_id": "conversation-4",
       "owner_label": "Console release",
-      "title": "27 \u00b7 Inspect slow startup",
+      "title": "27 · Inspect slow startup",
       "state": "launching",
       "host": "Claude",
       "harness": "codex",
@@ -836,13 +859,14 @@
         "failed": 0
       },
       "problems": [],
-      "owner": "Conversation 4"
+      "owner": "Conversation 4",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "0000000000000000000000000000011b",
       "parent_id": "conversation-4",
       "owner_label": "Console release",
-      "title": "28 \u00b7 Measure command coverage",
+      "title": "28 · Measure command coverage",
       "state": "running",
       "host": "Claude",
       "harness": "codex",
@@ -866,13 +890,14 @@
         "failed": 0
       },
       "problems": [],
-      "owner": "Conversation 4"
+      "owner": "Conversation 4",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "0000000000000000000000000000011c",
       "parent_id": "conversation-4",
       "owner_label": "Console release",
-      "title": "29 \u00b7 Check CSP and rendering",
+      "title": "29 · Check CSP and rendering",
       "state": "done",
       "host": "Claude",
       "harness": "claude",
@@ -881,11 +906,11 @@
       "requested": "claude-sonnet-4.6",
       "effort": "high",
       "role": "build",
-      "created_at": 1797068100,
-      "started_at": 1797068105,
-      "ended_at": 1797068435,
+      "created_at": 1796378400,
+      "started_at": 1796378460,
+      "ended_at": 1796896800,
       "stop_requested": false,
-      "last_activity_at": 1797068425,
+      "last_activity_at": 1796896800,
       "tokens": {
         "in": 180000,
         "cached": 105000,
@@ -902,13 +927,14 @@
         "Verify the retry output",
         "Review the final answer"
       ],
-      "owner": "Conversation 4"
+      "owner": "Conversation 4",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "0000000000000000000000000000011d",
       "parent_id": "conversation-4",
       "owner_label": "Console release",
-      "title": "30 \u00b7 Extract token events",
+      "title": "30 · Extract token events",
       "state": "done",
       "host": "Claude",
       "harness": "codex",
@@ -917,11 +943,11 @@
       "requested": "gpt-6.1",
       "effort": "medium",
       "role": "scout",
-      "created_at": 1797067000,
-      "started_at": 1797069590,
-      "ended_at": 1797069591,
+      "created_at": 1796378400,
+      "started_at": 1796378460,
+      "ended_at": 1796896800,
       "stop_requested": false,
-      "last_activity_at": 1797069591,
+      "last_activity_at": 1796896800,
       "tokens": {
         "in": 216000,
         "cached": 126000,
@@ -932,13 +958,14 @@
         "failed": 0
       },
       "problems": [],
-      "owner": "Conversation 4"
+      "owner": "Conversation 4",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "0000000000000000000000000000011e",
       "parent_id": "conversation-4",
       "owner_label": "Console release",
-      "title": "31 \u00b7 Validate network preflight",
+      "title": "31 · Validate network preflight",
       "state": "failed",
       "host": "Claude",
       "harness": "codex",
@@ -947,11 +974,11 @@
       "requested": "gpt-6.1-mini",
       "effort": "high",
       "role": "build",
-      "created_at": 1797066200,
-      "started_at": 1797066205,
-      "ended_at": 1797066549,
+      "created_at": 1796378400,
+      "started_at": 1796378460,
+      "ended_at": 1796896800,
       "stop_requested": false,
-      "last_activity_at": 1797066539,
+      "last_activity_at": 1796896800,
       "tokens": {
         "in": 252000,
         "cached": 147000,
@@ -964,13 +991,14 @@
       "problems": [
         "network preflight failed"
       ],
-      "owner": "Conversation 4"
+      "owner": "Conversation 4",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "0000000000000000000000000000011f",
       "parent_id": "conversation-4",
       "owner_label": "Console release",
-      "title": "32 \u00b7 Explore alternative layout",
+      "title": "32 · Explore alternative layout",
       "state": "stopped",
       "host": "Codex",
       "harness": "claude",
@@ -979,11 +1007,11 @@
       "requested": "claude-sonnet-4.6",
       "effort": "medium",
       "role": "scout",
-      "created_at": 1797064800,
-      "started_at": 1797064805,
-      "ended_at": 1797065156,
+      "created_at": 1796378400,
+      "started_at": 1796378460,
+      "ended_at": 1796896800,
       "stop_requested": false,
-      "last_activity_at": 1797065146,
+      "last_activity_at": 1796896800,
       "tokens": {
         "in": 288000,
         "cached": 168000,
@@ -1000,7 +1028,7 @@
       "session_id": "00000000000000000000000000000120",
       "parent_id": "conversation-5",
       "owner_label": "Console planning",
-      "title": "33 \u00b7 Build the delegate console",
+      "title": "33 · Build the delegate console",
       "state": "running",
       "host": "Claude",
       "harness": "codex",
@@ -1024,13 +1052,14 @@
         "failed": 0
       },
       "problems": [],
-      "owner": "Conversation 5"
+      "owner": "Conversation 5",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "00000000000000000000000000000121",
       "parent_id": "conversation-5",
       "owner_label": "Console release",
-      "title": "34 \u00b7 Review API boundaries",
+      "title": "34 · Review API boundaries",
       "state": "running",
       "host": "Claude",
       "harness": "claude",
@@ -1054,13 +1083,14 @@
         "failed": 2
       },
       "problems": [],
-      "owner": "Conversation 5"
+      "owner": "Conversation 5",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "00000000000000000000000000000122",
       "parent_id": "conversation-5",
       "owner_label": "Console release",
-      "title": "35 \u00b7 Inspect slow startup",
+      "title": "35 · Inspect slow startup",
       "state": "launching",
       "host": "Claude",
       "harness": "codex",
@@ -1080,13 +1110,14 @@
         "failed": 0
       },
       "problems": [],
-      "owner": "Conversation 5"
+      "owner": "Conversation 5",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "00000000000000000000000000000123",
       "parent_id": "conversation-5",
       "owner_label": "Console release",
-      "title": "36 \u00b7 Measure command coverage",
+      "title": "36 · Measure command coverage",
       "state": "running",
       "host": "Claude",
       "harness": "codex",
@@ -1110,13 +1141,14 @@
         "failed": 0
       },
       "problems": [],
-      "owner": "Conversation 5"
+      "owner": "Conversation 5",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "00000000000000000000000000000124",
       "parent_id": "conversation-5",
       "owner_label": "Console release",
-      "title": "37 \u00b7 Check CSP and rendering",
+      "title": "37 · Check CSP and rendering",
       "state": "done",
       "host": "Claude",
       "harness": "claude",
@@ -1125,11 +1157,11 @@
       "requested": "claude-sonnet-4.6",
       "effort": "high",
       "role": "build",
-      "created_at": 1797068100,
-      "started_at": 1797068105,
-      "ended_at": 1797068435,
+      "created_at": 1796378400,
+      "started_at": 1796378460,
+      "ended_at": 1796896800,
       "stop_requested": false,
-      "last_activity_at": 1797068425,
+      "last_activity_at": 1796896800,
       "tokens": {
         "in": 180000,
         "cached": 105000,
@@ -1146,13 +1178,14 @@
         "Verify the retry output",
         "Review the final answer"
       ],
-      "owner": "Conversation 5"
+      "owner": "Conversation 5",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "00000000000000000000000000000125",
       "parent_id": "conversation-5",
       "owner_label": "Console release",
-      "title": "38 \u00b7 Extract token events",
+      "title": "38 · Extract token events",
       "state": "done",
       "host": "Claude",
       "harness": "codex",
@@ -1161,11 +1194,11 @@
       "requested": "gpt-6.1",
       "effort": "medium",
       "role": "scout",
-      "created_at": 1797067000,
-      "started_at": 1797069590,
-      "ended_at": 1797069591,
+      "created_at": 1796378400,
+      "started_at": 1796378460,
+      "ended_at": 1796896800,
       "stop_requested": false,
-      "last_activity_at": 1797069591,
+      "last_activity_at": 1796896800,
       "tokens": {
         "in": 216000,
         "cached": 126000,
@@ -1176,13 +1209,14 @@
         "failed": 0
       },
       "problems": [],
-      "owner": "Conversation 5"
+      "owner": "Conversation 5",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "00000000000000000000000000000126",
       "parent_id": "conversation-5",
       "owner_label": "Console release",
-      "title": "39 \u00b7 Validate network preflight",
+      "title": "39 · Validate network preflight",
       "state": "failed",
       "host": "Claude",
       "harness": "codex",
@@ -1191,11 +1225,11 @@
       "requested": "gpt-6.1-mini",
       "effort": "high",
       "role": "build",
-      "created_at": 1797066200,
-      "started_at": 1797066205,
-      "ended_at": 1797066549,
+      "created_at": 1796378400,
+      "started_at": 1796378460,
+      "ended_at": 1796896800,
       "stop_requested": false,
-      "last_activity_at": 1797066539,
+      "last_activity_at": 1796896800,
       "tokens": {
         "in": 252000,
         "cached": 147000,
@@ -1208,13 +1242,14 @@
       "problems": [
         "network preflight failed"
       ],
-      "owner": "Conversation 5"
+      "owner": "Conversation 5",
+      "launcher_name": "Console load limit and exact Claude session name"
     },
     {
       "session_id": "00000000000000000000000000000127",
       "parent_id": "conversation-5",
       "owner_label": "Console release",
-      "title": "40 \u00b7 Explore alternative layout",
+      "title": "40 · Explore alternative layout",
       "state": "stopped",
       "host": "Codex",
       "harness": "claude",
@@ -1223,11 +1258,11 @@
       "requested": "claude-sonnet-4.6",
       "effort": "medium",
       "role": "scout",
-      "created_at": 1797064800,
-      "started_at": 1797064805,
-      "ended_at": 1797065156,
+      "created_at": 1796378400,
+      "started_at": 1796378460,
+      "ended_at": 1796896800,
       "stop_requested": false,
-      "last_activity_at": 1797065146,
+      "last_activity_at": 1796896800,
       "tokens": {
         "in": 288000,
         "cached": 168000,

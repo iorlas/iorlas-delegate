@@ -88,8 +88,8 @@ it('keeps recent outcomes in their conversations with clear worker counts', () =
   expect(screen.getByText('4 running')).toBeInTheDocument();
   expect(screen.getAllByText('5 need you')[0]).toBeInTheDocument();
   const workers = screen.getByRole('region', { name: 'Current workers' });
-  expect(within(workers).getAllByLabelText('Elapsed')).toHaveLength(5);
-  expect(workers.querySelectorAll('[data-worker]')).toHaveLength(5);
+  expect(within(workers).getAllByLabelText('Elapsed')).toHaveLength(7);
+  expect(workers.querySelectorAll('[data-worker]')).toHaveLength(7);
   const group = screen.getByRole('group', { name: /Conversation Console release 5807c46f-1/ });
   const links = [...group.querySelectorAll('.worker-title')];
   expect(links.slice(0, 3).map(a => a.textContent)).toEqual(
@@ -181,7 +181,8 @@ it('serves forty fixture workers in five conversations and freezes after the dis
   history.replaceState(null, '', '/?fixture=fleet&disconnected=1');
   try {
     installFixtures(); const data = await api.overview();
-    expect(data.rows).toHaveLength(40); expect(new Set(data.rows.map(row => row.parent_id)).size).toBe(5);
+    expect(data.rows).toHaveLength(30); expect(data.history_omitted).toBe(10);
+    expect((await api.history()).rows).toHaveLength(20); expect(new Set(data.rows.map(row => row.parent_id)).size).toBe(5);
     await expect(api.overview()).rejects.toThrow('Fixture disconnected');
   } finally { window.fetch = original; history.replaceState(null, '', '/'); }
 });

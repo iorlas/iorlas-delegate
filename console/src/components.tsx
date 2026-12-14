@@ -1,5 +1,6 @@
+import { api } from './api';
 import { styles } from './styles';
-import { duration, modelLabel, stateLabel, sessionTitle, reasonLabel, percentage, share,
+import { duration, modelLabel, stateLabel, sessionTitle, reasonLabel, percentage,
   speedLabel, modelDisplay, exact, exactTime, clockTime, plural } from './humanize';
 import { Meter } from './ui/Meter';
 import { Disclosure } from './ui/Disclosure';
@@ -14,7 +15,7 @@ import type { Activity, Overview, Session, SessionRow as Worker } from './types'
 import { activityKey, benign, conversations, end, failed, live, start, steps, attention, compactTime } from './model';
 import { Icon } from './icons';
 import { RecordedOutput } from './RecordedOutput';
-import { barLayout, stripSummary } from './polish';
+import { stripSummary } from './polish';
 import { box, commandIntervals, gaps, position, turnSpeeds } from './geometry';
 export const SafeMarkdown = memo(function SafeMarkdown({ text }: { text: string }) {
   return <div className="markdown max-w-[70ch]"><Markdown remarkPlugins={[remarkGfm]} components={{
@@ -30,13 +31,6 @@ export function Usage({ row }: { row: Worker }) {
     ? `Input: ${exact(row.tokens.in)}; cached: ${exact(row.tokens.cached)}; output: ${exact(row.tokens.out)}`
     : 'unknown token usage'}>{tokens == null ? '—'
       : <>{partial && '≥'}<Num value={tokens}/><span className="sr-only"> tokens</span></>}</span>;
-}
-export function Tokens({ row }: { row: Worker }) {
-  if (!row.tokens) return <span>unknown token usage</span>;
-  const { in: input, cached, out } = row.tokens;
-  const lower = row.usage_incomplete === true ? " · incomplete (lower bound)" : "";
-  return <span title={`Input: ${exact(input)}; cached: ${exact(cached)}; output: ${exact(out)}`}>
-    <Num value={input}/> input ({share(cached, input)} cached) / <Num value={out}/> output{lower}</span>;
 }
 export function QuotaLimits({ quota, now, heading = 'Codex limits' }: {
   quota: Overview['quota']; now: number; heading?: string;
@@ -147,28 +141,44 @@ export function ConversationGroups({ rows, identities = rows, counts = rows, hea
     </details>;
   })}</div>;
 }
-export function History({ rows, omitted = 0, search, ...props }: TreeProps & {
+export function History({ rows, omitted = 0, search, issues = [], ...props }: TreeProps & {
   omitted?: number; search?: [string, string, (query: string, filter: string) => void];
 }) {
+  const [page, setPage] = useState({ rows: [] as Worker[], issues: [] as Overview['issues'], next: 0, remaining: omitted });
+  const [cursor, setCursor] = useState({ offset: 0 }), [status, setStatus] = useState('Loading history…');
+  useEffect(() => {
+    const controller = new AbortController();
+    setStatus('Loading history…');
+    api.history(cursor.offset, controller.signal).then(next => {
+      if (!controller.signal.aborted) {
+        setPage(old => ({ ...next, rows: [...old.rows, ...next.rows], issues: [...old.issues, ...next.issues] })); setStatus('');
+      }
+    }).catch(() => { if (!controller.signal.aborted) setStatus('History unavailable.'); });
+    return () => controller.abort();
+  }, [cursor]);
   const [local, setLocal] = useState(['', 'All']);
   const [query = '', filter = 'All'] = search ?? local;
   const change = (q: string, f: string) => search ? search[2](q, f) : setLocal([q, f]);
-  const history = rows.filter(row => !live(row));
+  const history = [...new Map([...page.rows, ...rows].filter(row => !live(row)).map(row => [row.session_id, row])).values()];
+  const observed = [...issues, ...page.issues];
   const matches = history.filter(row => `${row.title} ${row.owner_label} ${row.owner} ${row.parent_id} ${row.session_id}`.toLowerCase()
-    .includes(query.toLowerCase()) && (filter === 'All' || (filter === 'Problems' ? attention(row, props.now, props.issues).problem
+    .includes(query.toLowerCase()) && (filter === 'All' || (filter === 'Problems' ? attention(row, props.now, observed).problem
       : filter === 'Finished' ? row.state === 'done' : row.state === 'stopped')))
     .sort((a, b) => end(b, props.now) - end(a, props.now));
   return <section className={styles.page} aria-label="History">
-    <h1>History · 30 days</h1><p className={styles.meta}>{plural(history.length, 'loaded session')} · retained by creation date</p>
-    {omitted > 0 && <p className="text-xs text-warning">{plural(omitted, 'older session')} not shown</p>}
+    <h1>History</h1><p className={styles.meta}>{plural(history.length, 'loaded session')}</p>
+    {status && <p role="status">{status}</p>}
+    {(status === 'History unavailable.' || !status && page.remaining > 0) && <button type="button"
+      onClick={() => { setCursor({ offset: page.next }); }}>
+      {status ? 'Retry history' : 'Load older sessions'}</button>}
     <label className={`my-3 block ${styles.meta}`}>Search history
       <input className="mt-1 block w-full p-2" type="search" placeholder="Title, owner, or session ID"
         value={query} onChange={event => change(event.target.value, filter)}/>
     </label>
     <fieldset className="mb-4 flex flex-wrap gap-2" aria-label="History filters">{['All', 'Problems', 'Finished', 'Stopped'].map(value =>
       <button type="button" key={value} aria-pressed={filter === value} onClick={() => change(query, value)}>{value}</button>)}</fieldset>
-    <ConversationGroups rows={matches} identities={rows} {...props}/>
-    {!matches.length && <Empty>{history.length ? 'No sessions match your search.' : 'No history in the last 30 days.'}</Empty>}
+    <ConversationGroups rows={matches} identities={history} issues={observed} {...props}/>
+    {!status && !matches.length && <Empty>{history.length ? 'No sessions match your search.' : 'No history.'}</Empty>}
     {(query || filter !== 'All') && <button type="button" className="mt-3"
       onClick={() => { change('', 'All'); }}>Clear filters</button>}
   </section>;
@@ -221,8 +231,8 @@ function Axis({ from, to, elapsed = false }: { from: number; to: number; elapsed
       : clockTime(from + (to - from) * t)}
   </span>)}</div>;
 }
-export function Timeline({ row, activity = [], from, to, detail = false, onCommand }: {
-  row: Worker; activity?: Activity[]; from: number; to: number; detail?: boolean; onCommand?: (item: Activity) => void;
+export function Timeline({ row, activity = [], from, to, onCommand }: {
+  row: Worker; activity?: Activity[]; from: number; to: number; onCommand?: (item: Activity) => void;
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const [viewport, setViewport] = useState(1000);
@@ -239,23 +249,19 @@ export function Timeline({ row, activity = [], from, to, detail = false, onComma
   if (rowTo < from || rowFrom > to) return <p className={`text-dim ${styles.meta}`}>Outside this range</p>;
   const scale = viewport / 100;
   const span = box({ start: rowFrom, end: rowTo }, from, to);
-  const layout = barLayout(span.left * scale, span.width * scale, viewport, stateLabel(row));
-  const commands = detail ? commandIntervals(activity, rowFrom, rowTo) : [];
-  const last = row.last_activity_at;
-  const tail = last != null && ((row.ended_at != null && last < row.ended_at) || (live(row) && to - last >= 120))
-    ? [{ start: Math.max(rowFrom, last), end: rowTo }].filter(gap => gap.end > gap.start) : [];
-  const unknown = detail ? gaps(commands, rowFrom, rowTo) : tail;
+  const width = Math.min(viewport, Math.max(6, span.width * scale)), x = Math.max(0, Math.min(span.left * scale, viewport - width));
+  const commands = commandIntervals(activity, rowFrom, rowTo);
+  const unknown = gaps(commands, rowFrom, rowTo);
   const description = `${stateLabel(row)} · start ${new Date(start(row) * 1000).toISOString()}`
     + ` · end ${new Date(end(row, to) * 1000).toISOString()} · duration ${duration(end(row, to) - start(row))}`
     + ` (${end(row, to) - start(row)} seconds)`;
-  const problems = row.state === 'done' && row.problems.length ? 'state-problems' : '';
   return /* biome-ignore lint/a11y/useSemanticElements: Keep existing role and layout. */ <svg ref={svg}
     className="timeline block h-[50px] w-full overflow-visible"
     viewBox={`0 0 ${viewport} 50`} preserveAspectRatio="none"
     role="group" aria-label={`${row.title}: ${description}`}>
     {[0, .25, .5, .75, 1].map(t => <line className="gridline" key={t} x1={t * viewport} x2={t * viewport} y1="0" y2="50"/>)}
-    <rect aria-label={description} className={`span ${detail ? 'detail-span' : ''} state-${row.state} ${problems}`}
-      x={layout.x} width={layout.width} y="13" height="24" rx="3"><title>{description}</title></rect>
+    <rect aria-label={description} className="span detail-span"
+      x={x} width={width} y="13" height="24" rx="3"><title>{description}</title></rect>
     {unknown.map((gap, i) => {
       const b = box(gap, from, to);
       return <rect /* biome-ignore lint/suspicious/noArrayIndexKey: Keep positional identity. */ key={i} fill="url(#hatch)"
@@ -263,9 +269,7 @@ export function Timeline({ row, activity = [], from, to, detail = false, onComma
         <title>unobserved · {duration(gap.end - gap.start)}</title>
       </rect>;
     })}
-    {!detail && <text className="span-label" data-placement={layout.placement}
-      textAnchor={layout.anchor} x={layout.labelX} y="29">{stateLabel(row)}</text>}
-    {live(row) && <line className="live-edge" x1={layout.x + layout.width} x2={layout.x + layout.width} y1="12" y2="38"/>}
+    {live(row) && <line className="live-edge" x1={x + width} x2={x + width} y1="12" y2="38"/>}
     {commands.map(command => {
       const b = box(command, from, to);
       const width = Math.max(4, b.width * scale);
@@ -278,14 +282,11 @@ export function Timeline({ row, activity = [], from, to, detail = false, onComma
         <title>{command.item.t} · {duration(command.end - command.start)}</title>
       </a>;
     })}
-    {detail && steps(activity).filter(i => i.k === 'message' && i.at >= from && i.at <= to).map(item => <line
+    {steps(activity).filter(i => i.k === 'message' && i.at >= from && i.at <= to).map(item => <line
       className="message-tick" key={activityKey(item)} x1={position(item.at, from, to) * scale}
       x2={position(item.at, from, to) * scale} y1="3" y2="46">
       <title>Message · +{duration(item.at - start(row))}</title>
     </line>)}
-    {!detail && row.commands.failed > 0 && <text className="failure-pin" x="4" y="11">
-      {plural(row.commands.failed, 'failed command')}<title>Exact failure times unavailable in overview</title>
-    </text>}
   </svg>;
 }
 export function TimelineDefinitions() {
@@ -300,7 +301,7 @@ export function SessionStrip({ session, now, onCommand }: { session: Session; no
   const summary = stripSummary(session.activity, from, to);
   return <section aria-label="Session strip" className="session-strip mb-6 [&>h2]:mb-3 [&>p]:mt-2">
     <h2>Session strip</h2><Axis from={from} to={to} elapsed/>
-    <Timeline row={session} activity={session.activity} from={from} to={to} detail onCommand={onCommand}/>
+    <Timeline row={session} activity={session.activity} from={from} to={to} onCommand={onCommand}/>
     <p className={styles.meta}>
       {plural(summary.commands, 'command')}, <span className={summary.failed ? 'bad' : ''}>{summary.failed} failed</span>,
       {' '}{plural(summary.messages, 'message')}; {percentage(summary.percent)} of {duration(to - from)} observed.
