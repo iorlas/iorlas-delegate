@@ -83,6 +83,9 @@ Console screenshots: `just console shot [overview|fleet]` from any repo subdirec
 - Bump `.claude-plugin/plugin.json` and the iorlas-marketplace entry on every release.
 - Before every release (bump, push, tag), run `just release-check`: the `justfile` owns the gates.
   `just check` runs all adopted gates, including pytest, console and Blueprint; release adds full unittest discovery.
+- Workers iterate with `just check` or one test file; run `just release-check` once, at the end, never in a loop.
+  Measured 2026-12-14: one worker re-ran the 2-minute gate 4 times (75% of its command time). Its `console-check`
+  step fails while `console/dist` is uncommitted; that is expected, report it and stop.
   Red means no release. The pyrefly baseline, ruff ignores and src/ ratchets may only shrink; src/ takes no new baseline entry.
 
 ## Coordinator and shell requirements
