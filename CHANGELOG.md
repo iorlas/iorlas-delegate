@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.141.0 - 2026-12-15
+
+- Plugin launch args constant across versions ($CLAUDE_PLUGIN_ROOT read by the shell); delegate-7amd
+
 ## 0.140.0 - 2026-12-15
 
 - Status text: any-printable strip_ansi/one_line replace the hand-rolled cleaner; pin any-agent 0.38.1
