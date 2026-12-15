@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.142.0 - 2026-12-15
+
+- Status line: Headline design (role emoji, verb clause, gate and tokens, first-line answer tail)
+- Live page startup: report child exit and stderr, tolerate missing state on cleanup, fall back without spending the startup budget
+- Tasks: worker failures complete with isError; get and cancel require the tasks capability
+
 ## 0.141.0 - 2026-12-15
 
 - Plugin launch args constant across versions ($CLAUDE_PLUGIN_ROOT read by the shell); delegate-7amd
