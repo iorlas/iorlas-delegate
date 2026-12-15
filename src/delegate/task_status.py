@@ -79,13 +79,14 @@ def task_message(row: Session, summary: ActivitySummary, now: float) -> str:
         detail = ("launching" if state == "launching" else "unknown") + " · " + duration
     detail = detail[:64]
     title = title[: 116 - len(glyph) - len(identity) - len(detail)]
+    # Claude Code folds newlines into spaces in /tasks, so parts are joined by one visible separator.
     lines = [f"{glyph} {title}{identity} · {detail}"]
     if brief := row.get("brief_preview"):
-        lines.append("in: " + clean(brief, 80))
+        lines.append("in: " + clean(brief, 40))
     if state != "stopped" and not row.get("stop_requested"):
         tail = output_tail(row.get("answer_preview") or "") if state in TERMINAL else summary.get("output_tail", [])
-        lines.extend("│ " + line for line in output_tail("\n".join(tail)))
-    return "\n".join(lines)[:500]
+        lines.extend("→ " + clean(line, 60) for line in output_tail("\n".join(tail))[-1:])
+    return " ┃ ".join(lines)[:300]
 
 
 def recent(rows: list[Session], all_rows: bool = False) -> tuple[list[Session], int]:

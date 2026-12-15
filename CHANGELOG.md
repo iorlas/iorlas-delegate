@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.137.0 - 2026-12-15
+
+- Status line: one visible separator, shorter parts (Claude Code folds newlines in /tasks)
+
 ## 0.136.0 - 2026-12-15
 
 - Rich task status: glyph, last command, brief line, redacted output tail

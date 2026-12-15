@@ -72,8 +72,8 @@ records `delivered` in `state.json`. Lists mark outstanding results, including o
 Reads remain replayable after acknowledgement and restart, including when a terminal response is lost.
 Acknowledgement records a server-side read, not confirmation that the host received the response.
 Every poll includes a state glyph, title, role, model, cached command count, elapsed time and last command when running.
-A brief preview and up to three latest output lines follow (result tail for terminal tasks); cancelled tasks exclude worker prose.
-Status text is cleaned, secret-redacted and capped at 500 characters; its first line stays within 120 characters.
+A 40-character brief preview and the latest output line (result tail for terminal tasks) follow, joined by ` ┃ ` because Claude Code folds newlines into spaces; cancelled tasks exclude worker prose.
+Status text is cleaned, secret-redacted and capped at 300 characters; the first part stays within 120 characters.
 Other clients receive the launch result and live link; call `sessions` for status.
 Single-session descriptions expose `full answer: <path>` for done answers longer than 4000 characters.
 Updates take effect when the host reconnects the MCP process.
