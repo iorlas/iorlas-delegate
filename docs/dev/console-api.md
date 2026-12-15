@@ -19,11 +19,11 @@ The React console (console/, built to console/dist, committed) is the only clien
 - `GET /api/ping` -> `{"root": "<data dir>", "version": "<plugin version>"}` (liveness probe used by `reachable()`; cheap).
 - `GET /api/overview` -> `{"now", "root", "quota", "rows", "corrupt", "issues", "history_truncated", "history_omitted"}`:
   - `quota`: as `quota.snapshot` gives today (per provider: windows of label, used, window_minutes (numeric duration), resets_at; the console shows every window under its own label) or `null`.
-  - `corrupt`: `{session id: reason}` for selected sessions whose records cannot be read; omitted history is not checked. They are left out of `rows`.
-  - `rows`: every session without `result.json`, plus the ten newest finished sessions by `result.json` mtime. No extra finished rows for unread or attention state. Combined newest first.
+  - `corrupt`: `{session id: reason}` for selected sessions whose records cannot be read; older delivered summaries are not checked; unreadable delivery state is reported. They are left out of `rows`.
+  - `rows`: every session without `result.json`, plus the ten newest finished sessions by `result.json` mtime. All undelivered finished results are also included, regardless of age. Combined newest first.
     Row fields include `launcher_name` (nullable exact host conversation title), `session_id, parent_id, owner, owner_label,
     title, state, host, harness, model, actual_model, harness_version, harness_update, requested, effort, role, created_at,
-    started_at, ended_at, stop_requested, stuck (bool), answered (bool: a closing answer was recorded), last_activity_at, tokens, usage_incomplete, commands, problems`.
+    started_at, ended_at, stop_requested, stuck (bool), delivered (bool: parent collected the result), answered (bool: a closing answer was recorded), last_activity_at, tokens, usage_incomplete, commands, problems`.
   - `parent_id` is the full launching conversation scope, never a worker ID; `unscoped` is unidentified.
     `owner` is the nullable caller-supplied conversation name; `owner_label` includes generated fallbacks.
     Group by full launcher ID. `launcher_name` resolves at read time: Claude's last matching `custom-title` record from

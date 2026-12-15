@@ -89,7 +89,7 @@ export function ConversationGroups({ rows, identities = rows, counts = rows, hea
         const value = event.currentTarget.open;
         setExpanded(previous => (previous[group.id] ?? true) === value ? previous : { ...previous, [group.id]: value });
       }}>
-      <summary className="conversation-heading text-xs" title={`${review} need you`}>
+      <summary className="conversation-heading text-xs" title={`${review} attention`}>
         <Icon name={(expanded[group.id] ?? true) ? 'expanded' : 'collapsed'}/>
         <span className="min-w-0 truncate"><strong>{group.label}</strong> <span className="text-dim">{group.host}</span>
           {' '}<span className="conversation-id text-dim" title={group.id}>{group.short}</span>

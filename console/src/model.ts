@@ -50,11 +50,10 @@ export const recent = (row: SessionRow, now: number) => !live(row) && end(row, n
 export function attention(row: SessionRow, now: number, issues: Issue[] = [], opened: string[] = []) {
   const on = live(row), denied = issues.some(issue => issue.session === row.session_id && issue.kind === 'denied');
   const quiet = now - (row.last_activity_at ?? now), silence = on && quiet >= 60 ? quiet : 0;
-  const died = ['failed', 'interrupted', 'unknown'].includes(row.state);
-  const left = row.state === 'interrupted' ? row.stop_requested : row.answered;
   const stalled = silence > 0 || on && row.stuck;
-  const problem = stalled || denied || died;
-  const review = stalled || died && !left && recent(row, now) && !opened.includes(row.session_id);
+  const problem = stalled || denied || ['failed', 'interrupted', 'unknown'].includes(row.state);
+  // Launcher identity carries no liveness: allow ten minutes for the parent to collect its result.
+  const review = stalled || !on && !row.delivered && now - end(row, now) > 600 && !opened.includes(row.session_id);
   return { denied, silence, problem, review };
 }
 export const compactTime = (seconds: number) => seconds < 1 ? '<1s'

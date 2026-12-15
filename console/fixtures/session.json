@@ -4,6 +4,7 @@
   "owner_label": "Console release",
   "title": "Check CSP and rendering",
   "state": "done",
+  "delivered": true,
   "host": "Claude",
   "harness": "claude",
   "model": "claude-sonnet-4.6",

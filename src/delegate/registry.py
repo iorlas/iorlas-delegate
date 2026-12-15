@@ -10,6 +10,7 @@ import time
 import uuid
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Unpack, cast
 
@@ -115,6 +116,11 @@ def observation(raw: ProcessIdentity | None) -> str:
     if not raw:
         return "unknown"
     return observe_owned(OwnedProcess(raw["pid"], raw["pgid"], raw["start"], raw["boot"])).kind
+
+
+@lru_cache(maxsize=1024)
+def delivery_state(path: Path, signature: tuple[int, int]) -> bool:
+    return bool(json.loads(path.read_text()).get("delivered"))
 
 
 class Registry:
@@ -297,7 +303,7 @@ class Registry:
         return [record for parent in self.parents() for record in self.list(parent=parent)]
 
     def recent(self, count: int = 10) -> tuple[Records, int]:
-        """Read unfinished records and the newest published results; count omissions by stat."""
+        """Read unfinished and undelivered records plus the newest published results."""
         self.corrupt = {}
         pending = []
         finished = []
@@ -311,7 +317,16 @@ class Registry:
                 else:
                     finished.append((modified, scoped, directory))
         finished.sort(key=lambda item: item[0], reverse=True)
-        return self.scan(pending + [(scoped, path) for _, scoped, path in finished[:count]]), max(0, len(finished) - count)
+        selected = [(scoped, path) for _, scoped, path in finished[:count]]
+        for _, scoped, path in finished[count:]:
+            try:
+                state_path = scoped.file(path, "state.json")
+                stat = state_path.stat()
+                if not delivery_state(state_path, (stat.st_mtime_ns, stat.st_size)):
+                    selected.append((scoped, path))
+            except (OSError, ValueError, TypeError, AttributeError) as exc:
+                self.corrupt[path.name] = f"{type(exc).__name__}: {exc}"[:80]
+        return self.scan(pending + selected), len(finished) - len(selected)
 
     def locate(self, session: str) -> tuple[Registry, Path]:
         """Resolve a machine-wide id; refuse ambiguous ids rather than stopping either."""
