@@ -1,7 +1,7 @@
 import { styles } from './styles';
 import { duration } from './humanize';
-import { attention, conversations, compactTime, live, recent } from './model';
-import { Meter } from './ui/Meter';
+import { attention, conversations, live, recent } from './model';
+import { QuotaBar } from './Quota';
 import { useEffect, useRef, useState } from 'react';
 import { History, ConversationGroups, SessionRow as WorkerRow, WorkerColumns, TimelineDefinitions } from './components';
 import { api } from './api';
@@ -88,25 +88,6 @@ export function OverviewPage({ data, running, now, opened, disconnected = false,
     </section>
     {data.history_omitted > 0 && <a className="text-xs text-dim" href="#/history">{data.history_omitted} older sessions</a>}
   </div>;
-}
-function QuotaBar({ data, now }: { data?: Overview; now: number }) {
-  const windows = Object.entries(data?.quota ?? {}).flatMap(([name, r]) => r.windows.map(window => ({ name, reading: r, window })));
-  return <a href="#/spend" className="quota-bar flex gap-3 text-xs" aria-label="Quota">
-    {(windows.length ? windows : [{ name: '', reading: null, window: null }]).map(({ name, reading, window }) => {
-      const label = window?.label ?? 'quota';
-      const known = window && Number.isFinite(window.used) && window.used >= 0 && window.used <= 100;
-      const stale = reading && (now - reading.at >= 300 || (window?.resets_at ?? now + 1) <= now);
-      const left = known ? 100 - window.used : null;
-      return <span key={name + label} className={`quota-mini ${!known ? 'quota-unknown' : stale ? 'quota-stale'
-        : left! < 20 ? 'text-warning' : ''}`} title={`${label}: ${left ?? 'unknown'}% left`
-        + (window?.resets_at ? `; ${new Date(window.resets_at * 1000).toLocaleString()}` : '')}>
-        {label} {left == null ? '—' : `${left}%`}{stale && ' · stale'}
-        <Meter label={`${label} remaining`} value={left ?? undefined} remaining/>
-        {left != null && left < 20 && window?.resets_at != null && <small>
-          {window.resets_at > now ? `resets ${compactTime(window.resets_at - now)}` : 'reset passed'}</small>}
-      </span>;
-    })}
-  </a>;
 }
 function Page({ current, state, now, running, opened, back, search, clear }: {
   current: ReturnType<typeof route>; state: ReturnType<typeof useConsoleData>; now: number;

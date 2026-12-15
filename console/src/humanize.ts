@@ -1,4 +1,5 @@
 import type { SessionRow, Tokens } from './types';
+import { percent } from './spendModel';
 type Locale = Intl.LocalesArgument;
 export const number = (value: number | null, locale?: Locale, compact = true) => value == null || !Number.isFinite(value)
   ? 'unknown' : new Intl.NumberFormat(locale, {
@@ -23,7 +24,7 @@ export function duration(seconds: number, zero = 'just started') {
   return `${hours}h${rest ? ` ${rest}m` : ''}`;
 }
 export const exactTime = (at: number, locale?: Locale) => new Date(at * 1000).toLocaleString(locale);
-export const clockTime = (at: number, locale?: Locale) =>
+const clockTime = (at: number, locale?: Locale) =>
   new Date(at * 1000).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
 export function age(at: number, now: number, locale?: Locale) {
   const seconds = Math.max(0, now - at), date = new Date(at * 1000), today = new Date(now * 1000);
@@ -43,8 +44,7 @@ export const calendarDate = (key: string, locale?: Locale) =>
   new Date(`${key}T12:00:00`).toLocaleDateString(locale, { month: 'short', day: 'numeric' });
 export const percentage = (value: number | null, locale?: Locale) => value == null || !Number.isFinite(value) ? 'unknown'
   : value > 0 && value < 1 ? '<1%' : `${exact(Math.round(value), locale)}%`;
-export const share = (part: number | null, total: number | null) =>
-  percentage(part == null || total == null ? null : total > 0 ? Math.min(100, Math.max(0, part / total * 100)) : 0);
+export const share = (part: number | null, total: number | null) => percentage(percent(part, total));
 export const speedLabel = (value: number | null) => value == null ? 'unknown' : `${exact(Math.round(value))} tokens/s`;
 const states: Record<SessionRow['state'], string> = {
   launching: 'Starting', queued: 'Queued', verifying: 'Verifying',

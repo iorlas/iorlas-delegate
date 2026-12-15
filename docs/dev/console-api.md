@@ -18,7 +18,7 @@ The React console (console/, built to console/dist, committed) is the only clien
 - `GET /` and `GET /assets/<file>`: static files from `console/dist` (index.html; hashed assets; correct content types; no directory traversal; `Cache-Control: no-store` for index.html). Missing dist: 503 with a plain message "console not built".
 - `GET /api/ping` -> `{"root": "<data dir>", "version": "<plugin version>"}` (liveness probe used by `reachable()`; cheap).
 - `GET /api/overview` -> `{"now", "root", "quota", "rows", "corrupt", "issues", "history_truncated", "history_omitted"}`:
-  - `quota`: as `quota.snapshot` gives today (per provider: windows of label, used, resets_at; the console shows every window under its own label) or `null`.
+  - `quota`: as `quota.snapshot` gives today (per provider: windows of label, used, window_minutes (numeric duration), resets_at; the console shows every window under its own label) or `null`.
   - `corrupt`: `{session id: reason}` for selected sessions whose records cannot be read; omitted history is not checked. They are left out of `rows`.
   - `rows`: every session without `result.json`, plus the ten newest finished sessions by `result.json` mtime. No extra finished rows for unread or attention state. Combined newest first.
     Row fields include `launcher_name` (nullable exact host conversation title), `session_id, parent_id, owner, owner_label,
@@ -40,7 +40,7 @@ The React console (console/, built to console/dist, committed) is the only clien
     Overview shows `N older sessions`, linking to History. Spend and quota remain independent of this display window.
   - `issues`: `[{"session","kind","text"}]`, kinds: `quiet` (no activity for 2 min while running), `failing` (>=25% failed commands over
   >=4), `denied`, `crashed`, `expensive` (input tokens > 3x the median for the same model and at least 1,000,000 input tokens), `limit` (a
-  quota window >= 80%), `spawns` (>= 10 sessions from one owner in 10 min; session = the owner's newest).
+  fresh quota pace watch, will-run-out or exhausted now), `spawns` (>= 10 sessions from one owner in 10 min; session = the owner's newest).
 - `GET /api/history?offset=0` -> `{rows, issues, next, remaining}`: finished sessions newest first, at most 50 per request.
   Nonnegative decimal offsets have at most nine digits; malformed/repeated offsets return 400. History fetches on entry and
   on `Load older sessions`; existing filters search only loaded rows. No global search endpoint.
@@ -108,3 +108,10 @@ Observed session, attempt and turn token fields (`in`, `cached`, `out`) are numb
 The client displays missing observations as `unknown`, including cache share when input or cached usage is unknown.
 Command failure classification comes exclusively from the backend typed `reason`; a missing reason stays unknown.
 Speed samples require finite, nonnegative output and a finite positive elapsed interval; missing output has no speed.
+
+Quota pace uses observation time, never poll time: projected = used / ((at - (resets_at - window_minutes * 60)) /
+(window_minutes * 60)), uncapped. Healthy <80%, watch 80–100%, will-run-out >100%. Reset passed, invalid values,
+future observations and negative elapsed time are unknown; age >=300 seconds is stale. Fresh 100% is exhausted now.
+Before max(600 seconds, 5% of the window) show gathering pace; zero after that is healthy without an ETA.
+Meters show observed remaining capacity. Bar and Spend share classification; global limit issues use these same guards.
+The bar popover loads today's Delegate tokens by provider/model lazily via `/api/spend?days=1`.

@@ -198,6 +198,7 @@ class Stopped(TypedDict):
 
 
 class Window(TypedDict):
+    window_minutes: float
     label: str
     used: float
     resets_at: float | None

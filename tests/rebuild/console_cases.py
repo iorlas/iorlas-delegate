@@ -601,7 +601,13 @@ class Console(unittest.TestCase):
         base = self.registry.status(directory.name)
         rows = [Session(base, session_id=f"{i:032x}", created_at=NOW - i, tokens={"in": 1_000_000}) for i in range(10)]
         rows[0]["tokens"] = {"in": 3_100_000}
-        limits = {"codex": {"windows": [{"label": "weekly", "used": 80, "resets_at": NOW + 100}]}}
+        limits = {
+            "codex": {
+                "at": NOW,
+                "reached": None,
+                "windows": [{"label": "weekly", "used": 80, "resets_at": NOW + 100, "window_minutes": 10080}],
+            }
+        }
         with patch.object(self.registry, "recent", return_value=(rows, 0)), patch("delegate.console.quota.snapshot", return_value=limits):
             overview = self.overview()
         self.assertEqual(overview["quota"], limits)
@@ -618,7 +624,13 @@ class Console(unittest.TestCase):
             console.issues(
                 [row],
                 [summary],
-                {"codex": {"at": NOW, "reached": None, "windows": [{"label": "5h", "used": 79.99, "resets_at": None}]}},
+                {
+                    "codex": {
+                        "at": NOW,
+                        "reached": None,
+                        "windows": [{"label": "5h", "used": 79.99, "resets_at": None, "window_minutes": 300}],
+                    }
+                },
                 NOW,
             ),
             [],

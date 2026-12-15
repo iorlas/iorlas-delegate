@@ -1,11 +1,9 @@
 import { api } from './api';
 import { styles } from './styles';
 import { duration, modelLabel, stateLabel, sessionTitle, reasonLabel, percentage,
-  speedLabel, modelDisplay, exact, exactTime, clockTime, plural, tokenText } from './humanize';
-import { Meter } from './ui/Meter';
+  speedLabel, modelDisplay, exact, exactTime, plural, tokenText } from './humanize';
 import { Disclosure } from './ui/Disclosure';
 import { Empty } from './ui/Empty';
-import { TimeAgo } from './ui/TimeAgo';
 import { Num } from './ui/Num';
 import { CopyButton } from './ui/CopyButton';
 import { memo, useEffect, useRef, useState } from 'react';
@@ -29,42 +27,6 @@ export function Usage({ row }: { row: Worker }) {
   const partial = row.usage_incomplete || row.tokens?.in == null || row.tokens?.out == null;
   return <span title={row.tokens ? tokenText(row.tokens, exact) : 'unknown token usage'}>{tokens == null ? '—'
       : <>{partial && '≥'}<Num value={tokens}/><span className="sr-only"> tokens</span></>}</span>;
-}
-export function QuotaLimits({ quota, now, heading = 'Quota' }: {
-  quota: Overview['quota']; now: number; heading?: string;
-}) {
-  const entries = Object.entries(quota ?? {}).filter(([, reading]) => reading.windows.length);
-  return <section className="min-w-0 flex-1 text-xs tabular [.spend-top_&]:min-w-[240px]"
-    aria-label={heading}><h2 className="font-sans text-xs font-semibold text-dim">
-      {heading}</h2>
-    {entries.length ? entries.map(([name, reading]) => <div key={name}>
-      <p className="mt-2 text-dim">{Number.isFinite(reading.at)
-        ? <>observed <TimeAgo at={reading.at} now={now}/></> : 'observation age unknown'}</p>
-      {reading.windows.map(window => {
-        const known = typeof window.used === 'number' && Number.isFinite(window.used) && window.used >= 0 && window.used <= 100;
-        const hasAge = typeof reading.at === 'number' && Number.isFinite(reading.at);
-        const reset = window.resets_at;
-        const hasReset = reset != null && Number.isFinite(reset);
-        // An old observation or a passed reset cannot establish current headroom.
-        const stale = hasAge && (now - reading.at >= 300 || (hasReset && reset <= now));
-        const status = !known || !hasAge ? 'unknown' : stale ? 'stale' : window.used >= 80 ? 'low' : 'available';
-        return /* biome-ignore lint/a11y/useSemanticElements: Keep existing role and layout. */ <div role="group"
-          aria-label={`${window.label} quota ${status}`}
-      className={'mt-2 text-xs ' + (status === 'available' ? 'text-ink' : status === 'low'
-            ? 'border-l-2 border-warning pl-3 text-warning'
-            : 'border-l-2 border-dashed border-dim pl-3 text-dim')} key={window.label}>
-          <p title={`${window.used}% used`}>{window.label} · {known ? <><strong>{percentage(100 - window.used)} remaining</strong>
-            </> : 'remaining unknown'}</p>
-          {known && <Meter label={`${name} ${window.label} used`} value={window.used}/>}
-          {status === 'stale' || status === 'unknown' ? <small>{status === 'stale' ? 'Stale' : 'Unknown freshness or usage'}</small> : null}
-          <small>{hasReset ? <time dateTime={new Date(reset * 1000).toISOString()}
-            title={exactTime(reset)}>
-            {reset > now ? `resets in ${duration(reset - now)}` : 'Reset time passed; awaiting observation'}
-          </time> : 'Reset time unknown'}</small>
-        </div>;
-      })}
-    </div>) : <Empty>Limit data is unavailable.</Empty>}
-  </section>;
 }
 interface TreeProps {
   rows: Worker[]; identities?: Worker[]; now: number; opened: string[]; issues?: Overview['issues'];
@@ -219,15 +181,10 @@ export const CommandRow = memo(function CommandRow({ item, offset, sessionId, se
     {item.cut && <p className="px-4 py-2 text-xs text-warning">Only the last 1,500 recorded characters are available.</p>}
   </details>;
 });
-function Axis({ from, to, elapsed = false }: { from: number; to: number; elapsed?: boolean }) {
+function Axis({ from, to }: { from: number; to: number }) {
   return <div className="mb-2 flex justify-between text-xs tabular text-dim">
-    {[0, .25, .5, .75, 1].map(t => <span key={t}
-    className={t === .25 || t === .75 ? 'hidden md:inline' : undefined}
-    title={elapsed ? `${(to - from) * t} seconds` : exactTime(from + (to - from) * t)}
-    style={!elapsed && t === 1 ? { visibility: 'hidden' } : undefined}>
-    {elapsed ? duration((to - from) * t)
-      : clockTime(from + (to - from) * t)}
-  </span>)}</div>;
+    {[0, .25, .5, .75, 1].map(t => <span key={t} className={t === .25 || t === .75 ? 'hidden md:inline' : undefined}
+      title={`${(to - from) * t} seconds`}>{duration((to - from) * t)}</span>)}</div>;
 }
 export function Timeline({ row, activity = [], from, to, onCommand }: {
   row: Worker; activity?: Activity[]; from: number; to: number; onCommand?: (item: Activity) => void;
@@ -298,7 +255,7 @@ export function SessionStrip({ session, now, onCommand }: { session: Session; no
   const from = start(session), to = Math.max(from, end(session, now));
   const summary = stripSummary(session.activity, from, to);
   return <section aria-label="Session strip" className="session-strip mb-6 [&>h2]:mb-3 [&>p]:mt-2">
-    <h2>Session strip</h2><Axis from={from} to={to} elapsed/>
+    <h2>Session strip</h2><Axis from={from} to={to}/>
     <Timeline row={session} activity={session.activity} from={from} to={to} onCommand={onCommand}/>
     <p className={styles.meta}>
       {plural(summary.commands, 'command')}, <span className={summary.failed ? 'bad' : ''}>{summary.failed} failed</span>,

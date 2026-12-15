@@ -6,9 +6,9 @@ import { Disclosure } from './ui/Disclosure';
 import { Num } from './ui/Num';
 import { useEffect, useState } from 'react';
 import { api } from './api';
-import { QuotaLimits } from './components';
+import { QuotaLimits } from './Quota';
 import { Ledger } from './Ledger';
-import { startPolling } from './polling';
+import { startPolling, useClock } from './polling';
 import { aggregateVolume, concentration, groupSpend, lowerBound, percent, volume } from './spendModel';
 import type { Grouping } from './spendModel';
 import type { Overview, SpendData } from './types';
@@ -17,6 +17,7 @@ const observed = (entry: Parameters<typeof lowerBound>[0]) =>
 const fields = (g: Parameters<typeof observed>[0]) => tokenText(g, exact);
 const columns = ['Group', 'Tokens', 'Share of known usage', 'Sessions', 'In / out', 'Speed'] as const;
 export function Spend({ overview }: { overview: Overview }) {
+  const now = useClock(overview.now);
   const [days, setDays] = useState(7);
   const [by, setBy] = useState<Grouping>('model');
   const [data, setData] = useState<SpendData>();
@@ -102,7 +103,7 @@ export function Spend({ overview }: { overview: Overview }) {
             {groupLabel(g.label, by)}: {observed(g)} tokens · {fields(g)}
           </li>)}{!daily[index]!.length && <li>No usage.</li>}</ul>
         </details>)}</div>
-      </section><QuotaLimits quota={overview.quota} now={overview.now}/>
+      </section><QuotaLimits quota={overview.quota} now={now}/>
     </div>
     {!!groups.length && <section aria-label="Usage comparison" className="usage">
       <h2>Tokens by {by === 'owner_label' ? 'conversation' : by}</h2>

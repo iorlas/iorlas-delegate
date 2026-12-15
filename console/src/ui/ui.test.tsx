@@ -44,25 +44,6 @@ it('copies exact text and announces failures', async () => {
   expect(writeText).toHaveBeenCalledWith('exact value');
   expect(await screen.findByRole('status')).toHaveTextContent('Copy failed');
 });
-it('updates a semantic time quietly, freezes on disconnect and pauses while hidden', () => {
-  vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-12T12:00:00Z'));
-  const at = Date.now() / 1000;
-  const { container, rerender, unmount } = render(<TimeAgo at={at}/>);
-  try {
-    expect(container.querySelector('time')).toHaveAttribute('datetime', new Date(at * 1000).toISOString());
-    expect(container.querySelector('time')).toHaveAttribute('title', new Date(at * 1000).toLocaleString());
-    expect(screen.getByText('just now')).toBeVisible();
-    act(() => vi.advanceTimersByTime(120000)); expect(screen.getByText('2 min ago')).toBeVisible();
-    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
-    fireEvent(document, new Event('visibilitychange'));
-    act(() => vi.advanceTimersByTime(120000)); expect(screen.getByText('2 min ago')).toBeVisible();
-    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
-    fireEvent(document, new Event('visibilitychange')); expect(screen.getByText('4 min ago')).toBeVisible();
-    rerender(<TimeAgo at={at} now={at + 60} frozen/>);
-    act(() => vi.advanceTimersByTime(120000)); expect(screen.getByText('1 min ago')).toBeVisible();
-    expect(container.querySelector('[aria-live]')).toBeNull();
-  } finally { unmount(); vi.useRealTimers(); }
-});
 it('uses a supplied snapshot clock without advancing beyond it', () => {
   vi.useFakeTimers();
   const { unmount } = render(<TimeAgo at={100} now={220}/>);

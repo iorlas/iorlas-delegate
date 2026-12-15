@@ -9,8 +9,9 @@ from unittest.mock import patch
 import hermetic  # noqa: F401
 from any_agent import ClaudeHarness
 
-from delegate import quota
+from delegate import console, quota
 from delegate.harnesses import ADAPTERS
+from delegate.records import Reading, Window
 
 
 def event(used: object, minutes: int = 10080, at: str = "2026-12-11T12:00:00Z") -> str:
@@ -40,7 +41,7 @@ class Quota(unittest.TestCase):
             '{"payload":{"rate_limits":null}}',
         )
         found = quota.snapshot()["codex"]
-        self.assertEqual(found["windows"], [{"label": "5 h", "used": 18.0, "resets_at": 1797557833}])
+        self.assertEqual(found["windows"], [{"label": "5 h", "used": 18.0, "resets_at": 1797557833, "window_minutes": 300}])
 
     def test_week_label_and_torn_tail(self):
         self.rollout("2026/12/11", "rollout-c.jsonl", event(40), event(41)[:30])
@@ -72,10 +73,11 @@ class Quota(unittest.TestCase):
                 raw = json.loads(event(bad))
                 raw["payload"]["rate_limits"]["secondary"] = {"used_percent": 0, "window_minutes": 60}
                 self.rollout("2026/12/11", "rollout-invalid.jsonl", json.dumps(raw))
-                self.assertEqual(quota.snapshot()["codex"]["windows"], [{"label": "1 h", "used": 0, "resets_at": None}])
+                self.assertEqual(
+                    quota.snapshot()["codex"]["windows"], [{"label": "1 h", "used": 0, "resets_at": None, "window_minutes": 60}]
+                )
 
     def test_custom_home_and_unsupported_harness(self):
-
         custom = Path(os.environ["CODEX_HOME"]) / "custom"
         with patch.dict(os.environ, CODEX_HOME=str(custom)):
             self.rollout("2026/12/11", "rollout-custom.jsonl", event(24))
@@ -84,3 +86,15 @@ class Quota(unittest.TestCase):
             self.assertEqual(ClaudeHarness(env={}).quota(os.environ, 3), ())
             self.assertEqual(ClaudeHarness(env={}).turns(custom / "missing"), ())
             self.assertEqual(quota.snapshot()["codex"]["windows"][0]["used"], 24)
+
+
+class Pace(unittest.TestCase):
+    def test_shared_console_boundary_vectors_and_global_issues(self):
+        vectors = json.loads((Path(__file__).parents[1] / "console/fixtures/pace.json").read_text())
+        for case in vectors:
+            with self.subTest(case=case):
+                window: Window = {"label": "opaque", "used": case["used"], "window_minutes": case["minutes"], "resets_at": case["reset"]}
+                self.assertEqual(quota.pace(window, case["at"], case["now"]), case["state"])
+                limits: dict[str, Reading] = {"codex": {"at": case["at"], "reached": None, "windows": [window]}}
+                issues = console.issues([], [], limits, case["now"])
+                self.assertEqual(bool(issues), case["state"] in {"watch", "will-run-out", "exhausted now"})

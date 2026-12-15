@@ -1,0 +1,170 @@
+[
+  {
+    "state": "will-run-out",
+    "used": 60,
+    "minutes": 300,
+    "reset": 18000,
+    "at": 7200,
+    "now": 7200
+  },
+  {
+    "state": "healthy",
+    "used": 31.9,
+    "minutes": 300,
+    "reset": 18000,
+    "at": 7200,
+    "now": 7200
+  },
+  {
+    "state": "watch",
+    "used": 32,
+    "minutes": 300,
+    "reset": 18000,
+    "at": 7200,
+    "now": 7200
+  },
+  {
+    "state": "watch",
+    "used": 40,
+    "minutes": 300,
+    "reset": 18000,
+    "at": 7200,
+    "now": 7200
+  },
+  {
+    "state": "will-run-out",
+    "used": 40.1,
+    "minutes": 300,
+    "reset": 18000,
+    "at": 7200,
+    "now": 7200
+  },
+  {
+    "state": "unknown",
+    "used": 60,
+    "minutes": 300,
+    "reset": 7200,
+    "at": 7200,
+    "now": 7200
+  },
+  {
+    "state": "stale",
+    "used": 60,
+    "minutes": 300,
+    "reset": 18000,
+    "at": 7200,
+    "now": 7500
+  },
+  {
+    "state": "will-run-out",
+    "used": 60,
+    "minutes": 300,
+    "reset": 18000,
+    "at": 7200,
+    "now": 7499
+  },
+  {
+    "state": "unknown",
+    "used": 60,
+    "minutes": 300,
+    "reset": 18000,
+    "at": 7200,
+    "now": 7199
+  },
+  {
+    "state": "unknown",
+    "used": -1,
+    "minutes": 300,
+    "reset": 18000,
+    "at": 7200,
+    "now": 7200
+  },
+  {
+    "state": "unknown",
+    "used": 101,
+    "minutes": 300,
+    "reset": 18000,
+    "at": 7200,
+    "now": 7200
+  },
+  {
+    "state": "unknown",
+    "used": 60,
+    "minutes": 0,
+    "reset": 18000,
+    "at": 7200,
+    "now": 7200
+  },
+  {
+    "state": "unknown",
+    "used": 60,
+    "minutes": 300,
+    "reset": null,
+    "at": 7200,
+    "now": 7200
+  },
+  {
+    "state": "unknown",
+    "used": 60,
+    "minutes": 300,
+    "reset": 18000,
+    "at": -1,
+    "now": -1
+  },
+  {
+    "state": "exhausted now",
+    "used": 100,
+    "minutes": 300,
+    "reset": 18000,
+    "at": 1,
+    "now": 1
+  },
+  {
+    "state": "gathering pace",
+    "used": 60,
+    "minutes": 300,
+    "reset": 18000,
+    "at": 899,
+    "now": 899
+  },
+  {
+    "state": "healthy",
+    "used": 0,
+    "minutes": 300,
+    "reset": 18000,
+    "at": 900,
+    "now": 900
+  },
+  {
+    "state": "gathering pace",
+    "used": 60,
+    "minutes": 10080,
+    "reset": 604800,
+    "at": 30239,
+    "now": 30239
+  },
+  {
+    "state": "will-run-out",
+    "used": 60,
+    "minutes": 10080,
+    "reset": 604800,
+    "at": 30240,
+    "now": 30240
+  },
+  {
+    "state": "gathering pace",
+    "used": 60,
+    "minutes": 60,
+    "reset": 3600,
+    "at": 599,
+    "now": 599
+  },
+  {
+    "state": "will-run-out",
+    "used": 60,
+    "minutes": 60,
+    "reset": 3600,
+    "at": 600,
+    "now": 600
+  }
+]
