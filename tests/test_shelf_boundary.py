@@ -55,7 +55,8 @@ class ShelfBoundary(unittest.TestCase):
             patch("delegate.worker.invoke", return_value=Mock(pid=123)) as launch,
             patch("delegate.worker.threading.Thread"),
         ):
-            os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+            for name in ("CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "CLAUDE_CODE_HOST_SESSION_ID"):
+                os.environ.pop(name, None)
             session = worker.spawn(request)
             env = launch.call_args.kwargs["env"]
             with patch.dict(os.environ, env, clear=True):
