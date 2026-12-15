@@ -311,6 +311,7 @@ class Data:
             "root": str(self.registry.root),
             "quota": limits,
             "rows": rows,
+            "corrupt": self.registry.corrupt,
             "history_truncated": omitted > 0,
             "history_omitted": omitted,
             "speed": speed(raw, now),

@@ -156,9 +156,10 @@ def session_line(row: Session) -> str:
     return text + (" · " + problem if problem else "")
 
 
-def sessions_text(rows: list[Session], all_rows: bool = False) -> str:
+def sessions_text(rows: list[Session], all_rows: bool = False, corrupt: dict[str, str] | None = None) -> str:
     shown, older = recent(rows, all_rows)
     text = "Sessions:\n" + "\n".join(session_line(row) for row in shown) if shown else "No sessions"
+    text += "".join(f"\ncorrupt: {session}: {reason}" for session, reason in (corrupt or {}).items())
     return text + (f"\n+{older} older; scope=all for more" if older else "")
 
 
@@ -232,7 +233,7 @@ class Server:
         if args.get("scope") == "models":
             return None, models_text()
         rows = [r for r in rows if args.get("scope") == "all" or r["parent_id"] == self.registry.parent]
-        return None, sessions_text(rows, all_rows=args.get("scope") == "all")
+        return None, sessions_text(rows, args.get("scope") == "all", self.registry.corrupt)
 
     def call(self, name: object, args: object) -> ToolResult:
         selected, error = None, False
