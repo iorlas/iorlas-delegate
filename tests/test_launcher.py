@@ -27,6 +27,9 @@ class Launcher(unittest.TestCase):
         )
         self.patch.start()
         self.addCleanup(self.patch.stop)
+        ttl = patch.object(launcher, "TTL", 0.0)
+        ttl.start()
+        self.addCleanup(ttl.stop)
         self.root = self.home / ".claude/projects/project"
         self.root.mkdir(parents=True)
         self.path = self.root / f"{ID}.jsonl"
@@ -105,3 +108,13 @@ class Launcher(unittest.TestCase):
         path.parent.mkdir()
         path.write_text(json.dumps({"id": ID, "thread_name": "Exact Codex name"}) + "\n")
         self.assertEqual(launcher.launcher_name(Session(parent_id=ID, host="Codex")), "Exact Codex name")
+
+
+class TitleCache(unittest.TestCase):
+    def test_title_is_read_once_per_window(self):
+        row = Session(host="Claude", parent_id="cache-test")
+        launcher._seen.clear()
+        with patch.object(launcher, "conversation", return_value=None) as read:
+            self.assertIsNone(launcher.launcher_name(row))
+            self.assertIsNone(launcher.launcher_name(row))
+        self.assertEqual(read.call_count, 1)

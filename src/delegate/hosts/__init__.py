@@ -28,10 +28,7 @@ class Host:
             return None
         if not env.get(self.session_var):
             raise ValueError(f"{self.kind} host detected but {self.session_var} is missing")
-        host = host_conversation(env, self.kind, env[self.session_var])
-        if host is None:
-            raise ValueError("host identity unavailable")
-        return HostInfo(host.kind.title(), host.parent_id, host.parent_id, env.get(self.local_var))
+        return HostInfo(self.kind.title(), env[self.session_var], env[self.session_var], env.get(self.local_var))
 
 
 HOSTS: tuple[Host, ...] = tuple(module.HOST for module in modules(__name__))
