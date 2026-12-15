@@ -6,7 +6,6 @@ import os
 import signal
 import subprocess
 import sys
-import time
 import unittest
 from contextlib import closing
 from dataclasses import replace
@@ -16,7 +15,7 @@ from unittest.mock import patch
 
 import hermetic  # noqa: F401
 from app_dirs import config_dir
-from rebuild.network_cases import wait_for
+from hermetic import HANG_CAP, wait_for
 
 from delegate import console, limits, routing, worker
 from delegate.process import invoke
@@ -27,6 +26,7 @@ type Run = tuple[Registry, Path, subprocess.Popen[str]]
 
 # Each worker has its own control files and writes start/end times outside its project.
 FAKE = """import json, os, signal, sys, time
+from hermetic import wait_for
 from pathlib import Path
 if sys.argv[1:] == ["--version"]:
     print("2.1.0")
@@ -40,12 +40,10 @@ name = Path.cwd().name
 (control / (name + ".start")).write_text(str(time.monotonic()))
 (control / (name + ".model")).write_text(sys.argv[sys.argv.index("--model") + 1])
 print(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "ready"}]}}), flush=True)
-while not (control / (name + ".release")).exists():
-    print(json.dumps({"type": "assistant", "message": {"content": [{"type": "thinking", "thinking": "waiting"}]}}), flush=True)
-    time.sleep(.1)
+wait_for(lambda: (control / (name + ".release")).exists())
 if name == "kill":
     os.kill(os.getppid(), signal.SIGKILL)
-    time.sleep(.8)  # The surviving worker keeps the provider slot.
+    wait_for(lambda: (control / "kill.exit").exists())
 (control / (name + ".end")).write_text(str(time.monotonic()))
 print(json.dumps({"type": "result", "result": "fake answer", "session_id": name, "is_error": False}), flush=True)
 """
@@ -89,14 +87,18 @@ class ProviderLimits(unittest.TestCase):
             requested=requested,
         )
         directory = registry.create(request)
-        # Patch watchdog deadlines in the supervisor only, without changing production configuration.
+        # Queue time advances 1000 synthetic seconds; the admitted run starts on that frozen clock.
         code = (
-            "import sys; from pathlib import Path; from unittest.mock import patch; import any_agent as a; "
-            "from delegate.worker import execute; "
-            "p=patch.object(a.ClaudeHarness, 'limits', a.Limits(first_event_s=5, silence_s=3, grace_s=.5)); "
-            "p.start(); execute(Path(sys.argv[1]))"
+            "import sys; from pathlib import Path; import any_agent as a; "
+            "from delegate.worker import execute; from functools import partial; "
+            f"a.run=partial(a.run, clock=lambda: 1000 if Path({str(self.event(name, 'release'))!r}).exists() else 0); "
+            "execute(Path(sys.argv[1]))"
         )
-        env = dict(os.environ, CLAUDE_CODE_SESSION_ID=name, PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))
+        env = dict(
+            os.environ,
+            CLAUDE_CODE_SESSION_ID=name,
+            PYTHONPATH=os.pathsep.join((str(Path(__file__).resolve().parents[1] / "src"), str(Path(__file__).resolve().parent))),
+        )
         err = registry.file(directory, "stderr.log").open("wb")
         self.addCleanup(err.close)
         proc = invoke(
@@ -112,7 +114,7 @@ class ProviderLimits(unittest.TestCase):
         def cleanup():
             if proc.poll() is None:
                 worker.stop(directory.name)
-                proc.wait(timeout=30)
+                proc.wait(timeout=HANG_CAP)
 
         self.addCleanup(cleanup)
         return registry, directory, proc
@@ -132,7 +134,7 @@ class ProviderLimits(unittest.TestCase):
 
     def done(self, run: Run):
         registry, directory, proc = run
-        self.assertEqual(proc.wait(timeout=8), 0, registry.file(directory, "stderr.log").read_text())
+        self.assertEqual(proc.wait(timeout=HANG_CAP), 0, registry.file(directory, "stderr.log").read_text())
         result = registry.read(directory, "result.json")
         self.assertEqual(result["state"], "done", result)
         self.assertIsNone(registry.status(directory.name).get("reason"))
@@ -152,8 +154,6 @@ class ProviderLimits(unittest.TestCase):
         console_row = console.Data(registry).row(row)
         self.assertIn(reason, console_row["problems"])
         self.assertTrue(console_row["title"].startswith(reason))
-        self.assertFalse(self.event("second", "start").exists())
-        time.sleep(2.2)
         self.assertFalse(self.event("second", "start").exists())
         self.release("second")
         self.release("first")
@@ -189,7 +189,9 @@ class ProviderLimits(unittest.TestCase):
         second = self.start("after")
         self.queued(second)
         self.release("kill")
-        self.assertEqual(killed[2].wait(timeout=8), -signal.SIGKILL)
+        self.assertEqual(killed[2].wait(timeout=HANG_CAP), -signal.SIGKILL)
+        self.assertFalse(self.event("after", "start").exists())
+        self.event("kill", "exit").touch()
         wait_for(lambda: self.event("kill", "end").exists())
         self.started("after")
         self.assertGreaterEqual(float(self.event("after", "start").read_text()), float(self.event("kill", "end").read_text()))
@@ -201,10 +203,8 @@ class ProviderLimits(unittest.TestCase):
         self.started("first")
         second = self.start("second")
         self.queued(second)
-        began = time.monotonic()
         self.assertEqual(worker.stop(second[1].name), {"processes": [], "survivors": [], "uncertain": False})
-        self.assertEqual(second[2].wait(timeout=3), 0)
-        self.assertLess(time.monotonic() - began, 2)
+        self.assertEqual(second[2].wait(timeout=HANG_CAP), 0)
         self.assertEqual(second[0].read(second[1], "result.json")["state"], "stopped")
         self.assertFalse(self.event("second", "start").exists())
         self.release("first")

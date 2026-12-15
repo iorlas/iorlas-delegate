@@ -14,16 +14,14 @@ import signal
 import socket
 import subprocess
 import sys
-import tempfile
-import time
 import unittest
-from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import override
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
+from hermetic import HANG_CAP, wait_for
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
 from delegate.process import invoke
@@ -41,7 +39,7 @@ def install_fake_claude(home: Path, scenario: str = "stall"):
     binary.write_text(
         f"#!{sys.executable}\n"
         "import json,runpy,sys\n"
-        f"sys.path.insert(0, {str(ROOT / 'src')!r})\n"
+        f"sys.path.insert(0, {str(ROOT / 'tests')!r})\n"
         'if sys.argv[1:] == ["auth", "status"]:\n'
         '    print(json.dumps({"loggedIn": True}))\n'
         "    sys.exit(0)\n"
@@ -50,16 +48,6 @@ def install_fake_claude(home: Path, scenario: str = "stall"):
     )
     binary.chmod(0o700)
     return binary
-
-
-def wait_for[T](fn: Callable[[], T | None]) -> T:
-    deadline = time.monotonic() + 60
-    while time.monotonic() < deadline:
-        value = fn()
-        if value:
-            return value
-        time.sleep(0.03)
-    raise AssertionError("condition timed out")
 
 
 class LoopbackTests(unittest.TestCase):
@@ -74,9 +62,7 @@ class LoopbackTests(unittest.TestCase):
 
     @override
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.home = Path(self.tmp.name)
+        self.home = Path.home()
         env = patch.dict(
             os.environ,
             {
@@ -104,7 +90,7 @@ class LoopbackTests(unittest.TestCase):
         self.assertEqual(manage.start(), manage.url)
 
         def request(method: str, path: str, headers: dict[str, str] | None = None, data: str | None = None):
-            conn = http.client.HTTPConnection(url.hostname or "", url.port, timeout=3)
+            conn = http.client.HTTPConnection(url.hostname or "", url.port, timeout=HANG_CAP)
             try:
                 conn.request(method, path, body=data, headers=headers or {})
                 response = conn.getresponse()
@@ -234,7 +220,7 @@ class LoopbackTests(unittest.TestCase):
         def call(method: str, params: Record | None = None):
             stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}) + "\n")
             stdin.flush()
-            self.assertTrue(select.select([stdout], [], [], 12)[0], "stdio timed out")
+            self.assertTrue(select.select([stdout], [], [], HANG_CAP)[0], "stdio timed out")
             frame = json.loads(stdout.readline())
             self.assertNotIn("error", frame)
             return frame["result"]
@@ -262,7 +248,7 @@ class LoopbackTests(unittest.TestCase):
         if proc.stdin is None:
             raise AssertionError
         proc.stdin.close()
-        self.assertEqual(proc.wait(timeout=5), 0)
+        self.assertEqual(proc.wait(timeout=HANG_CAP), 0)
 
     def check_exit(self, sigterm: bool):
         proc, _call, session, url = self.start_stdio()
@@ -275,7 +261,7 @@ class LoopbackTests(unittest.TestCase):
             if proc.stdin is None:
                 raise AssertionError
             proc.stdin.close()
-        self.assertEqual(proc.wait(timeout=5), 0)
+        self.assertEqual(proc.wait(timeout=HANG_CAP), 0)
         if owned is None:
             self.fail("running session must have a worker")
         self.assertEqual(observe_owned(OwnedProcess(owned["pid"], owned["pgid"], owned["start"], owned["boot"])).kind, "matching")

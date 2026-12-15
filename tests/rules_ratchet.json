@@ -4,8 +4,6 @@
   "pyrefly_baseline_src": {},
   "ruff_baseline": {
     "tests/fakes/fake_agent.py::C408": 1,
-    "tests/fakes/fake_agent.py::E501": 1,
-    "tests/fakes/fake_agent.py::SIM115": 1,
     "tests/hermetic.py::E501": 1,
     "tests/hermetic.py::UP031": 1,
     "tests/test_hermetic.py::SIM115": 1,

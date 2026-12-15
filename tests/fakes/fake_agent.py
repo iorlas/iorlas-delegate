@@ -1,25 +1,18 @@
 """A fake agent CLI: prints a scripted Claude stream-json and does what the scenario says. No model, no network.
 
-usage: fake_agent.py SCENARIO [PIDFILE]   (stdin is read and dropped, like a CLI that takes its brief there)
+usage: fake_agent.py SCENARIO   (stdin is read and dropped, like a CLI that takes its brief there)
   normal    two events, a result, exit 0
-  stall     one tool_use event, then silence for 300 s (SIGTERM ends it)
-  hang      one event, then ignores SIGTERM and sleeps (only SIGKILL ends it)
-  spawner   one event, then starts a child in a session of its own that ignores SIGTERM (its pid goes to PIDFILE) and sleeps: the node-shim shape
-  slow      an event every 0.3 s for 3 s, then the result (never idle, never done quickly)
-  gap       one event, 1.5 s of silence, then the result
+  stall     one tool_use event, then silence until stopped (SIGTERM ends it)
+  held/gap  one event, then waits for the test to create cwd/go before the result
 """
 
 import json
 import os
 import signal
-import subprocess
 import sys
-import time
 from pathlib import Path
 
-from delegate.process import invoke
-
-CHILD = "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('ready', flush=True); time.sleep(300)"
+from hermetic import wait_for
 
 
 def say(**kw: object) -> None:
@@ -60,25 +53,13 @@ def main():
         say(**TOOL)
         say(**RESULT)
         return 0
-    if scenario == "slow":
-        for _ in range(10):
-            say(**TOOL)
-            time.sleep(0.3)
-        say(**RESULT)
-        return 0
-    if scenario == "gap":
+    if scenario in {"held", "gap"}:
         say(**TOOL)
-        time.sleep(1.5)
+        wait_for(lambda: Path("go").exists())
         say(**RESULT)
         return 0
-    if scenario == "hang":
-        signal.signal(signal.SIGTERM, signal.SIG_IGN)  # before the first event: the event tells the test the setup is done
-    if scenario == "spawner":
-        c = invoke(subprocess.Popen, [sys.executable, "-c", CHILD], start_new_session=True, stdout=subprocess.PIPE, text=True)
-        c.stdout.readline()  # the child ignores SIGTERM now; a SIGTERM earlier would kill it
-        open(sys.argv[2], "w").write(str(c.pid))
     say(**TOOL)
-    time.sleep(300)
+    signal.pause()
     return 0
 
 

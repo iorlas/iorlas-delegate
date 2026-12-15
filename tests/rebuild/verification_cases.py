@@ -8,18 +8,20 @@ import threading
 import unittest
 from dataclasses import asdict, replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast, override
 from unittest.mock import patch
 
 import hermetic
 from app_dirs import config_dir
-from stream_proc import OwnedProcess, Result, observe_tree, table
+from hermetic import HANG_CAP, wait_for
+from stream_proc import OwnedProcess, Result, observe_tree, runner, table
 
 from delegate import candidate, console, evidence, verification, worker
 from delegate.records import Candidate, Record, Session, Verification, verification_record
 from delegate.registry import Registry, Request
 from delegate.server import Server, session_line
-from rebuild.network_cases import install_fake_claude, wait_for
+from rebuild.network_cases import install_fake_claude
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -237,7 +239,7 @@ class Gates(ReceiptFixture):
         self.config.parent.mkdir(parents=True)
         self.configure()
 
-    def configure(self, script: str | None = None, mode: str = "gate", timeout: int = 10):
+    def configure(self, script: str | None = None, mode: str = "gate", timeout: int = HANG_CAP):
         if hasattr(self, "base_patch"):
             self.base_patch.stop()
             self.blob_patch.stop()
@@ -393,21 +395,23 @@ class Gates(ReceiptFixture):
                 self.assertEqual(receipt["disposition"], "unverified", receipt)
                 self.assertEqual(receipt["reason"], detail)
 
-    def hanging_gate(self, timeout: int = 10):
+    def hanging_gate(self, timeout: int = HANG_CAP):
         pidfile = self.home / "child.pid"
         self.configure(
-            "import subprocess,sys,time\n"
+            "import subprocess,sys,signal\n"
             "from pathlib import Path\n"
-            "p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(300)'],start_new_session=True)\n"
+            "p=subprocess.Popen([sys.executable,'-c','import signal; signal.pause()'],start_new_session=True)\n"
             f"Path({str(pidfile)!r}).write_text(str(p.pid))\n"
-            "time.sleep(300)\n",
+            "signal.pause()\n",
             timeout=timeout,
         )
         return pidfile
 
     def test_timeout_removes_detached_child_tree(self):
         pidfile = self.hanging_gate(timeout=5)
-        receipt = self.finish()
+        # The deadline expires only after the child publishes its PID; startup consumes no test time.
+        with patch.object(runner, "time", SimpleNamespace(monotonic=lambda: 1000 if pidfile.exists() else 0)):
+            receipt = self.finish()
         self.assertEqual(receipt["reason"], "gate timed out", receipt)
         self.assertEqual(receipt["disposition"], "unverified")
         self.assertTrue(pidfile.exists())
@@ -428,13 +432,13 @@ class Gates(ReceiptFixture):
 
         thread = threading.Thread(target=execute)
         thread.start()
-        self.addCleanup(thread.join, 15)
+        self.addCleanup(thread.join, HANG_CAP)
         wait_for(lambda: pidfile.exists() and self.registry.read(self.directory, "state.json").get("verifier"))
         native = self.registry.read(self.directory, "state.json")["verifier"]
         if native is None:
             self.fail("missing verifier registration")
         report = worker.stop(self.directory.name)
-        thread.join(15)
+        thread.join(HANG_CAP)
         self.assertFalse(thread.is_alive())
         self.assertEqual(errors, [])
         self.assertFalse(report["survivors"])

@@ -7,9 +7,7 @@ import os
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
-from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import override
@@ -19,6 +17,7 @@ import any_agent as agent
 from any_agent import events
 from any_agent.procs import Worker
 from any_agent.testing import FakeRun
+from hermetic import HANG_CAP, wait_for
 from stream_proc import ProcessObservation, inspect_process
 
 from delegate import git, policy
@@ -30,22 +29,10 @@ ROOT = Path(__file__).resolve().parents[2]
 FAKE = ROOT / "tests/fakes/fake_agent.py"
 
 
-def wait_for[T](fn: Callable[[], T | None], seconds: float = 15) -> T:
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        value = fn()
-        if value:
-            return value
-        time.sleep(0.03)
-    raise AssertionError("condition not reached")
-
-
 class Core(unittest.TestCase):
     @override
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.home = Path(self.temp.name)
+        self.home = Path.home()
         self.env = patch.dict(
             os.environ,
             {
@@ -67,14 +54,14 @@ class Core(unittest.TestCase):
         self.cli("normal")
         self.brief = self.home / "brief"
         self.brief.write_text("Do the task.")
-        self.request = Request("claude", "requested", "high", str(self.home), str(self.brief), str(self.exe), timeout=8)
+        self.request = Request("claude", "requested", "high", str(self.home), str(self.brief), str(self.exe), timeout=HANG_CAP)
         self.registry = Registry()
         self.sessions = []
         self.addCleanup(self.clean_workers)
 
     def cli(self, scenario: str):
         self.exe.write_text(
-            f"#!{sys.executable}\nimport runpy,sys\nsys.argv = [{str(FAKE)!r}, {scenario!r}]\n"
+            f"#!{sys.executable}\nimport runpy,sys\nsys.path.insert(0, {str(ROOT / 'tests')!r})\nsys.argv = [{str(FAKE)!r}, {scenario!r}]\n"
             f"runpy.run_path({str(FAKE)!r}, run_name='__main__')\n"
         )
         self.exe.chmod(0o700)
@@ -146,7 +133,7 @@ class Core(unittest.TestCase):
                     env=dict(os.environ, UV_PROJECT_ENVIRONMENT="/launcher-only", VIRTUAL_ENV="/launcher-only", UV_CACHE_DIR="/uv"),
                     capture_output=True,
                     text=True,
-                    timeout=10,
+                    timeout=HANG_CAP,
                 )
                 self.assertEqual(run.returncode, 0, run.stderr)
 
@@ -331,7 +318,7 @@ class Core(unittest.TestCase):
             start_new_session=True,
             env=dict(os.environ),
         )
-        self.assertEqual(proc.wait(timeout=15), 19)
+        self.assertEqual(proc.wait(timeout=HANG_CAP), 19)
         self.assertFalse((directory / "result.json").exists())
         state = self.registry.status(directory.name)
         with patch("delegate.registry.time.time", return_value=state["dead_since"] + 2):
@@ -346,7 +333,7 @@ class Core(unittest.TestCase):
         self.assertNotEqual(inspect_process(worker["pid"]).kind, "matching")
 
     def test_detached_survives_launcher_exit(self):
-        self.cli("slow")
+        self.cli("held")
         code = (
             "from delegate.registry import Request; from delegate.worker import spawn; "
             "print(spawn(Request(**" + repr(self.request.__dict__) + ")), flush=True)"
@@ -358,9 +345,10 @@ class Core(unittest.TestCase):
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
-            timeout=3,
+            timeout=HANG_CAP,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
+        (self.home / "go").touch()
         session = proc.stdout.strip()
         self.sessions.append(session)
         self.assertEqual(self.result(self.registry.path(session))["state"], "done")

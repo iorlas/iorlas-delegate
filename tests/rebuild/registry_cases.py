@@ -21,6 +21,7 @@ import any_agent as agent
 from any_agent import events
 from any_agent.procs import Worker
 from any_agent.readiness import Readiness
+from hermetic import HANG_CAP
 from stream_proc import ProcessObservation
 
 from delegate import harnesses
@@ -293,7 +294,7 @@ class MachineRegistry(unittest.TestCase):
             registry, directory = self.create(parent)
             registry.finish(directory, {"state": "done"})
         command = [sys.executable, "-m", "delegate", "sessions"]
-        run = invoke(subprocess.run, [*command, "--all", "--json"], capture_output=True, text=True, env=dict(os.environ), timeout=5)
+        run = invoke(subprocess.run, [*command, "--all", "--json"], capture_output=True, text=True, env=dict(os.environ), timeout=HANG_CAP)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual({r["parent_id"] for r in json.loads(run.stdout)}, {"parent_a", "parent_b"})
         output = io.StringIO()
