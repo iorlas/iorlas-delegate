@@ -9,7 +9,7 @@ export interface SessionRow {
   requested: string | null; effort: string; role: string; created_at: number;
   started_at: number | null; ended_at: number | null; stop_requested: boolean;
   last_activity_at: number | null; usage_incomplete?: boolean | null; tokens: Tokens | null;
-  commands: { total: number; failed: number }; problems: string[]; stuck: boolean;
+  commands: { total: number; failed: number }; problems: string[]; stuck: boolean; answered: boolean;
 }
 interface QuotaWindow { label: string; used: number; resets_at: number | null }
 type Quota = Record<string, { windows: QuotaWindow[]; at: number; reached: string | null }> | null;

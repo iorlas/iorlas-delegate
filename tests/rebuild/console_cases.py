@@ -335,7 +335,7 @@ class Console(unittest.TestCase):
         directory = self.create(title="", owner="Owner " + HOSTILE)
         self.registry.update(directory, stop_requested=True, actual_model="actual")
         tokens = {"in": 1000, "cached": 700, "out": 50}
-        self.registry.finish(directory, {"state": "done", "actual_model": "actual", "summary": {"res": {"tokens": tokens}}})
+        self.registry.finish(directory, {"state": "done", "actual_model": "actual", "summary": {"text": "ok", "res": {"tokens": tokens}}})
         self.write_activity(
             directory,
             [
@@ -355,6 +355,7 @@ class Console(unittest.TestCase):
             "owner",
             "stop_requested",
             "stuck",
+            "answered",
             "last_activity_at",
             "tokens",
             "usage_incomplete",
@@ -371,12 +372,14 @@ class Console(unittest.TestCase):
         self.assertEqual(row["tokens"], tokens)
         self.assertEqual(row["problems"], ["1 of 3 commands failed", "sandbox denial"])
         self.assertTrue(row["stop_requested"])
+        self.assertTrue(row["answered"])
 
     def test_defaults_last_command_end_and_persisted_problems(self):
         directory = self.create()
         row = self.overview()["rows"][0]
         self.assertEqual(row["owner_label"], owner_label(self.registry.status(directory.name)))
         self.assertEqual(row["last_activity_at"], NOW - 200)
+        self.assertFalse(row["answered"])
         self.assertIsNone(row["tokens"])
         self.assertIsNone(row["owner"])
         self.assertEqual(row["commands"], {"total": 0, "failed": 0})

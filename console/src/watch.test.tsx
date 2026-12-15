@@ -21,7 +21,7 @@ it('opens watch without navigation and Escape returns to the session', async () 
   expect(screen.queryByRole('navigation')).toBeNull();
   expect(screen.getByRole('link', { name: /Exit watch/ })).toHaveAttribute('href', `#/session/${session.session_id}`);
   expect(screen.getByLabelText('Keyboard shortcuts')).toBeVisible();
-  await waitFor(() => expect(document.title).toBe('(5) Delegate'));
+  await waitFor(() => expect(document.title).toBe('(4) Delegate'));
   fireEvent.keyDown(window, { key: 'Escape' });
   expect(location.hash).toBe(`#/session/${session.session_id}`);
 });

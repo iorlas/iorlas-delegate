@@ -86,15 +86,15 @@ it('keeps recent outcomes in their conversations with clear worker counts', () =
   const running = overview.rows.filter(row => ['running', 'launching'].includes(row.state));
   const { rerender } = render(<OverviewPage data={overview} running={running} now={overview.now + 3} opened={[]}/>);
   expect(screen.getByText('4 running')).toBeInTheDocument();
-  expect(screen.getAllByText('5 need you')[0]).toBeInTheDocument();
+  expect(screen.getAllByText('4 need you')[0]).toBeInTheDocument();
   const workers = screen.getByRole('region', { name: 'Current workers' });
-  expect(within(workers).getAllByLabelText('Elapsed')).toHaveLength(7);
-  expect(workers.querySelectorAll('[data-worker]')).toHaveLength(7);
+  expect(within(workers).getAllByLabelText('Elapsed')).toHaveLength(8);
+  expect(workers.querySelectorAll('[data-worker]')).toHaveLength(8);
   const group = screen.getByRole('group', { name: /Conversation Console release 5807c46f-1/ });
   const links = [...group.querySelectorAll('.worker-title')];
   expect(links.slice(0, 3).map(a => a.textContent)).toEqual(
     ['Inspect slow startup', 'Measure command coverage', 'Build the delegate console']);
-  expect(links).toHaveLength(4);
+  expect(links).toHaveLength(5);
   expect(screen.queryByRole('region', { name: 'Recently ended' })).toBeNull();
   rerender(<OverviewPage data={{ ...overview, rows: [], issues: [] }} running={[]} now={overview.now} opened={[]}/>);
   expect(screen.getByText('0 running')).toBeInTheDocument();

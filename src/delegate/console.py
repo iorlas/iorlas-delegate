@@ -286,6 +286,7 @@ class Data:
             "title": title,
             "stop_requested": bool(raw.get("stop_requested")),
             "stuck": is_stuck(raw),
+            "answered": bool(raw.get("answer_preview")),
             "last_activity_at": summary["last_activity_at"] or raw.get("started_at") or raw["created_at"],
             "usage_incomplete": raw.get("usage_incomplete"),
             "tokens": shown if any(v is not None for v in tokens.values()) else None,
