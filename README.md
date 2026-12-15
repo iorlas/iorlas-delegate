@@ -66,6 +66,8 @@ Clients advertising the [MCP Tasks extension](https://modelcontextprotocol.io/ex
 receive a durable task immediately from `run` and `resume`. The host polls without model inference and
 can wake the model with the terminal answer, diagnostics and receipt. Task IDs are full session IDs;
 `tasks/get` survives reconnects and MCP restarts, and `tasks/cancel` uses the same identity-validated stop path.
+Every poll includes a short title-first status with model, state, cached command count and elapsed time.
+Titles are bounded and cleaned; status messages exclude worker prose and diagnostics, including on cancellation.
 Other clients receive the launch result and live link; call `sessions` for status.
 Single-session descriptions expose `full answer: <path>` for done answers longer than 4000 characters.
 Updates take effect when the host reconnects the MCP process.

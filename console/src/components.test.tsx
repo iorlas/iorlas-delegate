@@ -1,3 +1,4 @@
+import { QuotaLimits } from './Quota';
 import { api } from './api';
 import { conversations } from './model';
 import { reasonLabel } from './humanize';
@@ -5,7 +6,7 @@ import { CopyButton } from './ui/CopyButton';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  CommandRow, History, SessionRow, QuotaLimits, SafeMarkdown, ConversationGroups, Timeline, TurnChart,
+  CommandRow, History, SessionRow, SafeMarkdown, ConversationGroups, Timeline, TurnChart,
 } from './components';
 import { markOpened, readOpened, useOpened } from './storage';
 import overviewFixture from '../fixtures/overview.json';
@@ -167,41 +168,16 @@ it('keeps silence and model evidence in the unified worker row', () => {
 });
 
 
-it('shows quota headroom, observation age and readable per-window resets', () => {
-  const quota = { codex: { at: data.now - 60, reached: null, windows: [
-    { label: 'Short', used: 6, resets_at: data.now + 7200 },
-    { label: 'Weekly', used: 85, resets_at: data.now + 6 * 86400 + 20 * 3600 },
-  ] } };
-  const { container } = render(<QuotaLimits quota={quota} now={data.now}/>);
-  expect(screen.getByText('94% remaining')).toBeInTheDocument();
-  expect(screen.getByText('15% remaining')).toBeInTheDocument();
-  expect(screen.getByText((_, el) => el?.textContent === 'observed 1 min ago' && el.children.length === 1)).toBeInTheDocument();
-  expect(screen.getByText('resets in 6d 20h')).toHaveAttribute('datetime');
-  expect(screen.getByText('resets in 2h')).toHaveAttribute('title');
-  expect(screen.queryByRole('group', { name: /quota low/ })).toHaveTextContent('Weekly');
-  expect(screen.queryByRole('group', { name: /quota (stale|unknown)/ })).toBeNull();
-});
-it('distinguishes stale and missing quota evidence from low headroom, including passed resets', () => {
-  const { container, rerender } = render(<QuotaLimits quota={{ codex: {
-    at: data.now - 300, reached: null, windows: [{ label: 'Weekly', used: 85, resets_at: data.now + 86400 }],
-  } }} now={data.now}/>);
-  expect(screen.getByRole('group', { name: /quota stale/ })).toHaveTextContent('Stale');
-  expect(screen.getByText('5 min ago')).toHaveAttribute('datetime');
-  expect(screen.queryByRole('group', { name: /quota low/ })).toBeNull();
-  rerender(<QuotaLimits quota={{ codex: { at: data.now, reached: null, windows: [
-    { label: 'Passed', used: 6, resets_at: data.now - 1 },
-    { label: 'Missing', used: NaN, resets_at: null },
-    { label: 'Zero', used: 0, resets_at: data.now + 60 },
-  ] } }} now={data.now}/>);
-  expect(screen.getByRole('group', { name: /quota stale/ })).toHaveTextContent('Reset time passed; awaiting observation');
-  expect(screen.getByRole('group', { name: /quota unknown/ })).toHaveTextContent('remaining unknown');
-  expect(within(screen.getByRole('group', { name: /quota unknown/ })).queryByRole('progressbar')).toBeNull();
-  expect(screen.getByText('100% remaining')).toBeInTheDocument();
-  expect(screen.getByText('Reset time unknown')).toBeInTheDocument();
-  rerender(<QuotaLimits quota={{}} now={data.now}/>);
+it('shares pace classification with Spend and preserves observed remaining usage', () => {
+  const { rerender } = render(<QuotaLimits quota={{ codex: { at: 7200, reached: null, windows: [
+    { window_minutes: 300, label: 'Short', used: 60, resets_at: 18000 },
+  ] } }} now={7200}/>);
+  expect(screen.getByText(/40% remaining/)).toHaveTextContent('runs out in 1h 20m');
+  expect(screen.getByText(/150% projected/)).toHaveTextContent('resets in 3h · observed just now');
+  expect(screen.getByRole('progressbar')).toHaveValue(60);
+  rerender(<QuotaLimits quota={{}} now={7200}/>);
   expect(screen.getByText('Limit data is unavailable.')).toBeInTheDocument();
 });
-
 
 it('groups by full launcher identity, chooses the newest name and preserves collapse across polls', () => {
   const root = { ...session, session_id: 'root', parent_id: 'abcdef001', owner: 'Before', state: 'running' as const, problems: [] };

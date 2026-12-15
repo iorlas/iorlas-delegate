@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Spend } from './Spend';
 import { api } from './api';
@@ -36,9 +36,9 @@ it('renders a labeled daily chart, cached percentages, quota and grouping contro
   expect(screen.getByText('4 sessions · 1 session with unknown usage')).toBeInTheDocument();
   expect(screen.getByRole('region', { name: 'Quota' })).toBeInTheDocument();
   expect(screen.getAllByRole('progressbar')[0]!).toHaveAttribute('value', '38');
-  expect(screen.getByText('62% remaining')).toBeInTheDocument();
-  expect(screen.getByText((_, el) => el?.textContent === 'observed 1 min ago' && el.children.length === 1)).toBeInTheDocument();
-  expect(screen.getByText('resets in 2h')).toBeInTheDocument();
+  expect(screen.getByText(/62% remaining/)).toBeInTheDocument();
+  expect(screen.getAllByText(/observed 1 min ago/)[0]).toBeInTheDocument();
+  expect(screen.getByText(/resets in 2h/)).toBeInTheDocument();
   expect(screen.getAllByRole('img')).toHaveLength(7);
   fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'role' } });
   expect(screen.getByRole('rowheader', { name: 'Build' })).toBeInTheDocument();
@@ -221,4 +221,20 @@ it('keeps identically named launchers separate and merges changed names by full 
   expect(groups).toHaveLength(2);
   expect(groups.map(g => g.sessions)).toEqual([first.sessions * 2, first.sessions]);
   expect(groups[0]!.label).not.toBe(groups[1]!.label);
+});
+
+it('ages quota warnings out even while the overview snapshot stops updating', async () => {
+  vi.useFakeTimers();
+  vi.spyOn(api, 'spend').mockResolvedValue(fixture);
+  const view = render(<Spend overview={{ ...overview, quota: { codex: {
+    at: overview.now, reached: null, windows: [{ label: '5h', used: 60, window_minutes: 300, resets_at: overview.now + 10800 }],
+  } } } as Overview}/>);
+  try {
+    expect(screen.getByRole('region', { name: 'Quota' })).toHaveTextContent('runs out in 1h 20m');
+    await act(() => vi.advanceTimersByTimeAsync(300000));
+    const quota = screen.getByRole('region', { name: 'Quota' });
+    expect(quota).toHaveTextContent('stale');
+    expect(quota).not.toHaveTextContent('runs out in');
+    expect(quota.querySelector('.text-warning')).toBeNull();
+  } finally { view.unmount(); vi.useRealTimers(); }
 });

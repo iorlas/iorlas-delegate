@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.133.0 - 2026-12-15
+
+- Gate: every test runs once under pytest; drop the second unittest pass
+- Tasks: title-first live statusMessage; cancellation keeps prose out; unknown task id is -32602
+- Tests: wait_for polls up to 60 s; it is a hang cap, not a speed check
+- Console: Codex pace bar and per-window popover with today's spend by model
+
 ## 0.132.0 - 2026-12-15
 
 - Console: need-you means a human decision (stuck, quiet, failed without an answer, died unexpectedly)

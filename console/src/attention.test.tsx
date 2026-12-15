@@ -3,8 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import App, { OverviewPage } from './App';
 import { SessionView } from './SessionView';
 import { ConversationGroups } from './components';
-import { attention, live, recent } from './model';
-import { stateLabel } from './humanize';
+import { attention, live } from './model';
+import { duration, stateLabel } from './humanize';
 import { api } from './api';
 import raw from '../fixtures/overview.json';
 import detail from '../fixtures/session.json';
@@ -82,21 +82,23 @@ it('keeps both quota meters visible with resets attached to their own window', a
   vi.spyOn(api, 'overview').mockResolvedValue(data);
   vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: 'test' });
   render(<App/>);
-  const quota = await screen.findByRole('link', { name: 'Quota' });
+  const quota = await screen.findByRole('button', { name: 'Quota' });
   expect(quota.querySelectorAll('progress')).toHaveLength(2);
-  expect(quota).toHaveTextContent('5 h 62%'); expect(quota).toHaveTextContent('weekly 16%');
-  expect(quota.querySelectorAll('small')).toHaveLength(1);
-  expect(quota.querySelectorAll('span')[1]).toHaveAttribute('title',
-    expect.stringContaining(new Date(data.quota!.codex!.windows[1]!.resets_at! * 1000).toLocaleString()));
+  expect(quota).toHaveTextContent('5 h · 62% left'); expect(quota).toHaveTextContent('weekly · 16% left');
+  fireEvent.click(quota);
+  expect(screen.getByText(/resets in 2h/)).toBeInTheDocument();
+  expect(screen.getByText(new RegExp(`resets in ${duration(data.quota!.codex!.windows[1]!.resets_at! - data.now)}`)))
+    .toBeInTheDocument();
 });
 it('shows each window the API returns under its own label, for any provider', async () => {
   vi.spyOn(api, 'overview').mockResolvedValue({ ...data, quota: { acme: { at: data.now, reached: null, windows: [
-    { label: '15 min', used: 30, resets_at: data.now + 900 }, { label: '5 h', used: 10, resets_at: null }] } } });
+    { window_minutes: 10080, label: '15 min', used: 30, resets_at: data.now + 900 },
+    { window_minutes: 10080, label: '5 h', used: 10, resets_at: null }] } } });
   vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: 'test' });
   render(<App/>);
-  const quota = await screen.findByRole('link', { name: 'Quota' });
-  expect(quota).toHaveTextContent('15 min 70%'); expect(quota).toHaveTextContent('5 h 90%');
-  expect(quota.querySelectorAll('span')[0]).toHaveAttribute('title', expect.stringContaining('15 min: 70% left'));
+  const quota = await screen.findByRole('button', { name: 'Quota' });
+  expect(quota).toHaveTextContent('Acme · 15 min · 70% left'); expect(quota).toHaveTextContent('Acme · 5 h · 90% left');
+  expect(quota.querySelectorAll('progress')[0]).toHaveValue(70);
 });
 it('shares the row grid across groups, with no row notes, rules or disclosures', () => {
   const { container } = render(<ConversationGroups rows={data.rows} issues={data.issues} now={now} opened={[]}/>);

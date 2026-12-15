@@ -16,7 +16,9 @@ from delegate.registry import Registry, Request
 class ShelfBoundary(unittest.TestCase):
     def test_multiple_quota_sources_keep_payload_and_alert_labels(self):
         def reading(source: str):
-            return (QuotaReading(source=source, at=10, windows=(QuotaWindow(name="short", window_minutes=15, used_percent=85),)),)
+            return (
+                QuotaReading(source=source, at=10, windows=(QuotaWindow(name="short", window_minutes=15, used_percent=85, resets_at=310),)),
+            )
 
         with (
             patch.object(CodexHarness, "quota", return_value=reading("first")),
@@ -24,10 +26,10 @@ class ShelfBoundary(unittest.TestCase):
         ):
             limits = quota.snapshot()
         self.assertEqual(set(limits), {"first", "second"})
-        self.assertEqual(limits["second"]["windows"], [{"label": "15 min", "used": 85, "resets_at": None}])
+        self.assertEqual(limits["second"]["windows"], [{"label": "15 min", "used": 85, "resets_at": 310, "window_minutes": 15}])
         self.assertEqual(
-            [row["text"] for row in console.issues([], [], limits, 0)],
-            ["First 15 min limit 85% used", "Second 15 min limit 85% used"],
+            [row["text"] for row in console.issues([], [], limits, 10)],
+            ["First 15 min will-run-out · 85% used", "Second 15 min will-run-out · 85% used"],
         )
 
     def test_unavailable_quota_and_unsupported_console_turns(self):

@@ -26,6 +26,7 @@ from delegate.process import invoke
 from delegate.records import ProcessIdentity, Session
 from delegate.registry import Record, Registry, Request, owner_label
 from delegate.server import VERBS, Server, describe
+from delegate.task_status import task_message
 
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "fixture"}
@@ -199,8 +200,14 @@ class MCP(unittest.TestCase):
             elif status == "failed":
                 self.assertIn("failure text", task["error"]["message"])
                 self.assertNotIn("result", task)
+            elif status == "cancelled":
+                self.assertRegex(task["statusMessage"], r"^session · think · model · cancelled · \d+s$")
+                self.assertNotIn("ANSWER", task["statusMessage"])
+                self.assertNotIn("failure text", task["statusMessage"])
+                self.assertNotIn("/x/", task["statusMessage"])
+                self.assertIn("ANSWER ANSWER", task["result"]["content"][0]["text"])
             elif status == "working":
-                self.assertEqual(task["statusMessage"], "queued: provider busy")
+                self.assertRegex(task["statusMessage"], rf"^session · think · model · {state} · ")
                 self.assertNotIn("result", task)
         for ident in (directory.name[:8], "missing"):
             with self.assertRaises((ValueError, FileNotFoundError)):
@@ -221,6 +228,77 @@ class MCP(unittest.TestCase):
         self.assertEqual(task["resultType"], "task")
         self.assertNotEqual(task["taskId"], directory.name)
         self.assertEqual(self.registry.request(self.registry.path(task["taskId"])).previous_session, directory.name)
+
+    def test_task_messages_cover_states_and_sanitize_titles(self):
+        row = Session(
+            session_id="abcdef0123456789",
+            title="Poll cost: steps 1,3,4",
+            role="think",
+            harness="codex",
+            model="gpt-6.1-sol",
+            state="running",
+            created_at=100,
+            started_at=100,
+            updated_at=110,
+            session_dir=str(self.home),
+        )
+        summary = console.ActivitySummary(commands={"total": 3}, last_activity_at=110)
+        prefix = "Poll cost: steps 1,3,4 · think · sol · "
+        cases: list[tuple[Session, str]] = [
+            ({"state": "launching"}, "launching · 2m"),
+            ({"state": "queued"}, "queued"),
+            ({"reason": "queued: provider PRIVATE busy (2 of 2)"}, "queued · provider busy 2/2"),
+            ({}, "running · 3 commands · 2m"),
+            ({"phase": "verifying"}, "verifying · 2m"),
+            ({"state": "verifying"}, "verifying · 2m"),
+            ({"state": "unknown"}, "unknown · 2m"),
+            ({"stop_requested": True}, "stop requested · 2m"),
+            ({"state": "done", "ended_at": 142}, "done · 42s"),
+            ({"state": "stopped", "ended_at": 142}, "cancelled · 42s"),
+            ({"state": "interrupted", "ended_at": 142}, "failed · worker error · 42s"),
+            ({"state": "failed", "ended_at": 142, "outcome": {"reason": "rate_limited"}}, "failed · rate limited · 42s"),
+            ({"state": "failed", "ended_at": 142, "outcome": {"reason": "/private/raw error"}}, "failed · worker error · 42s"),
+        ]
+        for changes, expected in cases:
+            with self.subTest(changes=changes), patch("delegate.task_status.is_stuck", return_value=False):
+                changed = row.copy()
+                changed.update(changes)
+                self.assertEqual(task_message(changed, summary, 220), prefix + expected)
+        with patch("delegate.task_status.is_stuck", return_value=True):
+            self.assertEqual(task_message(row, summary, 710), prefix + "no activity 10m")
+        for title, expected in (
+            ("  Hello\n\tworld\x00\x1b\u202e  ", "Hello world"),
+            ("x" * 200, "x" * 48),
+            ("Hello \x00 world", "Hello world"),
+            ("調査 🚀 café", "調査 🚀 café"),
+            ("", "abcdef01"),
+        ):
+            self.assertEqual(task_message(Session(row, title=title), summary, 220), expected + " · think · sol · running · 3 commands · 2m")
+        self.assertIn(" · luna · ", task_message(Session(row, actual_model="gpt-6-luna"), summary, 220))
+        long = task_message(Session(row, title="x" * 200, model="custom-" * 20), summary, 220)
+        self.assertLessEqual(len(long), 120)
+        self.assertTrue(long.endswith("running · 3 commands · 2m"))
+        self.assertEqual(task_message(Session(row, state="done", ended_at=142), summary, 9999), prefix + "done · 42s")
+
+    def test_late_cancel_does_not_assemble_answer_or_stop(self):
+        _, directory = self.create(state="done")
+        with patch.object(self.server, "task", side_effect=AssertionError("assembled answer")), patch("delegate.worker.stop") as stop:
+            self.assertEqual(
+                self.server.handle({"method": "tasks/cancel", "params": {"taskId": directory.name}}), {"resultType": "complete"}
+            )
+            stop.assert_not_called()
+        self.assertEqual(self.registry.status(directory.name)["state"], "done")
+
+    def test_task_polls_reuse_activity_summary(self):
+        _, directory = self.create(state="running")
+        item = {"k": "command", "s": "finished", "at": 200, "t": "private command", "x": 0}
+        (directory / "activity.jsonl").write_text(json.dumps(item) + "\n")
+        console.activity_summary.cache_clear()
+        with patch("delegate.console.activity", wraps=console.activity) as read:
+            first = self.server.task(directory.name)
+            self.assertEqual(self.server.task(directory.name)["statusMessage"], first["statusMessage"])
+            read.assert_called_once()
+            self.assertIn("running · 1 commands ·", first["statusMessage"])
 
     def test_assignment_survives_resume_without_result(self):
         caps: Record = {"io.modelcontextprotocol/clientCapabilities": {"extensions": {"io.modelcontextprotocol/tasks": {}}}}
@@ -610,6 +688,9 @@ with patch('delegate.registry.identity',return_value={NATIVE!r}), patch('delegat
         for scope in ("all", "this"):
             self.assertIn(session[:8], call("tools/call", {"name": "sessions", "arguments": {"scope": scope}})["content"][0]["text"])
         self.assertFalse(call("tools/call", {"name": "stop", "arguments": {"session": session}})["isError"])
+        stdin.write(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tasks/get", "params": {"taskId": "f" * 32}}) + "\n")
+        stdin.flush()
+        self.assertEqual(json.loads(stdout.readline())["error"]["code"], -32602)
         stdin.close()
         self.assertEqual(proc.wait(timeout=5), 0, stderr.read())
         stdout.close()

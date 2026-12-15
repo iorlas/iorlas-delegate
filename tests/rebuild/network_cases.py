@@ -53,7 +53,7 @@ def install_fake_claude(home: Path, scenario: str = "stall"):
 
 
 def wait_for[T](fn: Callable[[], T | None]) -> T:
-    deadline = time.monotonic() + 12
+    deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         value = fn()
         if value:

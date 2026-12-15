@@ -70,7 +70,7 @@ This protocol applies when ending a Beads implementation workflow. It is subordi
 ## Build & Test
 
 ```bash
-uv run --locked python -m unittest discover -s tests
+uv run --locked pytest -q
 uv run --locked python -m unittest discover -s tests -p test_fallback.py -v
 ```
 

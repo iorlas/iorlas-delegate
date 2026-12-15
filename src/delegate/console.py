@@ -407,6 +407,8 @@ def issues(
             found.append({"session": newest["session_id"], "kind": "spawns", "text": "10 or more sessions from one owner in 10 min"})
     for source, reading in (limits or {}).items():
         for window in reading["windows"]:
-            if window["used"] >= 80:
-                found.append({"session": "", "kind": "limit", "text": f"{source.title()} {window['label']} limit {window['used']:g}% used"})
+            if (state := quota.pace(window, reading["at"], now)) in {"watch", "will-run-out", "exhausted now"}:
+                found.append(
+                    {"session": "", "kind": "limit", "text": f"{source.title()} {window['label']} {state} · {window['used']:g}% used"}
+                )
     return found
