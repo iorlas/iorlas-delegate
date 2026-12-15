@@ -1,9 +1,11 @@
-"""Bounded task display text; worker diagnostics belong only in terminal payloads."""
+"""Bounded, redacted task display text."""
 
 import re
 import time
 import unicodedata
+from pathlib import PurePosixPath
 
+from .activity import redact
 from .catalog import CATALOG
 from .evidence import compact, verification_text
 from .records import ActivitySummary, Session
@@ -11,17 +13,33 @@ from .registry import TERMINAL
 from .stuck import is_stuck
 
 
-def clean(text: str, limit: int) -> str:
+def sanitized(text: str) -> str:
+    text = re.sub(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\|$)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-_]", "", text)
     text = "".join(c for c in text if c.isspace() or not unicodedata.category(c).startswith("C"))
-    return " ".join(text.split())[:limit]
+    return redact(text)
+
+
+def clean(text: str, limit: int) -> str:
+    return " ".join(sanitized(text).split())[:limit]
+
+
+def output_tail(text: str) -> list[str]:
+    # Redact before splitting or truncating: names and values may span lines.
+    return [line for raw in sanitized(text).splitlines() if (line := clean(raw, 80))][-3:]
+
+
+def last_command(text: str) -> str:
+    command, _, args = clean(text, len(text)).partition(" ")
+    return clean(PurePosixPath(command).name + " " + args, 30)
 
 
 def task_message(row: Session, summary: ActivitySummary, now: float) -> str:
     model = row.get("actual_model") or row["model"]
     model = next((alias for alias, pair in CATALOG.items() if pair == (row["harness"], model)), model)
     title = clean(row.get("title") or "", 48) or row["session_id"][:8]
-    prefix = f"{title} · {clean(row.get('role') or '', 12)} · {clean(model, 24)}"
+    identity = f" · {clean(row.get('role') or '', 12)} · {clean(model, 24)}"
     state = row["state"]
+    glyph = "⏳"
     end = row.get("ended_at") or row["updated_at"] if state in TERMINAL else now
     elapsed = max(0, int(end - (row.get("started_at") or row["created_at"])))
     duration = f"{elapsed}s" if elapsed < 60 else f"{elapsed // 60}m"
@@ -30,6 +48,7 @@ def task_message(row: Session, summary: ActivitySummary, now: float) -> str:
     if state not in TERMINAL and (state == "queued" or queue):
         detail = "queued" + (f" · provider busy {queue[1]}/{queue[2]}" if queue else "")
     elif state in TERMINAL:
+        glyph = {"done": "✅", "stopped": "⏹"}.get(state, "❌")
         detail = {"stopped": "cancelled", "interrupted": "failed"}.get(state, state)
         if detail == "failed":
             label = {
@@ -43,18 +62,30 @@ def task_message(row: Session, summary: ActivitySummary, now: float) -> str:
             detail += " · " + label
         detail += " · " + duration
     elif row.get("stop_requested"):
+        glyph = "⏹"
         detail = "stop requested · " + duration
     elif is_stuck(row, now):
+        glyph = "⚠️"
         last = summary.get("last_activity_at") or row.get("started_at") or row["created_at"]
         detail = f"no activity {max(0, int(now - last)) // 60}m"
     elif row.get("phase") == "verifying" or state == "verifying":
         detail = "verifying · " + duration
     elif state == "running":
+        glyph = "▶"
         detail = f"running · {summary.get('commands', {}).get('total', 0)} commands · {duration}"
+        if command := summary.get("last_command"):
+            detail += " · last: " + last_command(command)
     else:
         detail = ("launching" if state == "launching" else "unknown") + " · " + duration
     detail = detail[:64]
-    return f"{prefix[: 117 - len(detail)]} · {detail}"
+    title = title[: 116 - len(glyph) - len(identity) - len(detail)]
+    lines = [f"{glyph} {title}{identity} · {detail}"]
+    if brief := row.get("brief_preview"):
+        lines.append("in: " + clean(brief, 80))
+    if state != "stopped" and not row.get("stop_requested"):
+        tail = output_tail(row.get("answer_preview") or "") if state in TERMINAL else summary.get("output_tail", [])
+        lines.extend("│ " + line for line in output_tail("\n".join(tail)))
+    return "\n".join(lines)[:500]
 
 
 def recent(rows: list[Session], all_rows: bool = False) -> tuple[list[Session], int]:

@@ -71,8 +71,9 @@ Terminal results stay outstanding until a terminal `tasks/get` or single-session
 records `delivered` in `state.json`. Lists mark outstanding results, including older runs, without acknowledging them.
 Reads remain replayable after acknowledgement and restart, including when a terminal response is lost.
 Acknowledgement records a server-side read, not confirmation that the host received the response.
-Every poll includes a short title-first status with model, state, cached command count and elapsed time.
-Titles are bounded and cleaned; status messages exclude worker prose and diagnostics, including on cancellation.
+Every poll includes a state glyph, title, role, model, cached command count, elapsed time and last command when running.
+A brief preview and up to three latest output lines follow (result tail for terminal tasks); cancelled tasks exclude worker prose.
+Status text is cleaned, secret-redacted and capped at 500 characters; its first line stays within 120 characters.
 Other clients receive the launch result and live link; call `sessions` for status.
 Single-session descriptions expose `full answer: <path>` for done answers longer than 4000 characters.
 Updates take effect when the host reconnects the MCP process.

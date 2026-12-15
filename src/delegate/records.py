@@ -127,6 +127,7 @@ class Session(TypedDict, total=False):
     effort: str
     cwd: str
     brief: str
+    brief_preview: str
     assignment: str
     title: str
     owner: str
@@ -294,6 +295,8 @@ class Reply(TypedDict, total=False):
 
 
 class ActivitySummary(TypedDict, total=False):
+    last_command: str
+    output_tail: list[str]
     commands: dict[str, int]
     last_activity_at: float | None
     problems: list[str]

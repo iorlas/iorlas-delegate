@@ -166,7 +166,8 @@ class Registry:
         directory = self.path(uuid.uuid4().hex)
         directory.mkdir(parents=True, mode=0o700)
         brief = self.file(directory, "brief.txt")
-        atomic_write_text(brief, Path(request.brief).read_text())
+        text = Path(request.brief).read_text()
+        atomic_write_text(brief, text)
         raw = asdict(request) | {"cwd": str(Path(request.cwd).resolve()), "brief": str(brief)}
         raw["assignment"] = request.assignment or directory.name
         self.put(directory, "request.json", raw)
@@ -174,6 +175,7 @@ class Registry:
             directory,
             "state.json",
             {
+                "brief_preview": text.splitlines()[0] if text else "",
                 "session_id": directory.name,
                 "attempt_id": uuid.uuid4().hex,
                 "parent_id": self.parent,

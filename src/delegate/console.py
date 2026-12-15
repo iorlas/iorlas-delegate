@@ -21,6 +21,7 @@ from .launcher import launcher_name
 from .records import ActivitySummary, ConsoleRow, Counts, HistoryPage, Overview, Spend, SpendGroup, SpendRow
 from .registry import Record, Registry, Session, owner_label, token_counts, usage
 from .stuck import is_stuck
+from .task_status import last_command, output_tail
 
 ACTIVE = {"running", "launching", "queued", "verifying"}
 DAY = 86400
@@ -67,6 +68,8 @@ def activity_summary(path: Path, signature: tuple[int, int]) -> ActivitySummary:
     failed = [item for item in finished if (meaning := item.exit_meaning) is not None and meaning.kind == "failed"]
     times = [number(item["at"]) + max(0, number(item.get("d"))) / 1000 for item in items if number(item.get("at"))]
     return {
+        "last_command": next((last_command(str(item.get("t") or "")) for item in reversed(items) if item["k"] == "command"), ""),
+        "output_tail": next((output_tail(str(item.get("t") or "")) for item in reversed(items) if item["k"] == "message"), []),
         "commands": {"total": len(finished), "failed": len(failed)},
         "last_activity_at": max(times, default=None),
         "problems": evidence.problems(items),
