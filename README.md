@@ -64,16 +64,14 @@ Pi readiness and access limits are documented under [Pi integration](docs/dev/in
 
 Clients advertising the [MCP Tasks extension](https://modelcontextprotocol.io/extensions/tasks/overview)
 receive a durable task immediately from `run` and `resume`. The host polls without model inference and
-can wake the model with the terminal answer, diagnostics and receipt. Task IDs are full session IDs;
+can wake the model with the terminal answer, diagnostics and receipt. Task IDs are full session IDs.
 Stdio tool calls run concurrently; status polling stays responsive during launch probes.
 `tasks/get` survives reconnects and MCP restarts, and `tasks/cancel` uses the same identity-validated stop path.
 Terminal results stay outstanding until a terminal `tasks/get` or single-session `sessions` read
 records `delivered` in `state.json`. Lists mark outstanding results, including older runs, without acknowledging them.
 Reads remain replayable after acknowledgement and restart, including when a terminal response is lost.
 Acknowledgement records a server-side read, not confirmation that the host received the response.
-Every poll includes a state glyph, title, role, model, cached command count, elapsed time and last command when running.
-A 40-character brief preview and the latest output line (result tail for terminal tasks) follow, joined by ` ┃ ` because Claude Code folds newlines into spaces; cancelled tasks exclude worker prose.
-Status text is cleaned, secret-redacted and capped at 300 characters; the first part stays within 120 characters.
+Poll status text follows the [Headline format](docs/dev/integrations.md#headline-status-format).
 Other clients receive the launch result and live link; call `sessions` for status.
 Single-session descriptions expose `full answer: <path>` for done answers longer than 4000 characters.
 Updates take effect when the host reconnects the MCP process.

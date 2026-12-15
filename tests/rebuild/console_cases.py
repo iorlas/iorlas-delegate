@@ -702,7 +702,7 @@ class Console(unittest.TestCase):
         self.assertEqual(self.request("/api/stop", method="POST", body=b"{}")[0], 403)
         for body in (b"{}", b"bad", b"[]", b'{"session":1}', b'{"session":"s","extra":true}', b"x" * 1025):
             self.assertEqual(self.request("/api/stop", method="POST", body=body, Origin=origin)[0], 400)
-        with patch("delegate.web.worker.stop", return_value={"survivors": [], "uncertain": False}) as stopping:
+        with patch("delegate.worker.stop", return_value={"survivors": [], "uncertain": False}) as stopping:
             code, _, body = self.request("/api/stop", method="POST", body=b'{"session":"s"}', Origin=origin)
         self.assertEqual(code, 200)
         self.assertEqual(json.loads(body), {"survivors": [], "uncertain": False})
@@ -746,7 +746,7 @@ class Console(unittest.TestCase):
     def test_activity_summary_cache_invalidates_on_mtime_and_size(self):
         directory = self.create()
         self.write_activity(directory, [command("one")])
-        with patch("delegate.console.activity", wraps=console.activity) as reading:
+        with patch("delegate.console.complete_records", wraps=console.complete_records) as reading:
             self.overview()
             self.overview()
             self.assertEqual(reading.call_count, 1)

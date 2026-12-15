@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from contextlib import closing
@@ -201,20 +202,13 @@ class Hub:
     def start(self):
         if self.httpd:
             return self.url
-        deadline = time.monotonic() + 5
-        while True:
-            try:
-                self.httpd = Loopback(("127.0.0.1", self.port), Handler)
-                break
-            except OSError as exc:
-                if exc.errno != errno.EADDRINUSE:
-                    raise
-                if time.monotonic() < deadline:
-                    time.sleep(0.1)
-                    continue
-                self.moved = {"moved_from": self.port, "move_reason": str(exc)}
-                self.httpd = Loopback(("127.0.0.1", 0), Handler)
-                break
+        try:
+            self.httpd = Loopback(("127.0.0.1", self.port), Handler)
+        except OSError as exc:
+            if exc.errno != errno.EADDRINUSE:
+                raise
+            self.moved = {"moved_from": self.port, "move_reason": str(exc)}
+            self.httpd = Loopback(("127.0.0.1", 0), Handler)
         self.httpd.owner = self
         self.port = self.httpd.server_port
         self.origin = f"http://127.0.0.1:{self.port}"
@@ -300,23 +294,37 @@ class Manage:
             live = False
         if not live:
             env = dict(os.environ, DELEGATE_DATA_DIR=str(self.registry.root), PYTHONPATH=str(Path(__file__).resolve().parents[1]))
-            invoke(
-                subprocess.Popen,
-                [sys.executable, "-B", "-m", "delegate.web"],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                env=env,
-                start_new_session=True,
-            )
-            deadline = time.monotonic() + 10
-            while time.monotonic() < deadline:
-                url = saved_url(self.registry)
-                if saved(self.registry).get("identity") != record.get("identity") and url and reachable(url, self.registry):
-                    break
-                time.sleep(0.1)
-            else:
-                raise RuntimeError("live page server did not start (port busy?)")
+            with tempfile.TemporaryFile() as diagnostics:
+                child = invoke(
+                    subprocess.Popen,
+                    [sys.executable, "-B", "-m", "delegate.web"],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=diagnostics,
+                    env=env,
+                    start_new_session=True,
+                )
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline:
+                    if child.poll() is not None:
+                        break
+                    url = saved_url(self.registry)
+                    if saved(self.registry).get("identity") != record.get("identity") and url and reachable(url, self.registry):
+                        self.url = url
+                        return url
+                    time.sleep(0.1)
+                status = child.poll()
+                reason = "readiness deadline exceeded" if status is None else f"child exited {status}"
+                if status is None:
+                    try:
+                        who = identity(child.pid)
+                        stop_pid(who["pid"], who["start"])
+                        child.wait(timeout=3)
+                    except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+                        reason += f"; cleanup failed: {exc}"
+                diagnostics.seek(0)
+                detail = diagnostics.read().decode(errors="replace").strip()
+                raise RuntimeError(f"live page server did not start: {reason}; {detail or 'no child diagnostics'}")
         self.url = url
         return url
 

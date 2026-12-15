@@ -29,30 +29,29 @@ class Replacement(unittest.TestCase):
             self.assertEqual(hub.port, 55123)
             self.assertEqual(hub.moved["moved_from"], 55234)
 
-    def test_busy_port_waits_before_fallback(self):
+    def test_busy_port_falls_back_without_waiting(self):
         busy = OSError(errno.EADDRINUSE, "Address already in use")
         hub = web.Hub(Registry(), 55123)
         with (
-            patch("delegate.web.Loopback", side_effect=[busy, busy, MagicMock(server_port=55234)]) as listener,
-            patch("delegate.web.time.monotonic", side_effect=[0, 1, 6]),
+            patch("delegate.web.Loopback", side_effect=[busy, MagicMock(server_port=55234)]) as listener,
             patch("delegate.web.time.sleep") as sleep,
             patch("delegate.web.threading.Thread"),
         ):
             self.assertEqual(hub.start(), "http://127.0.0.1:55234/")
-        self.assertEqual([call.args[0][1] for call in listener.call_args_list], [55123, 55123, 0])
-        sleep.assert_called_once_with(0.1)
+        self.assertEqual([call.args[0][1] for call in listener.call_args_list], [55123, 0])
+        sleep.assert_not_called()
         self.assertEqual(hub.moved["moved_from"], 55123)
 
-    def test_temporarily_busy_port_is_retained(self):
+    def test_free_port_is_retained(self):
         hub = web.Hub(Registry(), 55123)
         with (
-            patch("delegate.web.Loopback", side_effect=[OSError(errno.EADDRINUSE, "busy"), MagicMock(server_port=55123)]),
-            patch("delegate.web.time.monotonic", side_effect=[0, 1]),
+            patch("delegate.web.Loopback", return_value=MagicMock(server_port=55123)) as listener,
             patch("delegate.web.time.sleep"),
             patch("delegate.web.threading.Thread"),
         ):
             self.assertEqual(hub.start(), "http://127.0.0.1:55123/")
         self.assertEqual(hub.moved, {})
+        listener.assert_called_once()
 
     def test_bind_denial_is_reported_without_fallback(self):
         hub = web.Hub(Registry(), 55123)
@@ -126,7 +125,7 @@ class Replacement(unittest.TestCase):
             patch("delegate.web.saved", side_effect=[old, old, new]),
             patch("delegate.web.replace_server"),
             patch("delegate.web.reachable", return_value=True),
-            patch("delegate.web.subprocess.Popen"),
+            patch("delegate.web.subprocess.Popen", return_value=MagicMock(poll=MagicMock(return_value=None))),
             patch("delegate.web.ProcessLock.acquire_exclusive"),
             patch("delegate.web.time.monotonic", side_effect=[0, 0, 1]),
             patch("delegate.web.time.sleep") as sleep,

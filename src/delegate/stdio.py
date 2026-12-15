@@ -27,6 +27,10 @@ class UnsupportedVersion(ValueError):
     pass
 
 
+class MissingCapability(ValueError):
+    pass
+
+
 # Launch probes have finite timeouts; EOF also bounds a broken handler.
 DRAIN_SECONDS = 600
 METHODS = {"initialize", "server/discover", "tools/list", "tools/call", "tasks/get", "tasks/cancel", "ping"}
@@ -42,6 +46,14 @@ class Request:
 def response(server: Server, message: Record) -> Record:
     try:
         return {"result": server.handle(message)}
+    except MissingCapability as exc:
+        return {
+            "error": {
+                "code": -32021,
+                "message": "Missing required client capability",
+                "data": {"requiredCapabilities": {"extensions": {str(exc): {}}}},
+            }
+        }
     except UnsupportedVersion as exc:
         return {
             "error": {"code": -32022, "message": "Unsupported protocol version", "data": {"supported": VERSIONS, "requested": str(exc)}}

@@ -294,8 +294,15 @@ class Reply(TypedDict, total=False):
     serverInfo: dict[str, str]
 
 
+class CurrentActivity(TypedDict):
+    kind: str
+    name: str
+    text: str
+    at: float
+
+
 class ActivitySummary(TypedDict, total=False):
-    last_command: str
+    current: CurrentActivity
     output_tail: list[str]
     commands: dict[str, int]
     last_activity_at: float | None

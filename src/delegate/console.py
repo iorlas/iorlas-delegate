@@ -18,10 +18,10 @@ from any_agent.activity import decode
 from . import evidence, harnesses, quota, verification
 from .jsonl import complete_records
 from .launcher import launcher_name
-from .records import ActivitySummary, ConsoleRow, Counts, HistoryPage, Overview, Spend, SpendGroup, SpendRow
+from .records import ActivitySummary, ConsoleRow, Counts, CurrentActivity, HistoryPage, Overview, Spend, SpendGroup, SpendRow
 from .registry import Record, Registry, Session, owner_label, token_counts, usage
 from .stuck import is_stuck
-from .task_status import last_command, output_tail
+from .task_status import output_tail
 
 ACTIVE = {"running", "launching", "queued", "verifying"}
 DAY = 86400
@@ -63,18 +63,28 @@ def activity(path: Path, after: int = 0) -> tuple[list[Record], int]:
 @lru_cache(maxsize=1024)
 def activity_summary(path: Path, signature: tuple[int, int]) -> ActivitySummary:
     """Only a compact summary is retained, keyed by activity mtime and size, rather than every session's full log."""
-    items, _ = activity(path)
+    records, _ = complete_records(path)
+    items = [item for _, item in records]
+    latest = {item["id"]: item for item in items if item.get("k") in ("command", "tool") and item.get("id")}
+    running = [item for item in latest.values() if item.get("s") == "running"]
+    current = max(running, key=lambda item: number(item.get("at")), default=None)
     finished = evidence.finished_commands(items)
     failed = [item for item in finished if (meaning := item.exit_meaning) is not None and meaning.kind == "failed"]
     times = [number(item["at"]) + max(0, number(item.get("d"))) / 1000 for item in items if number(item.get("at"))]
-    return {
-        "last_command": next((last_command(str(item.get("t") or "")) for item in reversed(items) if item["k"] == "command"), ""),
-        "output_tail": next((output_tail(str(item.get("t") or "")) for item in reversed(items) if item["k"] == "message"), []),
-        "commands": {"total": len(finished), "failed": len(failed)},
-        "last_activity_at": max(times, default=None),
-        "problems": evidence.problems(items),
-        "reasons": {item.reason for item in finished},
-    }
+    summary = ActivitySummary(
+        {
+            "output_tail": next((output_tail(str(item.get("t") or "")) for item in reversed(items) if item["k"] == "message"), []),
+            "commands": {"total": len(finished), "failed": len(failed)},
+            "last_activity_at": max(times, default=None),
+            "problems": evidence.problems(items),
+            "reasons": {item.reason for item in finished},
+        }
+    )
+    if current:
+        summary["current"] = CurrentActivity(
+            kind=str(current["k"]), name=str(current.get("n") or ""), text=str(current.get("t") or ""), at=number(current.get("at"))
+        )
+    return summary
 
 
 def number(value: object) -> float:

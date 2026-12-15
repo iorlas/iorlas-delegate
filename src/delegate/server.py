@@ -23,7 +23,7 @@ from delegate.console import activity_summary, stamp
 from delegate.evidence import result_text, tokens_text, verification_text
 from delegate.records import FileInfo, Reply, ToolResult
 from delegate.registry import _MUTEX, ANSWER, TERMINAL, Record, Registry, Request, Session, observation, owner_label
-from delegate.stdio import TASKS, VERSIONS, UnsupportedVersion, serve
+from delegate.stdio import TASKS, VERSIONS, MissingCapability, UnsupportedVersion, serve
 from delegate.stuck import is_stuck
 from delegate.task_status import recent, sessions_text, task_message
 from delegate.web import Manage
@@ -291,7 +291,7 @@ class Server:
         activity = scoped.file(directory, "activity.jsonl")
         summary = activity_summary(activity, stamp(activity))
         state = row["state"]
-        status = {"done": "completed", "failed": "failed", "interrupted": "failed", "stopped": "cancelled"}.get(state, "working")
+        status = {"done": "completed", "failed": "completed", "interrupted": "completed", "stopped": "cancelled"}.get(state, "working")
         task: Reply = {
             "resultType": "task" if creating else "complete",
             "taskId": session,
@@ -307,10 +307,7 @@ class Server:
         }
         if state in TERMINAL and not creating:
             text = self.terminal_text(scoped, directory, row)
-            if status == "failed":
-                task["error"] = {"code": -32603, "message": text}
-            else:
-                task["result"] = {"resultType": "complete", "content": [{"type": "text", "text": text}], "isError": status == "cancelled"}
+            task["result"] = {"resultType": "complete", "content": [{"type": "text", "text": text}], "isError": state != "done"}
             scoped.acknowledge(directory)
         return task
 
@@ -345,7 +342,10 @@ class Server:
                     "_meta": {"io.modelcontextprotocol/serverInfo": info},
                 }
             )
+        extensions = meta.get("io.modelcontextprotocol/clientCapabilities", {}).get("extensions", {})
         if method in ("tasks/get", "tasks/cancel"):
+            if TASKS not in extensions:
+                raise MissingCapability(TASKS)
             session = params.get("taskId")
             if not isinstance(session, str):
                 raise ValueError("taskId must be a string")
@@ -365,7 +365,6 @@ class Server:
             }
         if method == "tools/call":
             result = self.call(params.get("name"), params.get("arguments", {}))
-            extensions = meta.get("io.modelcontextprotocol/clientCapabilities", {}).get("extensions", {})
             if params.get("name") in ("run", "resume") and not result["isError"] and TASKS in extensions:
                 return self.task(result["_meta"]["delegate/files"][0]["session"], creating=True)
             return {"resultType": "complete", "content": result["content"], "isError": result["isError"], "_meta": result["_meta"]}
