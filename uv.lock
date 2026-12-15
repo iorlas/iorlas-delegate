@@ -24,6 +24,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "any-clock"
+version = "0.5.0"
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-clock&tag=any-agent-v0.38.0#911f55cab52e075bc8bff304023bf9275a03e1e5" }
+
+[[package]]
 name = "any-shell-policy"
 version = "0.2.2"
 source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-shell-policy&tag=any-agent-v0.38.0#911f55cab52e075bc8bff304023bf9275a03e1e5" }
@@ -450,6 +455,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "any-clock" },
     { name = "blueprint" },
     { name = "codespell" },
     { name = "deptry" },
@@ -473,6 +479,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "any-clock", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-clock&tag=any-agent-v0.38.0" },
     { name = "blueprint", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fblueprint&tag=any-agent-v0.38.0" },
     { name = "codespell", specifier = ">=2.4.3" },
     { name = "deptry", specifier = ">=0.25.1" },

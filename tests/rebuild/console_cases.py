@@ -356,6 +356,7 @@ class Console(unittest.TestCase):
             "stop_requested",
             "stuck",
             "answered",
+            "delivered",
             "last_activity_at",
             "tokens",
             "usage_incomplete",

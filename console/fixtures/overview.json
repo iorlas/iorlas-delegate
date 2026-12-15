@@ -50,6 +50,7 @@
       },
       "stuck": false,
       "answered": false,
+      "delivered": false,
       "problems": [],
       "owner": "Console planning"
     },
@@ -83,6 +84,7 @@
       },
       "stuck": false,
       "answered": false,
+      "delivered": false,
       "problems": [],
       "owner": "Console release"
     },
@@ -112,6 +114,7 @@
       },
       "stuck": false,
       "answered": false,
+      "delivered": false,
       "problems": [],
       "owner": "Console release"
     },
@@ -145,6 +148,7 @@
       },
       "stuck": false,
       "answered": false,
+      "delivered": false,
       "problems": [],
       "owner": "Console release"
     },
@@ -178,6 +182,7 @@
       },
       "stuck": false,
       "answered": true,
+      "delivered": false,
       "problems": [
         "Network command denied by sandbox",
         "One verification command failed",
@@ -217,6 +222,7 @@
       },
       "stuck": false,
       "answered": true,
+      "delivered": false,
       "problems": [],
       "owner": "Console release"
     },
@@ -250,6 +256,7 @@
       },
       "stuck": false,
       "answered": false,
+      "delivered": false,
       "problems": [
         "network preflight failed"
       ],
@@ -285,6 +292,7 @@
       },
       "stuck": false,
       "answered": true,
+      "delivered": false,
       "problems": [],
       "owner": "Console release"
     },
@@ -318,6 +326,7 @@
       },
       "stuck": false,
       "answered": false,
+      "delivered": false,
       "problems": [],
       "owner": "Console release"
     },
@@ -351,6 +360,7 @@
       },
       "stuck": false,
       "answered": false,
+      "delivered": false,
       "problems": [],
       "owner": null
     },
@@ -384,6 +394,7 @@
       },
       "stuck": false,
       "answered": true,
+      "delivered": false,
       "problems": [],
       "owner": null
     },
@@ -417,6 +428,7 @@
       },
       "stuck": false,
       "answered": true,
+      "delivered": false,
       "problems": [],
       "owner": null
     }

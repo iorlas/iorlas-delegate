@@ -22,11 +22,11 @@ from any_agent.version import HarnessVersion, harness_version
 
 from delegate import harnesses, routing, upgrade, verification, worker
 from delegate.console import activity_summary, stamp
-from delegate.evidence import compact, result_text, tokens_text, verification_text
+from delegate.evidence import result_text, tokens_text, verification_text
 from delegate.records import FileInfo, Reply, ToolResult
 from delegate.registry import _MUTEX, ANSWER, TERMINAL, Record, Registry, Request, Session, observation, owner_label
 from delegate.stuck import is_stuck
-from delegate.task_status import task_message
+from delegate.task_status import recent, sessions_text, task_message
 from delegate.web import Manage
 
 VERSIONS = ["2026-07-28", "2025-11-25"]
@@ -140,36 +140,6 @@ def describe(row: Session) -> str:
     return text + (f" · transcript: {row['transcript'].get('path') or row['transcript'].get('unavailable')}" if done else "")
 
 
-def recent(rows: list[Session], all_rows: bool = False) -> tuple[list[Session], int]:
-    cutoff = time.time() - 7 * 86400
-    ordered = sorted(rows, key=lambda r: r["created_at"], reverse=True)
-    shown = ordered if all_rows else [r for r in ordered if r["created_at"] >= cutoff][:10]
-    return shown, len(rows) - len(shown)
-
-
-def session_line(row: Session) -> str:
-    row = row | {"state": "stuck" if is_stuck(row) else row["state"]}
-    model = row.get("actual_model") or row["model"] or "default"
-    title = " ".join((row.get("title") or "untitled").split())[:80]
-    tokens = row.get("tokens") or {}
-    usage = f"{compact(tokens.get('in'))} in / {compact(tokens.get('out'))} out"
-    outcome = row.get("outcome")
-    reason = outcome.get("reason", "") if outcome else ""
-    problem = reason or next(iter(row.get("problems") or []), "")
-    problem = row.get("reason") or " ".join(problem.split())[:60]
-    text = f"{row['session_id'][:8]} {row['state']} {model} · {title} · {usage}"
-    text += f" · sandbox: {row['sandbox']}" if row.get("sandbox") else ""
-    text += " · " + verification_text(row, short=True) if row.get("role") == "build" else ""
-    return text + (" · " + problem if problem else "")
-
-
-def sessions_text(rows: list[Session], all_rows: bool = False, corrupt: dict[str, str] | None = None) -> str:
-    shown, older = recent(rows, all_rows)
-    text = "Sessions:\n" + "\n".join(session_line(row) for row in shown) if shown else "No sessions"
-    text += "".join(f"\ncorrupt: {session}: {reason}" for session, reason in (corrupt or {}).items())
-    return text + (f"\n+{older} older; scope=all for more" if older else "")
-
-
 class Server:
     def __init__(self) -> None:
         self.registry = Registry()
@@ -257,7 +227,12 @@ class Server:
                 rows = [*rows, row]
             if row:
                 row = verification.current(row)
-                message += " " + describe(row)
+                if name == "sessions" and row["state"] in TERMINAL:
+                    scoped, directory = self.registry.locate(selected)
+                    message += " " + self.terminal_text(scoped, directory, row)
+                    scoped.acknowledge(directory)
+                else:
+                    message += " " + describe(row)
         except (OSError, ValueError, RuntimeError, TypeError) as exc:
             error, message = True, "Delegate failed: " + str(exc)
         if name == "sessions" and scope != "models" and selected is None:
@@ -304,6 +279,16 @@ class Server:
             raise ValueError("taskId must be a full session id")
         return scoped, directory
 
+    def terminal_text(self, scoped: Registry, directory: Path, row: Session) -> str:
+        lines = [describe(row)]
+        if scoped.file(directory, "result.json").exists():
+            answer = scoped.read(directory, "result.json").get("summary", {}).get("text") or ""
+            if answer:
+                lines.append(answer[:ANSWER] + (f"\n[cut at {ANSWER} characters]" if len(answer) > ANSWER else ""))
+        path = row["transcript"].get("path")
+        lines.append(f"full record: {path}" if path else f"no transcript: {row['transcript'].get('unavailable')}")
+        return "\n".join(lines)
+
     def task(self, session: str, *, creating: bool = False) -> Reply:
         scoped, directory = self.task_directory(session)
         row = verification.current(scoped.status(session))
@@ -325,18 +310,12 @@ class Server:
             "pollIntervalMs": 2000,
         }
         if state in TERMINAL and not creating:
-            lines = [describe(row)]
-            if scoped.file(directory, "result.json").exists():
-                answer = scoped.read(directory, "result.json").get("summary", {}).get("text") or ""
-                if answer:
-                    lines.append(answer[:ANSWER] + (f"\n[cut at {ANSWER} characters]" if len(answer) > ANSWER else ""))
-            path = row["transcript"].get("path")
-            lines.append(f"full record: {path}" if path else f"no transcript: {row['transcript'].get('unavailable')}")
-            text = "\n".join(lines)
+            text = self.terminal_text(scoped, directory, row)
             if status == "failed":
                 task["error"] = {"code": -32603, "message": text}
             else:
                 task["result"] = {"resultType": "complete", "content": [{"type": "text", "text": text}], "isError": status == "cancelled"}
+            scoped.acknowledge(directory)
         return task
 
     def cancel(self, session: str) -> Reply:

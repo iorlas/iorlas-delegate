@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.134.0 - 2026-12-15
+
+- Terminal reads durably acknowledge results; outstanding results survive restarts
+- Tests wait on events through any-clock; no sleeps, one hang cap
+
 ## 0.133.0 - 2026-12-15
 
 - Gate: every test runs once under pytest; drop the second unittest pass
