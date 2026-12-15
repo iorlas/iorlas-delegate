@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.135.0 - 2026-12-15
+
+- Server: concurrent stdio dispatch keeps tasks/get answerable; exit at once on signals
+- Console: attention replaces need-you; legacy sessions without a delivered flag count as delivered
+- Console: attention replaces need-you (wip)
+
 ## 0.134.0 - 2026-12-15
 
 - Terminal reads durably acknowledge results; outstanding results survive restarts
