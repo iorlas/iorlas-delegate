@@ -162,6 +162,12 @@ the closing answer and receipts; cancellation calls the existing stop path, skip
 Every poll supplies a bounded title-first `statusMessage` using the cached activity summary, never worker diagnostics.
 Terminal elapsed time is frozen; activity advances `lastUpdatedAt`. Unknown task IDs return invalid params (-32602).
 Cancelled diagnostics remain in the result payload. No notification cursors are needed.
+Terminal `tasks/get` and single-session `sessions` reads durably set `state.json.delivered` after constructing
+the result. Task creation, listings, cancellation and console reads never acknowledge results.
+Registry and console rows expose `delivered: bool`; outstanding terminal rows bypass MCP list recency limits.
+Acknowledgement changes neither the result marker nor task timestamps, so repeated polls replay the same result.
+A lost wake-up leaves the result outstanding. A lost terminal response can be read again even if acknowledged;
+this is a server-side read acknowledgement, not transport receipt or proof the parent model consumed it.
 Legacy `initialize` remains for hosts without Tasks; MCP processes load updates on reconnect.
 `upgrade.version()` remains shared with the page listener; dependency-aware MCP module swaps are removed.
 

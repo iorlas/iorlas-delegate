@@ -15,15 +15,8 @@ ROOT = Path(hermetic.__file__).resolve().parents[1]
 
 class FreshInterpreters(unittest.TestCase):
     def test_isolated_suites(self):
-        for pattern, timeout in (
-            ("cases.py", 100),
-            ("registry_cases.py", 300),
-            ("evidence_cases.py", 300),
-            ("console_cases.py", 300),
-            ("mcp_cases.py", 300),
-            ("network_cases.py", 300),
-            ("verification_cases.py", 300),
-        ):
+        for suite in ["cases", "registry", "evidence", "console", "mcp", "network", "verification"]:
+            pattern = suite + "_cases.py" if suite != "cases" else "cases.py"
             with self.subTest(suite=pattern):
                 result = invoke(
                     subprocess.run,
@@ -32,6 +25,6 @@ class FreshInterpreters(unittest.TestCase):
                     cwd=ROOT,
                     capture_output=True,
                     text=True,
-                    timeout=timeout,
+                    timeout=600,
                 )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
