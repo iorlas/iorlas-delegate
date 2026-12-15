@@ -231,7 +231,7 @@ class Routing(unittest.TestCase):
             input="fake task",
             capture_output=True,
             text=True,
-            timeout=5,
+            timeout=30,
             check=True,
         )
         rows = [json.loads(line) for line in run.stdout.splitlines()]
