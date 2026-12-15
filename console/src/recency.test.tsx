@@ -7,8 +7,8 @@ import { readOpened, useOpened } from './storage';
 import raw from '../fixtures/overview.json';
 import type { Overview, SessionRow } from './types';
 const data = raw as Overview, now = data.now;
-const terminal = { ...data.rows[0]!, state: 'failed', ended_at: now - 1 } as SessionRow;
-it.each(['failed', 'interrupted', 'unknown', 'done'] as const)
+const terminal = { ...data.rows[0]!, state: 'failed', answered: false, stop_requested: false, ended_at: now - 1 } as SessionRow;
+it.each(['failed', 'interrupted', 'unknown'] as const)
 ('limits terminal %s attention to unopened results ending in the last 24 hours', state => {
   const row = { ...terminal, state }, issues = [{ session: row.session_id, kind: 'denied' as const, text: 'denied' }];
   expect(attention(row, now, issues).review).toBe(true);
@@ -18,12 +18,13 @@ it.each(['failed', 'interrupted', 'unknown', 'done'] as const)
   expect(attention({ ...row, ended_at: now + 1 }, now, issues).review).toBe(false);
   expect(attention({ ...row, ended_at: null, last_activity_at: now - 90000 }, now, issues).review).toBe(false);
 });
-it('keeps live denials and silence actionable regardless of age or acknowledgment', () => {
+it('keeps live silence and stuck actionable regardless of age or acknowledgment; a denial alone is quiet', () => {
   for (const state of ['running', 'launching'] as const) {
     const row = { ...terminal, state, ended_at: null, created_at: now - 90000, last_activity_at: now - 90000 };
     expect(attention(row, now, [], [row.session_id]).review).toBe(true);
     expect(attention({ ...row, last_activity_at: now }, now,
-      [{ session: row.session_id, kind: 'denied', text: 'denied' }], [row.session_id]).review).toBe(true);
+      [{ session: row.session_id, kind: 'denied', text: 'denied' }], [row.session_id]).review).toBe(false);
+    expect(attention({ ...row, last_activity_at: now, stuck: true }, now, [], [row.session_id]).review).toBe(true);
     expect(recent(row, now)).toBe(false);
   }
 });

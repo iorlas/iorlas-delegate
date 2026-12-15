@@ -64,8 +64,7 @@ export function OverviewPage({ data, running, now, opened, disconnected = false,
   const [expanded, setExpanded] = useState(false);
   const rows = data.rows.filter(row => live(row) || recent(row, now) || now - row.created_at <= 7 * 86400);
   const need = rows.filter(row => attention(row, now, data.issues, opened).review)
-    .sort((a, b) => attention(a, now, data.issues).tier - attention(b, now, data.issues).tier
-      || b.created_at - a.created_at || a.session_id.localeCompare(b.session_id));
+    .sort((a, b) => Number(live(b)) - Number(live(a)) || b.created_at - a.created_at || a.session_id.localeCompare(b.session_id));
   const fresh = rows.filter(row => recent(row, now) && !opened.includes(row.session_id)).length;
   const names = new Map(conversations(data.rows).flatMap(g => g.workers.map(row => [row.session_id, g.label] as const)));
   return <div className={`${styles.page} grid grid-cols-1 gap-6`}>

@@ -14,13 +14,25 @@ afterEach(() => { vi.restoreAllMocks(); location.hash = ''; });
 it.each(['launching', 'running', 'done', 'failed', 'stopped', 'interrupted', 'unknown'] as const)
 ('classifies %s with independent silence, denial and command evidence', state => {
   for (const denied of [false, true]) for (const silent of [false, true]) for (const failures of [0, 2]) {
-    const row: SessionRow = { ...session, state, last_activity_at: now - (silent ? 180 : 1),
+    const row: SessionRow = { ...session, state, answered: false, stop_requested: false, last_activity_at: now - (silent ? 180 : 1),
       commands: { total: 6, failed: failures } };
     const issues = denied ? [{ session: row.session_id, kind: 'denied' as const, text: 'denied' }] : [];
-    expect(attention(row, now, issues).review).toBe(['failed', 'interrupted', 'unknown'].includes(state)
-      || live(row) && (denied || silent) || state === 'done' && denied);
+    expect(attention(row, now, issues).review).toBe(['failed', 'unknown'].includes(state) && !row.answered
+      || state === 'interrupted' || live(row) && silent);
   }
   expect(attention({ ...session, state, last_activity_at: null }, now).silence).toBe(0);
+});
+it.each(['failed', 'unknown', 'interrupted', 'stopped', 'done'] as const)
+('%s needs the person only without an answer or a recorded stop, and never for denials alone', state => {
+  const row: SessionRow = { ...session, state, ended_at: now - 1, answered: false, stop_requested: false };
+  const denial = [{ session: row.session_id, kind: 'denied' as const, text: 'denied' }];
+  const needs = state === 'failed' || state === 'unknown' || state === 'interrupted';
+  expect(attention(row, now).review).toBe(needs);
+  expect(attention(row, now, denial).review).toBe(needs);
+  expect(attention({ ...row, answered: true }, now).review).toBe(state === 'interrupted');
+  expect(attention({ ...row, stop_requested: true }, now).review).toBe(state === 'failed' || state === 'unknown');
+  expect(attention({ ...row, answered: true, stop_requested: true }, now).review).toBe(false);
+  expect(attention({ ...row, state: 'done', answered: true }, now, denial).problem).toBe(true);
 });
 it.each([
   ['running', true, true, 'Stuck'], ['running', false, false, 'Working'], ['done', true, false, 'Finished'],
@@ -32,7 +44,7 @@ it.each([
 it('counts overlapping attention once and preserves stable tiers through polls', () => {
   const rows = data.rows.slice(0, 7), running = rows.filter(live);
   const { container, rerender } = render(<OverviewPage data={data} running={running} now={now} opened={[]}/>);
-  expect(screen.getAllByText('5 need you')[0]).toBeVisible();
+  expect(screen.getAllByText('4 need you')[0]).toBeVisible();
   expect(container.querySelectorAll('[data-worker]')).toHaveLength(data.rows.length);
   const order = () => [...container.querySelectorAll('[data-worker]')].map(row => row.getAttribute('data-worker'));
   const before = order();

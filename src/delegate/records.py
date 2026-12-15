@@ -344,6 +344,7 @@ class Spend(TypedDict):
 
 class ConsoleRow(TypedDict, total=False):
     stuck: bool
+    answered: bool
     launcher_name: str | None
     verification: Verification | None
     verification_text: str
