@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.132.0 - 2026-12-15
+
+- Console: need-you means a human decision (stuck, quiet, failed without an answer, died unexpectedly)
+
 ## 0.131.0 - 2026-12-15
 
 - Adopt any-agent 0.38.0: Codex quota stops after the newest rollouts
