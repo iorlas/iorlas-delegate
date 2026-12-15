@@ -17,6 +17,7 @@ from uuid import UUID
 
 import any_agent as agent
 from any_agent.readiness import Readiness
+from hermetic import HANG_CAP
 from stream_proc import ProcessObservation
 from verb_cli.testing import assert_help_tree
 
@@ -729,7 +730,7 @@ with patch('delegate.registry.identity',return_value={NATIVE!r}), patch('delegat
         stdin.flush()
         self.assertEqual(json.loads(stdout.readline())["error"]["code"], -32602)
         stdin.close()
-        self.assertEqual(proc.wait(timeout=5), 0, stderr.read())
+        self.assertEqual(proc.wait(timeout=HANG_CAP), 0, stderr.read())
         stdout.close()
         stderr.close()
 

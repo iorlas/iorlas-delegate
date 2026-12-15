@@ -12,6 +12,7 @@ import hermetic  # noqa: F401
 from any_agent.readiness import Readiness
 from any_agent.version import harness_version
 from app_dirs import config_dir
+from hermetic import HANG_CAP
 from rebuild.network_cases import ROOT, install_fake_claude
 
 from delegate import harnesses, routing
@@ -231,7 +232,7 @@ class Routing(unittest.TestCase):
             input="fake task",
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=HANG_CAP,
             check=True,
         )
         rows = [json.loads(line) for line in run.stdout.splitlines()]

@@ -18,6 +18,7 @@ required-version = ">=0.13.0"
 package = false
 
 [tool.uv.sources]
+any-clock = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-clock", tag = "any-agent-v0.38.0" }
 verb-cli = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/verb-cli", tag = "any-agent-v0.38.0" }
 blueprint = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/blueprint", tag = "any-agent-v0.38.0" }
 any-agent = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-agent", tag = "any-agent-v0.38.0" }
@@ -30,6 +31,7 @@ any-shell-policy = { git = "https://github.com/yoselabs/shelf", subdirectory = "
 
 [dependency-groups]
 dev = [
+    "any-clock",
     "blueprint",
     "codespell>=2.4.3",
     "deptry>=0.25.1",
