@@ -98,15 +98,7 @@ class TaskStatus(unittest.TestCase):
         with patch("delegate.task_status.is_stuck", return_value=False):
             message = task_message(row, summary, 220)
         self.assertIn("last: pytest -q tests/test_task", message)
-        self.assertEqual(
-            message.splitlines()[1:],
-            [
-                "in: Fix status api_key=[REDACTED]",
-                "│ first",
-                "│ second",
-                "│ api_key=[REDACTED]",
-            ],
-        )
+        self.assertEqual(message.split(" ┃ ")[1:], ["in: Fix status api_key=[REDACTED]", "→ api_key=[REDACTED]"])
         self.assertNotIn("synthetic-secret", message)
         self.assertNotIn("old message", message)
         self.assertEqual(summary["output_tail"], ["first", "second", "api_key=[REDACTED]"])
@@ -116,12 +108,12 @@ class TaskStatus(unittest.TestCase):
         registry.finish(directory, {"state": "done", "summary": {"text": "head\nlast one\n\nlast two\nlast three"}})
         row = registry.status(directory.name)
         summary = console.ActivitySummary(output_tail=["stale activity"])
-        self.assertEqual(task_message(row, summary, 220).splitlines()[-3:], ["│ last one", "│ last two", "│ last three"])
+        self.assertEqual(task_message(row, summary, 220).split(" ┃ ")[-1], "→ last three")
         for state, stop in (("stopped", False), ("running", True)):
             with self.subTest(state=state):
                 cancelled = Session(row, state=state, stop_requested=stop)
                 message = task_message(cancelled, summary, 220)
-                self.assertNotIn("│", message)
+                self.assertNotIn("→", message)
                 self.assertNotIn("last one", message)
                 self.assertNotIn("stale activity", message)
 
@@ -135,11 +127,12 @@ class TaskStatus(unittest.TestCase):
             legacy = row.copy()
             legacy.pop("brief_preview")
             legacy.pop("answer_preview", None)
-            self.assertEqual(len(task_message(legacy, {}, 220).splitlines()), 1)
-        self.assertLessEqual(len(message), 500)
-        self.assertLessEqual(len(message.splitlines()[0]), 120)
-        self.assertEqual(len(message.splitlines()[1][4:]), 80)
-        self.assertEqual([len(line[2:]) for line in message.splitlines()[2:]], [80] * 3)
+            self.assertNotIn("┃", task_message(legacy, {}, 220))
+        parts = message.split(" ┃ ")
+        self.assertLessEqual(len(message), 300)
+        self.assertLessEqual(len(parts[0]), 120)
+        self.assertEqual([len(part[4:]) for part in parts[1:2]], [40])
+        self.assertEqual([len(part[2:]) for part in parts[2:]], [60])
         self.assertEqual(clean("\x1b]0;hidden\x07\x1b[31mhello\x1b[0m\x00\u202e https://example.org/a", 80), "hello https://example.org/a")
         self.assertEqual(output_tail("token=\nsynthetic-secret\nhello"), ["token=", "[REDACTED]", "hello"])
         self.assertEqual(output_tail("api_\x1b[31mkey=synthetic-secret"), ["api_key=[REDACTED]"])
