@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.139.0 - 2026-12-15
+
+- Remove newline probe; record that no break character survives in /tasks
+
 ## 0.138.0 - 2026-12-15
 
 - probe: strict zip
