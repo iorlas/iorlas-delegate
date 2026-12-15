@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.130.0 - 2026-12-15
+
+- Console overview: host detection reads no title files, launcher titles cached 30 s
+- release.py: scope the marketplace commit by its path under the repo
+
 ## 0.129.0 - 2026-12-15
 
 - Tests: 300 s hang cap on isolated suites, they are not speed checks

@@ -104,7 +104,7 @@ def main() -> None:
     git("push", "origin", f"v{new}", dry=dry)
     if not dry:
         MARKET_JSON.write_text(bump_version(market, old, new, NAME))
-    git("-C", str(MARKET), "commit", "-m", f"{NAME} {new}", "--", MARKET_JSON.name, dry=dry)
+    git("-C", str(MARKET), "commit", "-m", f"{NAME} {new}", "--", str(MARKET_JSON.relative_to(MARKET)), dry=dry)
     git("-C", str(MARKET), "push", dry=dry)
     print("done (dry run)" if dry else f"released {new}")
 
