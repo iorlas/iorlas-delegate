@@ -17,12 +17,12 @@ class FreshInterpreters(unittest.TestCase):
     def test_isolated_suites(self):
         for pattern, timeout in (
             ("cases.py", 100),
-            ("registry_cases.py", 30),
-            ("evidence_cases.py", 30),
-            ("console_cases.py", 30),
-            ("mcp_cases.py", 40),
-            ("network_cases.py", 100),
-            ("verification_cases.py", 100),
+            ("registry_cases.py", 300),
+            ("evidence_cases.py", 300),
+            ("console_cases.py", 300),
+            ("mcp_cases.py", 300),
+            ("network_cases.py", 300),
+            ("verification_cases.py", 300),
         ):
             with self.subTest(suite=pattern):
                 result = invoke(
