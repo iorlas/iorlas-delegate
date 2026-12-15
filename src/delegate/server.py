@@ -21,10 +21,12 @@ if __package__ in (None, ""):
 from any_agent.version import HarnessVersion, harness_version
 
 from delegate import harnesses, routing, upgrade, verification, worker
+from delegate.console import activity_summary, stamp
 from delegate.evidence import compact, result_text, tokens_text, verification_text
 from delegate.records import FileInfo, Reply, ToolResult
 from delegate.registry import _MUTEX, ANSWER, TERMINAL, Record, Registry, Request, Session, observation, owner_label
 from delegate.stuck import is_stuck
+from delegate.task_status import task_message
 from delegate.web import Manage
 
 VERSIONS = ["2026-07-28", "2025-11-25"]
@@ -293,11 +295,20 @@ class Server:
             "_meta": {"delegate/files": files, "delegate/url": self.web.url, "delegate/parent": self.registry.parent},
         }
 
-    def task(self, session: str, *, creating: bool = False) -> Reply:
-        scoped, directory = self.registry.locate(session)
+    def task_directory(self, session: str) -> tuple[Registry, Path]:
+        try:
+            scoped, directory = self.registry.locate(session)
+        except FileNotFoundError as exc:
+            raise ValueError("unknown taskId") from exc
         if directory.name != session:
             raise ValueError("taskId must be a full session id")
+        return scoped, directory
+
+    def task(self, session: str, *, creating: bool = False) -> Reply:
+        scoped, directory = self.task_directory(session)
         row = verification.current(scoped.status(session))
+        activity = scoped.file(directory, "activity.jsonl")
+        summary = activity_summary(activity, stamp(activity))
         state = row["state"]
         status = {"done": "completed", "failed": "failed", "interrupted": "failed", "stopped": "cancelled"}.get(state, "working")
         task: Reply = {
@@ -305,13 +316,14 @@ class Server:
             "taskId": session,
             "assignmentId": row.get("assignment", session),
             "status": status,
+            "statusMessage": task_message(row, summary, time.time()),
             "createdAt": datetime.fromtimestamp(row["created_at"], UTC).isoformat(),
-            "lastUpdatedAt": datetime.fromtimestamp(row.get("ended_at") or row["updated_at"], UTC).isoformat(),
+            "lastUpdatedAt": datetime.fromtimestamp(
+                row.get("ended_at") or max(row["updated_at"], summary.get("last_activity_at") or 0), UTC
+            ).isoformat(),
             "ttlMs": None,
             "pollIntervalMs": 2000,
         }
-        if row.get("reason"):
-            task["statusMessage"] = row["reason"]
         if state in TERMINAL and not creating:
             lines = [describe(row)]
             if scoped.file(directory, "result.json").exists():
@@ -323,11 +335,15 @@ class Server:
             text = "\n".join(lines)
             if status == "failed":
                 task["error"] = {"code": -32603, "message": text}
-            elif status == "completed":
-                task["result"] = {"resultType": "complete", "content": [{"type": "text", "text": text}], "isError": False}
             else:
-                task["statusMessage"] = text
+                task["result"] = {"resultType": "complete", "content": [{"type": "text", "text": text}], "isError": status == "cancelled"}
         return task
+
+    def cancel(self, session: str) -> Reply:
+        scoped, _ = self.task_directory(session)
+        if scoped.status(session)["state"] not in TERMINAL:
+            self.stop({"session": session}, [])
+        return {"resultType": "complete"}
 
     def handle(self, message: Record) -> Reply:
         method, raw_params = message.get("method"), message.get("params", {})
@@ -356,10 +372,7 @@ class Server:
             session = params.get("taskId")
             if not isinstance(session, str):
                 raise ValueError("taskId must be a string")
-            task = self.task(session)
-            if method == "tasks/cancel":
-                self.stop({"session": session}, [])
-            return task if method == "tasks/get" else {"resultType": "complete"}
+            return self.task(session) if method == "tasks/get" else self.cancel(session)
         if method == "tools/list":
             return {
                 "resultType": "complete",
