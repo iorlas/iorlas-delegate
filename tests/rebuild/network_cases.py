@@ -26,7 +26,7 @@ from stream_proc import OwnedProcess, observe_owned, stop_pid
 
 from delegate.process import invoke
 from delegate.registry import Record, Registry, identity
-from delegate.web import Hub, Manage, reachable, saved_url
+from delegate.web import Hub, Manage, reachable, saved, saved_url
 from delegate.worker import stop
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -107,7 +107,7 @@ class LoopbackTests(unittest.TestCase):
         self.assertEqual(request("POST", api + "stop", data="{}")[0], 403)
         self.assertEqual(request("POST", api + "stop", {"Origin": "null"}, "{}")[0], 403)
         self.assertEqual(request("POST", "/bad/api/stop", {"Origin": manage.origin}, "{}")[0], 404)
-        with patch("delegate.web.worker.stop", return_value={"survivors": [], "uncertain": False}) as stopping:
+        with patch("delegate.worker.stop", return_value={"survivors": [], "uncertain": False}) as stopping:
             code, body = request("POST", api + "stop", {"Origin": manage.origin}, json.dumps({"session": "session-id"}))
             self.assertEqual(code, 200, body)
             stopping.assert_called_once_with("session-id")
@@ -143,9 +143,9 @@ class LoopbackTests(unittest.TestCase):
         registry = Registry()
 
         def cleanup():
-            record = json.loads((registry.root / "web.json").read_text())
-            who = record["identity"]
-            stop_pid(who["pid"], who["start"])
+            who = saved(registry).get("identity")
+            if who:
+                stop_pid(who["pid"], who["start"])
 
         self.addCleanup(cleanup)
         return Manage(registry)
@@ -167,6 +167,28 @@ class LoopbackTests(unittest.TestCase):
         shared.write_text(json.dumps(first | {"version": [0]}))
         self.assertEqual(manager.start(), url)
         self.assertTrue(reachable(foreign.url, foreign.registry))
+
+    def test_busy_port_falls_back_without_waiting(self):
+        foreign = Hub(Registry(), 0)
+        foreign.start()
+        self.addCleanup(foreign.close)
+        hub = Hub(Registry(), foreign.port)
+        self.addCleanup(hub.close)
+        with patch("delegate.web.time.sleep", side_effect=AssertionError("busy port must fall back immediately")):
+            hub.start()
+        self.assertNotEqual(hub.port, foreign.port)
+        self.assertEqual(hub.moved["moved_from"], foreign.port)
+
+    def test_startup_failure_reports_child_exit_and_stderr(self):
+        binary = self.home / "broken-python"
+        binary.write_text(f"#!{sys.executable}\nimport sys\nsys.stderr.write('startup broke')\nsys.exit(17)\n")
+        binary.chmod(0o700)
+        manager = self.shared_manager()
+        with (
+            patch("delegate.web.sys.executable", str(binary)),
+            self.assertRaisesRegex(RuntimeError, "child exited 17; startup broke"),
+        ):
+            manager.start()
 
     def test_explicit_port_wins_over_saved_port(self):
         manager = self.shared_manager()
