@@ -394,46 +394,37 @@ class Console(unittest.TestCase):
         directory = self.create()
         base = self.registry.status(directory.name)
         rows = [Session(base, session_id=f"{i:032x}", created_at=NOW - i, ended_at=NOW - 2 * console.DAY) for i in range(65)]
-        boundary = Session(base, session_id="boundary", created_at=NOW - 7 * console.DAY, ended_at=NOW - 2 * console.DAY)
-        old = Session(boundary, session_id="old", created_at=boundary["created_at"] - 1)
-        attention = Session(old, session_id="attention", ended_at=NOW - console.DAY)
-        expired = Session(old, session_id="expired", ended_at=NOW - console.DAY - 0.01)
-        active = [Session(old, session_id=f"active{i}", state=state) for i, state in enumerate(list(console.ACTIVE) * 4)]
-        with patch.object(self.registry, "list_all", return_value=[old, boundary, attention, expired, *active]):
-            result = self.overview()
-            self.assertEqual({r["session_id"] for r in result["rows"]}, {"boundary", *[r["session_id"] for r in active]})
-            self.assertEqual(result["history_omitted"], 3)
-        with patch.object(self.registry, "list_all", return_value=[*reversed(rows), *active, attention]):
-            result = self.overview()
-            self.assertEqual(len(result["rows"]), 10 + len(active))
-            self.assertEqual(result["history_omitted"], 56)
+        with patch.object(self.registry, "list_all", return_value=list(reversed(rows))):
             page = self.data.history()
-            self.assertEqual((len(page["rows"]), page["next"], page["remaining"]), (50, 50, 16))
+            self.assertEqual((len(page["rows"]), page["next"], page["remaining"]), (50, 50, 15))
             second = self.data.history(50)
-            self.assertEqual((len(second["rows"]), second["remaining"]), (16, 0))
+            self.assertEqual((len(second["rows"]), second["remaining"]), (15, 0))
         self.registry.update(directory, created_at=NOW - 100 * console.DAY, ended_at=NOW - 99 * console.DAY)
-        self.assertEqual(self.overview()["rows"], [])
+        self.assertEqual(self.overview()["rows"][0]["session_id"], directory.name)
         self.assertEqual(self.data.session(directory.name)["session_id"], directory.name)
         for query in ("-1", "no", "", "1&offset=2", "9" * 100):
             self.assertEqual(self.request("/api/history?offset=" + query)[0], 400)
         self.assertEqual(self.request("/api/history")[0], 200)
 
     def test_omitted_recent_failures_do_not_read_summaries(self):
-        directory = self.create()
-        base = self.registry.status(directory.name)
-        rows = [Session(base, session_id=f"{i:032x}", created_at=NOW - i, ended_at=NOW) for i in range(30)]
-        rows[-1]["state"] = "failed"
+        directories = [self.create(title="Finished") for _ in range(30)]
+        for i, directory in enumerate(directories):
+            os.utime(directory / "result.json", (NOW - i, NOW - i))
+            self.registry.update(directory, created_at=NOW - 1000 + i)
+        (directories[-1] / "state.json").write_text("bad")  # omitted corruption is not read
+        pending = self.create(state="unknown", title="No result")
         with (
-            patch.object(self.registry, "list_all", return_value=rows),
             patch.object(self.data, "summary", wraps=self.data.summary) as read,
+            patch("delegate.registry.Registry.status", autospec=True, side_effect=Registry.status) as status,
         ):
             result = self.overview()
-        expected = {r["session_id"] for r in rows[:10]}
+        expected = {directory.name for directory in directories[:10]} | {pending.name}
         self.assertEqual({r["session_id"] for r in result["rows"]}, expected)
         self.assertEqual({call.args[0]["session_id"] for call in read.call_args_list}, expected)
+        self.assertEqual({call.args[1] for call in status.call_args_list}, expected)
         self.assertEqual(result["history_omitted"], 20)
-        with patch.object(self.registry, "list_all", return_value=rows):
-            self.assertEqual(self.data.history()["rows"][-1]["state"], "failed")
+        self.assertEqual(result["corrupt"], {})
+        self.assertNotIn("speed", result)
 
     def test_launcher_resolves_once_per_group_per_response(self):
         directory = self.create()
@@ -450,7 +441,7 @@ class Console(unittest.TestCase):
         directory = self.create()
         self.registry.update(directory, created_at=NOW - 8 * console.DAY, ended_at=NOW - 2 * console.DAY)
         self.write_activity(directory, [command("denial", "denied")])
-        self.assertEqual(self.overview()["rows"], [])
+        self.assertEqual(len(self.overview()["rows"]), 1)
         page = self.data.history()
         self.assertEqual([i["kind"] for i in page["issues"]], ["denied"])
         self.assertEqual(page["rows"][0]["session_id"], directory.name)
@@ -554,7 +545,8 @@ class Console(unittest.TestCase):
             ],
         )
         expected = [{"model": "actual", "harness": "codex", "tokens_per_s": 20, "turns": 3, "window_days": 7}]
-        self.assertEqual(self.overview()["speed"], expected)
+        with patch("delegate.console.time.time", return_value=NOW):
+            self.assertEqual(self.data.spend()["speed"], expected)
         self.assertEqual(console.speed([row, row], NOW), expected)
         hits = console.rollout.cache_info().hits
         self.data.session(directory.name)
@@ -564,7 +556,8 @@ class Console(unittest.TestCase):
         self.assertEqual(len(self.data.session(directory.name)["turns"]), 1)
         path.unlink()
         self.assertEqual(self.data.session(directory.name)["turns"], [])
-        self.assertEqual(self.overview()["speed"], [])
+        with patch("delegate.console.time.time", return_value=NOW):
+            self.assertEqual(self.data.spend()["speed"], [])
 
     def test_speed_uses_report_models_and_deduplicates_running_totals(self):
         directory = self.create()
@@ -606,7 +599,7 @@ class Console(unittest.TestCase):
         rows = [Session(base, session_id=f"{i:032x}", created_at=NOW - i, tokens={"in": 1_000_000}) for i in range(10)]
         rows[0]["tokens"] = {"in": 3_100_000}
         limits = {"codex": {"windows": [{"label": "weekly", "used": 80, "resets_at": NOW + 100}]}}
-        with patch.object(self.registry, "list_all", return_value=rows), patch("delegate.console.quota.snapshot", return_value=limits):
+        with patch.object(self.registry, "recent", return_value=(rows, 0)), patch("delegate.console.quota.snapshot", return_value=limits):
             overview = self.overview()
         self.assertEqual(overview["quota"], limits)
         found = overview["issues"]
@@ -751,10 +744,28 @@ class Console(unittest.TestCase):
         start = time.perf_counter()
         self.assertEqual(len(self.overview()["rows"]), 10)
         cold = time.perf_counter() - start
-        with patch("delegate.console.activity", side_effect=AssertionError("unchanged activity must use summaries")):
+        with (
+            patch("delegate.console.activity", side_effect=AssertionError("unchanged activity must use summaries")),
+            patch("io.open", wraps=io.open) as opened,
+        ):
             start = time.perf_counter()
             self.assertEqual(len(self.overview()["rows"]), 10)
             warm = time.perf_counter() - start
+            self.assertLessEqual(opened.call_count, 40)  # three records per selected result; no full scan
         print(f"Console overview: 100 sessions x 200 commands: cold={cold:.4f}s cached={warm:.4f}s", flush=True)
         self.assertLess(cold, 5)
         self.assertLess(warm, 5)
+
+    def test_slow_snapshot_stamps_completion(self):
+        with (
+            patch.object(self.registry, "list_all", return_value=[]) as scan,
+            patch("delegate.console.time.monotonic", side_effect=[0, 3, 3.1]),
+        ):
+            self.data.sessions()
+            self.data.sessions()
+        self.assertEqual(scan.call_count, 1)
+
+    def test_speed_does_not_open_old_finished_transcripts(self):
+        row = Session(ended_at=NOW - 7 * console.DAY - 1, transcript={"path": "old"})
+        with patch("delegate.console.turns", side_effect=AssertionError("expired session")):
+            self.assertEqual(console.speed([row], NOW), [])

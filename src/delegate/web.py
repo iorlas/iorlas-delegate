@@ -335,7 +335,7 @@ def serve() -> int:
     atomic_write_json(state_file(registry), record)
     while True:
         time.sleep(30)
-        busy = any(row["state"] in console.ACTIVE for row in registry.list_all())
+        busy = any(row["state"] in console.ACTIVE for row in hub.data.sessions())
         if not busy and time.monotonic() - hub.touched > IDLE_SECONDS:
             hub.close()
             lock.release()

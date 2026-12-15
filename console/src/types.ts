@@ -16,7 +16,7 @@ type Quota = Record<string, { windows: QuotaWindow[]; at: number; reached: strin
 interface Speed { model: string; harness: string; tokens_per_s: number | null; turns: number; window_days: number }
 export interface Issue { session: string; kind: 'quiet'|'failing'|'denied'|'crashed'|'expensive'|'limit'|'spawns'; text: string }
 export interface Overview {
-  now: number; root: string; quota: Quota; rows: SessionRow[]; speed: Speed[]; issues: Issue[];
+  now: number; root: string; quota: Quota; rows: SessionRow[]; issues: Issue[];
   history_truncated: boolean; history_omitted: number;
 }
 type Reason = 'ok'|'failed'|'denied'|'crashed'|'missing_tool'|'missing_file'|'network'|'no_match'|'differs'|'false';
@@ -40,6 +40,6 @@ export interface SpendRow extends ReportedTokens {
   sessions: number; unknown_sessions: number;
 }
 export interface SpendData {
-  calendar_days: string[]; period_start: number; now: number; days: number; rows: SpendRow[];
+  speed: Speed[]; calendar_days: string[]; period_start: number; now: number; days: number; rows: SpendRow[];
   totals: ReportedTokens & { sessions: number; unknown_sessions: number; top_session_tokens: number[] };
 }

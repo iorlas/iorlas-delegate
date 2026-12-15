@@ -33,7 +33,7 @@ export function Spend({ overview }: { overview: Overview }) {
   const groups = groupSpend(data?.rows ?? [], by), dates = data?.calendar_days ?? [];
   const speed = (label: string) => {
     const sample = by === 'model'
-      ? overview.speed.find(sample => `${sample.harness} / ${sample.model}` === label) : undefined;
+      ? data?.speed.find(sample => `${sample.harness} / ${sample.model}` === label) : undefined;
     return sample && sample.turns > 0 && Number.isFinite(sample.tokens_per_s) && sample.tokens_per_s! >= 0
       ? sample.tokens_per_s : null;
   };

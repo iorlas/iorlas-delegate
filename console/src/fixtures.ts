@@ -71,7 +71,7 @@ export function installFixtures() {
       // These illustrative sessions belong to the fixture's two most recent calendar days.
       totals.top_session_tokens = dates.length > 1 ? [700, 500, 500] : [700, 500];
       totals.usage_incomplete = rows.some(row => row.usage_incomplete === true) ? true : null;
-      return json({ now: Date.now() / 1000, days, calendar_days: dates,
+      return json({ now: Date.now() / 1000, days, speed: spendFixture.speed, calendar_days: dates,
         period_start: new Date(`${dates[0]!}T00:00:00`).getTime() / 1000, rows, totals });
     }
     if (url.pathname === '/api/session') {

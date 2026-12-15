@@ -17,11 +17,10 @@ The React console (console/, built to console/dist, committed) is the only clien
 ## Routes
 - `GET /` and `GET /assets/<file>`: static files from `console/dist` (index.html; hashed assets; correct content types; no directory traversal; `Cache-Control: no-store` for index.html). Missing dist: 503 with a plain message "console not built".
 - `GET /api/ping` -> `{"root": "<data dir>", "version": "<plugin version>"}` (liveness probe used by `reachable()`; cheap).
-- `GET /api/overview` -> `{"now", "root", "quota", "rows", "corrupt", "speed", "issues", "history_truncated", "history_omitted"}`:
+- `GET /api/overview` -> `{"now", "root", "quota", "rows", "corrupt", "issues", "history_truncated", "history_omitted"}`:
   - `quota`: as `quota.snapshot` gives today (per provider: windows of label, used, resets_at; the console shows every window under its own label) or `null`.
-  - `corrupt`: `{session id: reason}` for sessions whose records cannot be read; they are left out of `rows`.
-  - `rows`: every active session (launching/running/queued/verifying), plus the ten newest finished sessions created within
-    seven days. No extra finished rows for unread or attention state. Combined newest first.
+  - `corrupt`: `{session id: reason}` for selected sessions whose records cannot be read; omitted history is not checked. They are left out of `rows`.
+  - `rows`: every session without `result.json`, plus the ten newest finished sessions by `result.json` mtime. No extra finished rows for unread or attention state. Combined newest first.
     Row fields include `launcher_name` (nullable exact host conversation title), `session_id, parent_id, owner, owner_label,
     title, state, host, harness, model, actual_model, harness_version, harness_update, requested, effort, role, created_at,
     started_at, ended_at, stop_requested, stuck (bool), last_activity_at, tokens, usage_incomplete, commands, problems`.
@@ -39,17 +38,17 @@ The React console (console/, built to console/dist, committed) is the only clien
     with the upgrade/install command as its tooltip.
   - `history_truncated`: whether any finished rows were omitted; `history_omitted`: their count, without a retention cutoff.
     Overview shows `N older sessions`, linking to History. Spend and quota remain independent of this display window.
-  - `speed`: `[{"model","harness","tokens_per_s","turns","window_days": 7}]`, rolling per-model median of output-tokens-per-second over real turns in the last 7 days; omitted model = no data. Never from benchmarks.
   - `issues`: `[{"session","kind","text"}]`, kinds: `quiet` (no activity for 2 min while running), `failing` (>=25% failed commands over
   >=4), `denied`, `crashed`, `expensive` (input tokens > 3x the median for the same model and at least 1,000,000 input tokens), `limit` (a
   quota window >= 80%), `spawns` (>= 10 sessions from one owner in 10 min; session = the owner's newest).
 - `GET /api/history?offset=0` -> `{rows, issues, next, remaining}`: finished sessions newest first, at most 50 per request.
   Nonnegative decimal offsets have at most nine digits; malformed/repeated offsets return 400. History fetches on entry and
   on `Load older sessions`; existing filters search only loaded rows. No global search endpoint.
-- `GET /api/spend?days=30` -> `{"now", "days", "calendar_days", "period_start", "rows", "totals"}`. Integer `days` defaults to 30 and clamps to 1..30;
+- `GET /api/spend?days=30` -> `{"now", "days", "calendar_days", "period_start", "rows", "totals", "speed"}`. Integer `days` defaults to 30 and clamps to 1..30;
   malformed or repeated values return 400. Includes today and the preceding `days - 1` local calendar days, by session creation
-  date (future sessions excluded). Uses the same one-second registry snapshot as overview; no separate disk scan per spend poll.
+  date (future sessions excluded). Uses the existing one-second full registry snapshot shared with History and the idle loop.
   Unlike overview's display cap, spend covers all sessions in the requested period.
+  - `speed`: `[{"model","harness","tokens_per_s","turns","window_days": 7}]`, rolling per-model median of output-tokens-per-second over real turns in the last 7 days; omitted model = no data. Sessions ended more than seven days ago are not read. Never from benchmarks.
   - `period_start`: epoch seconds of the first bucket’s local midnight, for filtering session contributors.
   - `calendar_days`: ordered ISO dates (`YYYY-MM-DD`) for every bucket, including empty days, in the server’s local calendar.
     Clients use these keys directly, without browser timezone conversion.

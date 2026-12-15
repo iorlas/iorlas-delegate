@@ -333,6 +333,7 @@ class Totals(Counts):
 
 
 class Spend(TypedDict):
+    speed: list[Record]
     now: float
     days: int
     calendar_days: list[str]
@@ -391,7 +392,6 @@ class Overview(TypedDict):
     corrupt: dict[str, str]
     history_truncated: bool
     history_omitted: int
-    speed: list[Record]
     issues: list[Record]
 
 

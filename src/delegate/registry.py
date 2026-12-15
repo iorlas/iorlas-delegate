@@ -8,7 +8,7 @@ import re
 import threading
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal, Unpack, cast
@@ -199,39 +199,47 @@ class Registry:
 
     def status(self, session: str) -> Session:
         directory = self.path(session)
-        with _MUTEX, self.lock(directory):
+        result_path = self.file(directory, "result.json")
+        try:
+            result = self.read(directory, "result.json")
+        except FileNotFoundError:
+            result = None
+        if result is None:
+            with _MUTEX, self.lock(directory):
+                state = self.read(directory, "state.json")
+                result = self.read(directory, "result.json") if result_path.exists() else {}
+                if not result:
+                    self.reconcile(directory, state)
+        else:
             state = self.read(directory, "state.json")
-            result_path = self.file(directory, "result.json")
-            result = self.read(directory, "result.json") if result_path.exists() else {}
-            if result:
-                state["state"] = result["state"]
-            else:
-                self.reconcile(directory, state)
-            request = self.read(directory, "request.json")
-            return (
-                request
-                | state
-                | {
-                    "session_dir": str(directory),
-                    "transcript": result.get("transcript", {"path": None, "unavailable": "no result recorded"}),
-                    "problems": result.get("problems", []),
-                    "verification": verification_record(result.get("verification")),
-                    "answer_preview": (result.get("summary", {}).get("text") or "")[:300],
-                    "outcome": result.get("outcome"),
-                    "harness_version": result.get("harness_version", ""),
-                    "harness_update": result.get("harness_update"),
-                    "full_answer": str(result_path) if len(result.get("summary", {}).get("text") or "") > ANSWER else None,
-                    "tokens": result.get("tokens") or token_counts(total_usage(result)),
-                    "usage_incomplete": result.get("usage_incomplete"),
-                    "attempts": attempt_rows(result),
-                    "turns": result.get("summary", {}).get("res", {}).get("turns"),
-                }
-            )
+        if result:
+            state["state"] = result["state"]
+        request = self.read(directory, "request.json")
+        return (
+            request
+            | state
+            | {
+                "session_dir": str(directory),
+                "transcript": result.get("transcript", {"path": None, "unavailable": "no result recorded"}),
+                "problems": result.get("problems", []),
+                "verification": verification_record(result.get("verification")),
+                "answer_preview": (result.get("summary", {}).get("text") or "")[:300],
+                "outcome": result.get("outcome"),
+                "harness_version": result.get("harness_version", ""),
+                "harness_update": result.get("harness_update"),
+                "full_answer": str(result_path) if len(result.get("summary", {}).get("text") or "") > ANSWER else None,
+                "tokens": result.get("tokens") or token_counts(total_usage(result)),
+                "usage_incomplete": result.get("usage_incomplete"),
+                "attempts": attempt_rows(result),
+                "turns": result.get("summary", {}).get("res", {}).get("turns"),
+            }
+        )
 
     def reconcile(self, directory: Path, state: Session) -> None:
         """Called under the state lock. Absence differs from an unreadable identity."""
         if state["state"] == "interrupted":
             return
+        before = state.copy()
         identities = [state.get("supervisor") or state.get("launcher")]
         if state.get("verifier") or state.get("worker"):
             identities.append(state.get("verifier") or state["worker"])
@@ -245,8 +253,9 @@ class Registry:
             state["state"] = "unknown"
         if not dead:
             state.pop("dead_since", None)
-        state["updated_at"] = now
-        self.put(directory, "state.json", state)
+        if state != before:
+            state["updated_at"] = now
+            self.put(directory, "state.json", state)
 
     def verification_phase(self, directory: Path) -> str:
         with _MUTEX, self.lock(directory):
@@ -271,8 +280,11 @@ class Registry:
 
     def list(self, parent: str | None = None) -> list[Session]:
         scoped = self if parent is None or parent == self.parent else Registry(parent)
+        return self.scan((scoped, p) for p in scoped.directories(scoped.base))
+
+    def scan(self, directories: Iterable[tuple[Registry, Path]]) -> Records:
         rows = []
-        for p in scoped.directories(scoped.base):
+        for scoped, p in directories:
             if scoped.file(p, "state.json").is_file():
                 try:
                     rows.append(scoped.status(p.name))
@@ -284,13 +296,31 @@ class Registry:
         self.corrupt = {}
         return [record for parent in self.parents() for record in self.list(parent=parent)]
 
+    def recent(self, count: int = 10) -> tuple[Records, int]:
+        """Read unfinished records and the newest published results; count omissions by stat."""
+        self.corrupt = {}
+        pending = []
+        finished = []
+        for parent in self.parents():
+            scoped = Registry(parent)
+            for directory in scoped.directories(scoped.base):
+                try:
+                    modified = scoped.file(directory, "result.json").stat().st_mtime_ns
+                except FileNotFoundError:
+                    pending.append((scoped, directory))
+                else:
+                    finished.append((modified, scoped, directory))
+        finished.sort(key=lambda item: item[0], reverse=True)
+        return self.scan(pending + [(scoped, path) for _, scoped, path in finished[:count]]), max(0, len(finished) - count)
+
     def locate(self, session: str) -> tuple[Registry, Path]:
         """Resolve a machine-wide id; refuse ambiguous ids rather than stopping either."""
         component(session)
         matches = []
         for parent in self.parents():
             scoped = Registry(parent)
-            for directory in scoped.directories(scoped.base):
+            directories = [scoped.path(session)] if re.fullmatch(r"[0-9a-f]{32}", session) else scoped.directories(scoped.base)
+            for directory in directories:
                 if (directory.name == session or (len(session) >= 8 and directory.name.startswith(session))) and scoped.file(
                     directory, "state.json"
                 ).is_file():
