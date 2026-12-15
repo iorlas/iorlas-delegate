@@ -702,7 +702,7 @@ class Console(unittest.TestCase):
         self.assertEqual(self.request("/api/stop", method="POST", body=b"{}")[0], 403)
         for body in (b"{}", b"bad", b"[]", b'{"session":1}', b'{"session":"s","extra":true}', b"x" * 1025):
             self.assertEqual(self.request("/api/stop", method="POST", body=body, Origin=origin)[0], 400)
-        with patch("delegate.web.worker.stop", return_value={"survivors": [], "uncertain": False}) as stopping:
+        with patch("delegate.worker.stop", return_value={"survivors": [], "uncertain": False}) as stopping:
             code, _, body = self.request("/api/stop", method="POST", body=b'{"session":"s"}', Origin=origin)
         self.assertEqual(code, 200)
         self.assertEqual(json.loads(body), {"survivors": [], "uncertain": False})
