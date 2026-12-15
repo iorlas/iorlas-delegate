@@ -28,9 +28,12 @@ from delegate.process import invoke
 from delegate.records import ProcessIdentity, Session
 from delegate.registry import Record, Registry, Request, owner_label
 from delegate.server import VERBS, Server, describe
+from delegate.stdio import TASKS, response
 from rebuild.stdio_fixture import receive, run, send, start
 
 ROOT = Path(__file__).resolve().parents[2]
+NONE: Record = {}
+TASK_META: Record = {"io.modelcontextprotocol/clientCapabilities": {"extensions": {TASKS: NONE}}}
 NATIVE = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "fixture"}
 
 
@@ -154,12 +157,11 @@ class MCP(unittest.TestCase):
         self.assertEqual(found["supportedVersions"], ["2026-07-28", "2025-11-25"])
         self.assertEqual(found["capabilities"]["extensions"], {"io.modelcontextprotocol/tasks": {}})
         params = {"name": "run", "arguments": {"role": "scout", "brief": "go"}}
-        caps: Record = {"io.modelcontextprotocol/clientCapabilities": {"extensions": {"io.modelcontextprotocol/tasks": {}}}}
         with (
             patch("delegate.worker.spawn", side_effect=self.spawn_fixture),
             patch("delegate.routing.select", return_value=(routing.CATALOG["luna"],)),
         ):
-            task = self.server.handle({"method": "tools/call", "params": params | {"_meta": caps}})
+            task = self.server.handle({"method": "tools/call", "params": params | {"_meta": TASK_META}})
             plain = self.server.handle({"method": "tools/call", "params": params})
         self.assertEqual(task["resultType"], "task")
         self.assertEqual(task["status"], "working")
@@ -173,15 +175,25 @@ class MCP(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.server.handle({"method": "ping", "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "1900-01-01"}}})
 
+    def test_task_methods_require_capability_on_every_request(self):
+        _, directory = self.create(state="running")
+        key = "io.modelcontextprotocol/clientCapabilities"
+        for method in ("tasks/get", "tasks/cancel"):
+            for meta in (NONE, {key: NONE}, {key: {"extensions": {"other": NONE}}}):
+                denied = response(self.server, {"method": method, "params": {"taskId": directory.name, "_meta": meta}})
+                needs = {"requiredCapabilities": {"extensions": {TASKS: NONE}}}
+                self.assertEqual(denied, {"error": {"code": -32021, "message": "Missing required client capability", "data": needs}})
+        self.assertEqual(self.registry.status(directory.name)["state"], "running")
+
     def test_task_terminal_results_survive_restart_and_owner_change(self):
         scoped, directory = self.create("parent_b", state="running")
         for state, status in (
             ("launching", "working"),
             ("unknown", "working"),
             ("done", "completed"),
-            ("failed", "failed"),
+            ("failed", "completed"),
             ("stopped", "cancelled"),
-            ("interrupted", "failed"),
+            ("interrupted", "completed"),
         ):
             if state in ("launching", "unknown"):
                 scoped.update(directory, state=state, reason="queued: provider busy")
@@ -195,31 +207,30 @@ class MCP(unittest.TestCase):
                         "transcript": {"path": "/x/t.jsonl"},
                     },
                 )
-            task = Server().handle({"method": "tasks/get", "params": {"taskId": directory.name}})
+            task = Server().handle({"method": "tasks/get", "params": {"taskId": directory.name, "_meta": TASK_META}})
             self.assertEqual(task["status"], status)
             self.assertEqual(task["resultType"], "complete")
             self.assertIsNone(task["ttlMs"])
             if status == "completed":
+                self.assertEqual(task["result"]["isError"], state != "done")
+                self.assertNotIn("error", task)
+                if state in ("failed", "interrupted"):
+                    self.assertIn("failure text", task["result"]["content"][0]["text"])
                 text = task["result"]["content"][0]["text"]
-                self.assertIn("ANSWER ANSWER", text)
-                self.assertIn("[cut at 4000 characters]", text)
-                self.assertIn("full record: /x/t.jsonl", text)
-                self.assertIn("full answer:", text)
-            elif status == "failed":
-                self.assertIn("failure text", task["error"]["message"])
-                self.assertNotIn("result", task)
+                for part in ("ANSWER ANSWER", "[cut at 4000 characters]", "full record: /x/t.jsonl"):
+                    self.assertIn(part, text)
+                self.assertEqual("full answer:" in text, state == "done")
             elif status == "cancelled":
                 self.assertRegex(task["statusMessage"].split(" ┃ ")[0], r"^⏹ session · think · model · cancelled · \d+s$")
-                self.assertNotIn("ANSWER", task["statusMessage"])
-                self.assertNotIn("failure text", task["statusMessage"])
-                self.assertNotIn("/x/", task["statusMessage"])
+                for part in ("ANSWER", "failure text", "/x/"):
+                    self.assertNotIn(part, task["statusMessage"])
                 self.assertIn("ANSWER ANSWER", task["result"]["content"][0]["text"])
             elif status == "working":
                 self.assertRegex(task["statusMessage"].split(" ┃ ")[0], rf"^\S+ session · think · model · {state} · ")
                 self.assertNotIn("result", task)
         for ident in (directory.name[:8], "missing"):
             with self.assertRaises((ValueError, FileNotFoundError)):
-                self.server.handle({"method": "tasks/get", "params": {"taskId": ident}})
+                self.server.handle({"method": "tasks/get", "params": {"taskId": ident, "_meta": TASK_META}})
 
     def test_outstanding_restart_and_lost_terminal_response(self):
         for state in ("done", "failed", "stopped", "interrupted"):
@@ -237,7 +248,7 @@ class MCP(unittest.TestCase):
                 self.assertFalse(console.Data(scoped).row(scoped.status(directory.name))["delivered"])
                 self.assertNotIn("result", restarted.task(directory.name, creating=True))
                 self.assertFalse(scoped.status(directory.name)["delivered"])
-                request: Record = {"method": "tasks/get", "params": {"taskId": directory.name}}
+                request: Record = {"method": "tasks/get", "params": {"taskId": directory.name, "_meta": TASK_META}}
                 lost = restarted.handle(request)  # discard this response, then restart again
                 self.assertTrue(scoped.status(directory.name)["delivered"])
                 self.assertEqual(Server().handle(request), lost)
@@ -274,14 +285,13 @@ class MCP(unittest.TestCase):
     def test_task_cancel_uses_stop_and_resume_creates_a_new_task(self):
         _, directory = self.create(state="running")
         with patch("delegate.worker.stop", return_value={"survivors": [], "uncertain": False}) as stop:
-            cancelled = self.server.handle({"method": "tasks/cancel", "params": {"taskId": directory.name}})
+            cancelled = self.server.handle({"method": "tasks/cancel", "params": {"taskId": directory.name, "_meta": TASK_META}})
             stop.assert_called_once_with(directory.name)
         self.assertEqual(cancelled, {"resultType": "complete"})
         self.registry.finish(directory, {"state": "done", "vendor_ref": "vendor-1"})
-        caps: Record = {"io.modelcontextprotocol/clientCapabilities": {"extensions": {"io.modelcontextprotocol/tasks": {}}}}
         with patch("delegate.worker.spawn", side_effect=self.spawn_fixture):
             task = self.server.handle(
-                {"method": "tools/call", "params": {"name": "resume", "arguments": {"session": directory.name}, "_meta": caps}}
+                {"method": "tools/call", "params": {"name": "resume", "arguments": {"session": directory.name}, "_meta": TASK_META}}
             )
         self.assertEqual(task["resultType"], "task")
         self.assertNotEqual(task["taskId"], directory.name)
@@ -291,7 +301,8 @@ class MCP(unittest.TestCase):
         _, directory = self.create(state="done")
         with patch.object(self.server, "task", side_effect=AssertionError("assembled answer")), patch("delegate.worker.stop") as stop:
             self.assertEqual(
-                self.server.handle({"method": "tasks/cancel", "params": {"taskId": directory.name}}), {"resultType": "complete"}
+                self.server.handle({"method": "tasks/cancel", "params": {"taskId": directory.name, "_meta": TASK_META}}),
+                {"resultType": "complete"},
             )
             stop.assert_not_called()
         self.assertEqual(self.registry.status(directory.name)["state"], "done")
@@ -308,7 +319,6 @@ class MCP(unittest.TestCase):
             self.assertIn("running · 1 commands ·", first["statusMessage"])
 
     def test_assignment_survives_resume_without_result(self):
-        caps: Record = {"io.modelcontextprotocol/clientCapabilities": {"extensions": {"io.modelcontextprotocol/tasks": {}}}}
         for role in ("scout", "think", "build"):
             with self.subTest(role=role):
                 registry = Registry("parent_a")
@@ -317,8 +327,9 @@ class MCP(unittest.TestCase):
                 ids, previous = [first.name], first
                 for _ in range(2):
                     with patch("delegate.worker.spawn", side_effect=self.spawn_fixture):
+                        arguments = {"session": previous.name}
                         task = self.server.handle(
-                            {"method": "tools/call", "params": {"name": "resume", "arguments": {"session": previous.name}, "_meta": caps}}
+                            {"method": "tools/call", "params": {"name": "resume", "arguments": arguments, "_meta": TASK_META}}
                         )
                     previous = registry.path(task["taskId"])
                     registry.update(previous, state="interrupted", launcher=None)
@@ -356,7 +367,7 @@ class MCP(unittest.TestCase):
             "For an authorized file write, start a new run with role=build and inspect partial work first. "
             "For analysis, request final text. Plain resume keeps the same restriction."
         )
-        for text in (self.server.task(directory.name)["error"]["message"], describe(self.registry.status(directory.name))):
+        for text in (self.server.task(directory.name)["result"]["content"][0]["text"], describe(self.registry.status(directory.name))):
             self.assertIn(recovery, text)
             self.assertIn("read_only", text)
             self.assertIn(detail, text)
@@ -680,8 +691,9 @@ class MCP(unittest.TestCase):
         self.assertEqual((reply["id"], reply["result"]["status"]), (3, "completed"))
         print(f"stdio tasks/get during two blocked runs: {elapsed:.1f} ms", file=sys.stderr)
         self.assertFalse((self.home / "first.release").exists())
-        send(proc, 4, "tasks/cancel", {"taskId": directory.name})
-        self.assertEqual(receive(proc)["id"], 4)
+        send(proc, 4, "tasks/cancel", {"taskId": directory.name, "_meta": TASK_META})
+        cancelled = receive(proc)
+        self.assertEqual((cancelled["id"], cancelled["result"]), (4, {"resultType": "complete"}))
         proc.stdin.close()
         (self.home / "second.release").touch()
         self.assertEqual(receive(proc)["id"], 2)
@@ -759,7 +771,9 @@ with patch('delegate.registry.identity',return_value={NATIVE!r}), patch('delegat
         for scope in ("all", "this"):
             self.assertIn(session[:8], call("tools/call", {"name": "sessions", "arguments": {"scope": scope}})["content"][0]["text"])
         self.assertFalse(call("tools/call", {"name": "stop", "arguments": {"session": session}})["isError"])
-        stdin.write(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tasks/get", "params": {"taskId": "f" * 32}}) + "\n")
+        stdin.write(
+            json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tasks/get", "params": {"taskId": "f" * 32, "_meta": TASK_META}}) + "\n"
+        )
         stdin.flush()
         self.assertEqual(json.loads(stdout.readline())["error"]["code"], -32602)
         stdin.close()

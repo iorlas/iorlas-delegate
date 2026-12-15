@@ -89,7 +89,7 @@ class Idle(unittest.TestCase):
                     text = server.call("sessions", {})["content"][0]["text"]
                 self.assertIn(" · hung", text)
                 self.assertIn(message, describe(registry.status(directory.name)))
-                self.assertIn(message, Server().task(directory.name)["error"]["message"])
+                self.assertIn(message, Server().task(directory.name)["result"]["content"][0]["text"])
                 self.assertIn(message, console.Data(registry).row(registry.status(directory.name))["problems"])
 
     def test_sigterm_exits_while_run_is_blocked(self):

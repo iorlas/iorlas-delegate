@@ -156,8 +156,15 @@ The [README](../../README.md#completion) owns the host workflow.
 The server implements [July 2026 discovery and capability negotiation](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)
 and the [Tasks extension](https://modelcontextprotocol.io/extensions/tasks/overview).
 `run`/`resume` return `resultType: "task"` only with the per-request tasks capability.
+`tasks/get` and `tasks/cancel` require that capability on every request; its absence returns -32021
+with `data.requiredCapabilities.extensions` identifying the Tasks extension.
 `tasks/get` projects registry state: queued/running/unknown are working, done is completed,
-failed/interrupted are failed with an error, stopped is cancelled. Terminal completion embeds
+failed/interrupted are completed with `result.isError: true`, stopped is cancelled.
+The [Tasks status specification](https://modelcontextprotocol.io/seps/2663-tasks-extension#task-status)
+includes tool errors in completed tasks and forbids failed for non-JSON-RPC errors; the
+[released July schema](https://github.com/modelcontextprotocol/ext-tasks/blob/main/schema/2026-07-28/schema.ts)
+likewise reserves failed for JSON-RPC errors. Worker failures are tool outcomes, not server protocol failures.
+Their status messages retain the failure glyph and text. Terminal completion embeds
 the closing answer and receipts; cancellation calls the existing stop path, skipping already terminal tasks.
 Every poll supplies a `statusMessage` capped at 300 characters, parts joined by ` ┃ ` (Claude Code folds every break character into a space in /tasks: LF, CR, VT, FF, U+0085, U+2028, U+2029 and `<br>` tested 2026-12-15; text only wraps by width): a state glyph and title/role/model/state/time line
 (up to 120 characters, with cached command count and last command when running), a 40-character brief preview, and the
