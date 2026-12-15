@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.138.0 - 2026-12-15
+
+- probe: strict zip
+- TEMPORARY newline probe for the /tasks status line
+
 ## 0.137.0 - 2026-12-15
 
 - Status line: one visible separator, shorter parts (Claude Code folds newlines in /tasks)
