@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.140.0 - 2026-12-15
+
+- Status text: any-printable strip_ansi/one_line replace the hand-rolled cleaner; pin any-agent 0.38.1
+
 ## 0.139.0 - 2026-12-15
 
 - Remove newline probe; record that no break character survives in /tasks

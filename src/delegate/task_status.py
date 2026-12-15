@@ -2,8 +2,9 @@
 
 import re
 import time
-import unicodedata
 from pathlib import PurePosixPath
+
+from any_printable import one_line, strip_ansi
 
 from .activity import redact
 from .catalog import CATALOG
@@ -14,13 +15,11 @@ from .stuck import is_stuck
 
 
 def sanitized(text: str) -> str:
-    text = re.sub(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\|$)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-_]", "", text)
-    text = "".join(c for c in text if c.isspace() or not unicodedata.category(c).startswith("C"))
-    return redact(text)
+    return redact(strip_ansi(text))
 
 
 def clean(text: str, limit: int) -> str:
-    return " ".join(sanitized(text).split())[:limit]
+    return one_line(sanitized(text), limit)
 
 
 def output_tail(text: str) -> list[str]:
