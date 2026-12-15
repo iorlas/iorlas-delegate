@@ -57,6 +57,39 @@ sys.exit(23)
         )
         path.chmod(0o755)
 
+    def test_plugin_command_is_constant_and_reaches_launcher(self):
+        manifest_text = (ROOT / ".claude-plugin/plugin.json").read_text()
+        manifest = json.loads(manifest_text)
+        server = manifest["mcpServers"]["delegate"]
+        self.assertNotIn("${", manifest_text)
+        self.assertEqual(
+            server,
+            {"command": "/bin/sh", "args": ["-c", 'exec /bin/sh "$CLAUDE_PLUGIN_ROOT/launch.sh"']},
+        )
+        self.assertNotIn(manifest["version"], json.dumps(server))
+        self.fake_uv()
+        command = [server["command"], *server["args"]]
+        for root in (ROOT, self.install):
+            with self.subTest(root=root):
+                result = invoke(
+                    subprocess.run,
+                    command,
+                    env=dict(self.env, CLAUDE_PLUGIN_ROOT=str(root)),
+                    capture_output=True,
+                    text=True,
+                    timeout=HANG_CAP,
+                )
+                self.assertEqual(result.returncode, 23, result.stderr)
+                args = json.loads(self.record.read_text())["args"]
+                self.assertEqual(args[:3], ["run", "--project", str(root)])
+                self.assertEqual(args[-1], str(root / "src/delegate/server.py"))
+        self.record.unlink()
+        self.env.pop("CLAUDE_PLUGIN_ROOT", None)
+        result = invoke(subprocess.run, command, env=self.env, capture_output=True, text=True, timeout=HANG_CAP)
+        self.assertNotEqual(result.returncode, 0, "unset CLAUDE_PLUGIN_ROOT must fail")
+        self.assertIn("/launch.sh", result.stderr, "unset CLAUDE_PLUGIN_ROOT must report the missing launcher")
+        self.assertFalse(self.record.exists(), "uv must not run without CLAUDE_PLUGIN_ROOT")
+
     def test_missing_uv(self):
         result = self.run_launcher()
         self.assertEqual(result.returncode, 127)

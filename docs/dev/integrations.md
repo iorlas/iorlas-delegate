@@ -178,6 +178,12 @@ this is a server-side read acknowledgement, not transport receipt or proof the p
 Legacy `initialize` remains for hosts without Tasks; MCP processes load updates on reconnect.
 `upgrade.version()` remains shared with the page listener; dependency-aware MCP module swaps are removed.
 
+The plugin's MCP command and args stay constant across versions: `/bin/sh -c 'exec /bin/sh "$CLAUDE_PLUGIN_ROOT/launch.sh"'`.
+Claude Code [exports `CLAUDE_PLUGIN_ROOT` to MCP stdio subprocesses](https://code.claude.com/docs/en/plugins/manifest-reference#where-each-variable-resolves);
+the unbraced variable leaves path expansion to the shell instead of embedding a versioned path in the launch config.
+A changed `transportFingerprint` preventing task rebinding across upgrades remains an unverified hypothesis (delegate-7amd).
+This can only help across upgrades: same-version Reconnect already failed on 0.135.0, so it does not establish a fix for that failure.
+
 `stuck.is_stuck` serves sessions, task status messages and the console JSON `stuck` boolean.
 Active sessions qualify after ten minutes without activity, capped at 90% of the harness silence limit
 (first-event limit while launching). Provider queues never qualify. `DELEGATE_STUCK_AFTER_S` overrides
