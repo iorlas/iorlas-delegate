@@ -81,7 +81,21 @@ The server exits after an hour idle with no active worker. A finished worker als
 (`DELEGATE_NOTIFY=0` turns it off).
 No token: the page binds 127.0.0.1 only and refuses a foreign Host or Origin (that is what stops a web page in your browser from
 calling it). Anything beyond one local user belongs in a reverse proxy. The MCP app panel was dropped: Claude Desktop gives panels no way to call tools.
-`PYTHONPATH=src uv run --locked python -m delegate sessions --all --json` and `stop SESSION` also work without a server.
+The CLI runs the same four verbs without an MCP host (from this checkout, prefix with `PYTHONPATH=src uv run --locked`):
+
+```sh
+python -m delegate run --role scout --brief-file brief.txt --cwd /path/to/repo
+python -m delegate sessions --all --json
+python -m delegate sessions SESSION
+python -m delegate sessions --models
+python -m delegate resume SESSION --brief "Continue with the findings"
+python -m delegate stop SESSION
+```
+
+`run` also accepts `--brief TEXT`, `--model`, `--title` and `--owner`; it prints the session ID and live link.
+`resume` accepts either brief form or reuses the saved brief. `sessions --json` emits records (one object for inspection,
+an array for a list; `--models --json` emits a catalog string). Exit codes: 0 success, 1 operation failed or stop uncertain, 2 invalid arguments.
+
 Workers must not run git mutations. Resume retains the last selected harness, model, cwd and vendor reference.
 Workers in owner-selected linked worktrees receive temporary mise trust for config files at the exact requested cwd;
 see the [trust boundary](docs/dev/integrations.md#worker-policy) before selecting an untrusted worktree.

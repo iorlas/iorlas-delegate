@@ -316,7 +316,7 @@ class Evidence(unittest.TestCase):
                     self.assertEqual("old done" in text, scope == "all")
                     self.assertEqual(len(result["_meta"]["delegate/files"]), count)
                     self.assertEqual(result["_meta"]["delegate/files"][0]["session"], first)
-                self.assertIn("No sessions\n+1 older; scope=all for more", server.perform("sessions", {}, [old])[1])
+                self.assertIn("No sessions\n+1 older; scope=all for more", server.sessions({}, [old])[1])
 
     def test_list_rows_keep_only_compact_diagnostics(self):
         row = Session(

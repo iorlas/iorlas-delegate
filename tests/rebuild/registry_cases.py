@@ -288,7 +288,7 @@ class MachineRegistry(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.registry.list_all()
 
-    def test_cli_machine_view_and_parent_filter_without_server(self):
+    def test_cli_machine_view_and_current_scope_without_mcp_host(self):
         for parent in ("parent_a", "parent_b"):
             registry, directory = self.create(parent)
             registry.finish(directory, {"state": "done"})
@@ -298,15 +298,19 @@ class MachineRegistry(unittest.TestCase):
         self.assertEqual({r["parent_id"] for r in json.loads(run.stdout)}, {"parent_a", "parent_b"})
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
-            self.assertEqual(main(["sessions", "--parent", "parent_b"]), 0)
-        self.assertIn("parent_b", output.getvalue())
-        self.assertNotIn("parent_a", output.getvalue())
+            self.assertEqual(main(["sessions", "--json"]), 0)
+        self.assertEqual({r["parent_id"] for r in json.loads(output.getvalue())}, {"parent_a"})
 
     def test_cli_stop_survivors_are_visible_and_nonzero(self):
+        _registry, directory = self.create()
         output = io.StringIO()
-        with patch("delegate.__main__.stop", return_value={"survivors": [123], "uncertain": False}), contextlib.redirect_stdout(output):
-            self.assertEqual(main(["stop", "some-session"]), 1)
-        self.assertIn("survivors=123", output.getvalue())
+        with (
+            patch("delegate.server.worker.stop", return_value={"survivors": [123], "uncertain": False}),
+            patch("delegate.server.Manage.start"),
+            contextlib.redirect_stderr(output),
+        ):
+            self.assertEqual(main(["stop", directory.name]), 1)
+        self.assertIn("survivors=[123]", output.getvalue())
 
     def test_claude_result_ref_is_persisted_without_ref_event(self):
         directory = self.registry.create(self.request)

@@ -1,5 +1,6 @@
 """Orchestrator context stays small: the actual MCP tool definitions are the only instructions."""
 
+import hashlib
 import json
 import unittest
 from pathlib import Path
@@ -17,3 +18,7 @@ class TokenBudget(unittest.TestCase):
         budget = json.loads((ROOT / "tests/token_budget.json").read_text())["tools"]
         self.assertLessEqual(len(tools), budget["chars"]["max"], "tools")
         self.assertLessEqual(len(tools) / 4, budget["tokens_estimate"]["max"], "tools")
+
+    def test_wire_contract_is_byte_identical(self):
+        tools = json.dumps(Server().handle({"method": "tools/list"}), separators=(",", ":")).encode()
+        self.assertEqual(hashlib.sha256(tools).hexdigest(), "357b947b95aa24971b780bf76306d903647ee678c13def59cdfe005d0e527c4d")
