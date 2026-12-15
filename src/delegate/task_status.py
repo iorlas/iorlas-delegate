@@ -37,9 +37,6 @@ def task_message(row: Session, summary: ActivitySummary, now: float) -> str:
     model = row.get("actual_model") or row["model"]
     model = next((alias for alias, pair in CATALOG.items() if pair == (row["harness"], model)), model)
     title = clean(row.get("title") or "", 48) or row["session_id"][:8]
-    if title == "newline probe":  # TEMPORARY: measure which break characters /tasks renders (remove after 2026-12-15 test)
-        marks = ["\u2028", "\u2029", "\u000b", "\u000c", "\u0085", "\r", "<br>"]
-        return "▶ newline probe · " + " | ".join(f"{n}1{m}{n}2" for n, m in zip("ABCDEGI", marks, strict=True))
     identity = f" · {clean(row.get('role') or '', 12)} · {clean(model, 24)}"
     state = row["state"]
     glyph = "⏳"

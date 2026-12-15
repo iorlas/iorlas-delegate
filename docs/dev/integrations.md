@@ -159,7 +159,7 @@ and the [Tasks extension](https://modelcontextprotocol.io/extensions/tasks/overv
 `tasks/get` projects registry state: queued/running/unknown are working, done is completed,
 failed/interrupted are failed with an error, stopped is cancelled. Terminal completion embeds
 the closing answer and receipts; cancellation calls the existing stop path, skipping already terminal tasks.
-Every poll supplies a `statusMessage` capped at 300 characters, parts joined by ` ┃ ` (Claude Code folds newlines into spaces in /tasks, measured 2026-12-15): a state glyph and title/role/model/state/time line
+Every poll supplies a `statusMessage` capped at 300 characters, parts joined by ` ┃ ` (Claude Code folds every break character into a space in /tasks: LF, CR, VT, FF, U+0085, U+2028, U+2029 and `<br>` tested 2026-12-15; text only wraps by width): a state glyph and title/role/model/state/time line
 (up to 120 characters, with cached command count and last command when running), a 40-character brief preview, and the
 latest output line (result summary tail for terminal tasks). Text is cleaned and secret-redacted before truncation.
 Activity fields share the existing mtime/size summary cache; the brief preview is saved at creation, without extra poll reads.
