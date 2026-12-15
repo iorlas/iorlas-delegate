@@ -73,6 +73,25 @@ class MCP(unittest.TestCase):
     def spawn_fixture(self, request: Request) -> str:
         return self.registry.create(request).name
 
+    def test_corrupt_record_is_listed_and_isolated(self):
+        _, good = self.create()
+        for bad, text in (("truncated", '{"state": "do'), ("wrongtype", "[]")):
+            with self.subTest(bad=bad):
+                directory = self.registry.path(bad)
+                directory.mkdir()
+                (directory / "state.json").write_text(text)
+                listing = self.server.call("sessions", {"scope": "all"})
+                self.assertFalse(listing["isError"])
+                body = listing["content"][0]["text"]
+                self.assertIn(good.name[:8], body)
+                self.assertRegex(body, rf"corrupt: {bad}: \w+")
+                one = self.server.call("sessions", {"session": good.name})
+                self.assertFalse(one["isError"])
+                for tool in ("sessions", "stop"):
+                    broken = self.server.call(tool, {"session": bad})
+                    self.assertTrue(broken["isError"])
+                    self.assertIn(f"corrupt: {bad}", broken["content"][0]["text"])
+
     def test_each_tool_call_scans_and_reconciles_once(self):
         class CountingRegistry(Registry):
             scans = 0

@@ -388,6 +388,7 @@ class Overview(TypedDict):
     root: str
     quota: dict[str, Reading] | None
     rows: list[ConsoleRow]
+    corrupt: dict[str, str]
     history_truncated: bool
     history_omitted: int
     speed: list[Record]

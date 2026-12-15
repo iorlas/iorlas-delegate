@@ -87,6 +87,16 @@ class Console(unittest.TestCase):
             self.registry.finish(directory, {"state": state})
         return directory
 
+    def test_corrupt_record_is_reported_not_fatal(self):
+        good = self.create()
+        for bad, text in (("truncated", '{"state": "do'), ("wrongtype", "[]")):
+            directory = self.registry.path(bad)
+            directory.mkdir()
+            (directory / "state.json").write_text(text)
+            data = self.overview()
+            self.assertEqual([row["session_id"] for row in data["rows"]], [good.name])
+            self.assertIn(bad, data["corrupt"])
+
     def write_activity(self, directory: Path, items: list[Record]):
         (directory / "activity.jsonl").write_text("".join(json.dumps(item) + "\n" for item in items))
 
