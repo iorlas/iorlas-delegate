@@ -17,8 +17,9 @@ The React console (console/, built to console/dist, committed) is the only clien
 ## Routes
 - `GET /` and `GET /assets/<file>`: static files from `console/dist` (index.html; hashed assets; correct content types; no directory traversal; `Cache-Control: no-store` for index.html). Missing dist: 503 with a plain message "console not built".
 - `GET /api/ping` -> `{"root": "<data dir>", "version": "<plugin version>"}` (liveness probe used by `reachable()`; cheap).
-- `GET /api/overview` -> `{"now", "root", "quota", "rows", "speed", "issues", "history_truncated", "history_omitted"}`:
+- `GET /api/overview` -> `{"now", "root", "quota", "rows", "corrupt", "speed", "issues", "history_truncated", "history_omitted"}`:
   - `quota`: as `quota.snapshot` gives today (per provider: windows of label, used, resets_at; the console shows every window under its own label) or `null`.
+  - `corrupt`: `{session id: reason}` for sessions whose records cannot be read; they are left out of `rows`.
   - `rows`: every active session (launching/running/queued/verifying), plus the ten newest finished sessions created within
     seven days. No extra finished rows for unread or attention state. Combined newest first.
     Row fields include `launcher_name` (nullable exact host conversation title), `session_id, parent_id, owner, owner_label,

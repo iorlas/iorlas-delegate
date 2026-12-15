@@ -8,20 +8,14 @@ from dataclasses import replace
 from app_dirs import config_dir
 
 from . import harnesses
+from .catalog import CATALOG, EXPLICIT_TIERS, TIERS
 from .registry import Request, component
 
 type Providers = dict[tuple[str, str], tuple[str, int]]
 
-LIMITS = {"rate_limited", "credit_exhausted"}
-CATALOG = {alias: (name, model) for name, adapter in harnesses.ADAPTERS.items() for alias, (model, _, _) in adapter.models.items()}
-EXPLICIT_TIERS = {alias: tier for adapter in harnesses.ADAPTERS.values() for alias, (_, tier, _) in adapter.models.items() if tier}
 ROLES = {"scout": ("low", "low"), "build": ("mid", "medium"), "think": ("high", "high")}
-TIERS = {
-    "low": ["luna", "haiku", "deepseek", "grok", "glm"],
-    "mid": ["sol", "sonnet"],
-    # Sol first for the existing default, then Opus, Astra and Fable for independent capacity before alternate models.
-    "high": ["sol", "opus", "astra", "fable"],
-}
+
+LIMITS = {"rate_limited", "credit_exhausted"}
 
 
 def settings(env: Mapping[str, str] | None = None) -> tuple[dict[str, list[str]], dict[str, str], Providers]:

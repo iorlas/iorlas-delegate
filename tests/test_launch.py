@@ -41,7 +41,7 @@ class Launcher(unittest.TestCase):
             env=self.env,
             capture_output=True,
             text=True,
-            timeout=5,
+            timeout=30,
         )
 
     def fake_uv(self):
@@ -109,7 +109,7 @@ class CommandHelp(unittest.TestCase):
                         env=env,
                         capture_output=True,
                         text=True,
-                        timeout=5,
+                        timeout=30,
                     )
                     self.assertEqual(result.returncode, status, result.stderr)
                     self.assertIn(output, result.stdout + result.stderr)

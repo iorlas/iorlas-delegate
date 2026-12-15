@@ -10,6 +10,7 @@ dependencies = [
     "child-env",
     "process-lock",
     "stream-proc",
+    "verb-cli",
 ]
 
 [tool.uv]
@@ -17,6 +18,7 @@ required-version = ">=0.13.0"
 package = false
 
 [tool.uv.sources]
+verb-cli = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/verb-cli", tag = "any-agent-v0.37.0" }
 blueprint = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/blueprint", tag = "any-agent-v0.37.0" }
 any-agent = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/any-agent", tag = "any-agent-v0.37.0" }
 app-dirs = { git = "https://github.com/yoselabs/shelf", subdirectory = "packages/app-dirs", tag = "any-agent-v0.37.0" }

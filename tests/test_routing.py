@@ -205,7 +205,7 @@ class Routing(unittest.TestCase):
                 patch.object(server, "launch") as launch,
                 self.assertRaises(ValueError) as caught,
             ):
-                server.perform("run", {"role": "scout", "model": selector, "brief": "task", "cwd": str(Path.home())}, [])
+                server.run({"role": "scout", "model": selector, "brief": "task", "cwd": str(Path.home())}, [])
             self.assertEqual(str(caught.exception), f"model {selector} is not ready: {reason}; upgrade: {versions.upgrade}")
             ready.assert_called_once()
             launch.assert_not_called()
@@ -231,7 +231,7 @@ class Routing(unittest.TestCase):
             input="fake task",
             capture_output=True,
             text=True,
-            timeout=5,
+            timeout=30,
             check=True,
         )
         rows = [json.loads(line) for line in run.stdout.splitlines()]

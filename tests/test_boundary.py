@@ -8,22 +8,17 @@ from pathlib import Path
 import hermetic  # noqa: F401  (a home of its own for every test)
 
 ROOT = Path(__file__).resolve().parent.parent
-EXEMPT = {"harnesses.py"}  # the modules that legitimately know vendors
-VENDOR = re.compile(r"\b(?:codex|claude|pi|opencode|deepseek|grok|zai)\b|\bgpt-|\bclaude-", re.IGNORECASE)
+EXEMPT = {"catalog.py", "packaging.py"}  # data and distribution layout own vendor facts
+VENDOR = re.compile(r"(?<![a-z])(?:codex|claude|opencode|deepseek|grok|zai|anthropic|openai|xai)(?![a-z])|\bpi\b|\bgpt-", re.IGNORECASE)
+VENDOR_TYPE = re.compile(r"^(?:Codex|Claude|OpenCode|Pi)(?:Harness|Access|Sandbox|Approval)$")
 BRANCH = re.compile(r"\bharness\s*(?:==|!=|in\b|not in\b)")
-KNOWN_LEAKS = {
-    "policy.py": 7,
-    "registry.py": 1,
-    "routing.py": 2,
-    "upgrade.py": 1,
-    "worker.py": 1,
-}  # lower, never raise: vendor literals and harness branches left per module
+KNOWN_LEAKS: dict[str, int] = {}  # lower, never raise
 
 
 def leaks() -> dict[str, int]:
     found = {}
-    for path in sorted((ROOT / "src" / "delegate").glob("*.py")):
-        if path.name in EXEMPT:
+    for path in sorted((ROOT / "src" / "delegate").rglob("*.py")):
+        if path.name in EXEMPT or path.parent.name in {"harness", "hosts"}:
             continue
         text = path.read_text(encoding="utf-8")
         tree = ast.parse(text)
@@ -31,6 +26,11 @@ def leaks() -> dict[str, int]:
         docs = {id(n.body[0].value) for n in ast.walk(tree) if isinstance(n, scopes) and n.body and isinstance(n.body[0], ast.Expr)}
         strings = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs]
         count = sum(len(VENDOR.findall(value)) for value in strings)
+        count += sum(
+            bool(VENDOR_TYPE.fullmatch(node.id if isinstance(node, ast.Name) else node.attr))
+            for node in ast.walk(tree)
+            if isinstance(node, (ast.Name, ast.Attribute))
+        )
         count += sum(1 for line in text.splitlines() if not line.lstrip().startswith("#") and BRANCH.search(line))
         if count:
             found[path.name] = count
@@ -40,7 +40,7 @@ def leaks() -> dict[str, int]:
 class Boundary(unittest.TestCase):
     def test_generic_modules_do_not_gain_vendor_literals(self):
         for name, count in leaks().items():
-            self.assertLessEqual(count, KNOWN_LEAKS.get(name, 0), f"{name}: {count} vendor literals; move them to harnesses.py")
+            self.assertLessEqual(count, KNOWN_LEAKS.get(name, 0), f"{name}: {count} vendor literals; move them to an adapter")
 
     def test_the_table_only_shrinks(self):
         found = leaks()

@@ -11,6 +11,7 @@ from unittest.mock import patch
 import hermetic  # noqa: F401
 
 from delegate import evidence, policy, policy_blocks
+from delegate.harness import codex
 
 
 class PolicyBlocks(unittest.TestCase):
@@ -30,7 +31,7 @@ class PolicyBlocks(unittest.TestCase):
             patch.object(sys, "argv", ["hook", "--codex", "--read-only"]),
             patch.object(sys, "stdout", io.StringIO()) as output,
         ):
-            self.assertEqual(policy.codex_main(), 0)
+            self.assertEqual(codex.hook_main(policy.FILTERS), 0)
             self.assertEqual(json.loads(output.getvalue())["hookSpecificOutput"]["permissionDecision"], "deny")
         rows = policy_blocks.read(path)
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)

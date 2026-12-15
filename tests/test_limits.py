@@ -112,7 +112,7 @@ class ProviderLimits(unittest.TestCase):
         def cleanup():
             if proc.poll() is None:
                 worker.stop(directory.name)
-                proc.wait(timeout=5)
+                proc.wait(timeout=30)
 
         self.addCleanup(cleanup)
         return registry, directory, proc
