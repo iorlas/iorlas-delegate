@@ -5,9 +5,9 @@ Worker prose, commands, paths and recorded output remain exact evidence. This in
 Lists show numbers and glyphs; sentences only in Session.
 
 - **Navigation:** Overview, History, Spend; Settings; No duplicated `N workers`; retain theme and version
-- **Overview:** `N running · M need you · K new`; 24h scope; five-row lane, +N more, Clear; no page headline or review filter
+- **Overview:** `N running · M attention · K new`; undelivered >10m or live stuck/quiet ≥60s; five-row lane, +N more, Clear; no page headline or review filter
 - **Freshness:** Connection lost; last response age; retry; Delete normal `updated just now`; show explicit disconnection
-- **Conversation groups:** Name, host, short ID, copy, `N running · M new`; need-you count in tooltip; Name first; no bubble; full ID
+- **Conversation groups:** Name, host, short ID, copy, `N running · M new`; attention count in tooltip; Name first; no bubble; full ID
   defines identity
 - **List states:** CircleDashed, LoaderCircle, Clock, Check, CircleX, Square; Words in accessible names/tooltips and Session only
 - **Completed list rows:** Check plus independent evidence; Accent unread dot and bold title after the first-load baseline until opened;

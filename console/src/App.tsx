@@ -62,27 +62,27 @@ export function OverviewPage({ data, running, now, opened, disconnected = false,
   data: Overview; running: SessionRow[]; now: number; opened: string[]; disconnected?: boolean; clear?: (ids: string[]) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const rows = data.rows.filter(row => live(row) || recent(row, now) || now - row.created_at <= 7 * 86400);
-  const need = rows.filter(row => attention(row, now, data.issues, opened).review)
+  const rows = data.rows.filter(row => live(row) || !row.delivered || recent(row, now) || now - row.created_at <= 7 * 86400);
+  const alerts = rows.filter(row => attention(row, now, data.issues, opened).review)
     .sort((a, b) => Number(live(b)) - Number(live(a)) || b.created_at - a.created_at || a.session_id.localeCompare(b.session_id));
   const fresh = rows.filter(row => recent(row, now) && !opened.includes(row.session_id)).length;
   const names = new Map(conversations(data.rows).flatMap(g => g.workers.map(row => [row.session_id, g.label] as const)));
   return <div className={`${styles.page} grid grid-cols-1 gap-6`}>
     <header className="flex flex-wrap items-center gap-2 text-sm">
-      <strong>{running.length} running</strong> · <strong className={need.length ? 'text-warning' : ''}>
-        {need.length} need you</strong> · <span>{fresh} new</span>
+      <strong>{running.length} running</strong> · <strong className={alerts.length ? 'text-warning' : ''}>
+        {alerts.length} attention</strong> · <span>{fresh} new</span>
     </header>
     <WorkerColumns/>
-    {need.length > 0 && <section className="need-you" aria-label="Need you">
-      <div className="flex items-center justify-between text-xs"><span>{need.length} need you</span>
-        {clear && need.some(row => !live(row)) && <button type="button" onClick={() => clear(need.map(row => row.session_id))}>
+    {alerts.length > 0 && <section className="attention" aria-label="Attention">
+      <div className="flex items-center justify-between text-xs"><span>{alerts.length} attention</span>
+        {clear && alerts.some(row => !live(row)) && <button type="button" onClick={() => clear(alerts.map(row => row.session_id))}>
           Clear</button>}</div>
-      {need.slice(0, expanded ? need.length : 5).map(row => <WorkerRow key={row.session_id} row={row} now={now} opened={opened}
+      {alerts.slice(0, expanded ? alerts.length : 5).map(row => <WorkerRow key={row.session_id} row={row} now={now} opened={opened}
         issues={data.issues} disconnected={disconnected} conversation={names.get(row.session_id)}/>)}
-      {need.length > 5 && <button type="button" onClick={() => setExpanded(!expanded)}>
-        {expanded ? 'Show less' : `+${need.length - 5} more`}</button>}</section>}
+      {alerts.length > 5 && <button type="button" onClick={() => setExpanded(!expanded)}>
+        {expanded ? 'Show less' : `+${alerts.length - 5} more`}</button>}</section>}
     <section aria-label="Current workers">
-      <ConversationGroups rows={rows.filter(row => !need.includes(row))} identities={data.rows} counts={rows} headings={false}
+      <ConversationGroups rows={rows.filter(row => !alerts.includes(row))} identities={data.rows} counts={rows} headings={false}
         now={now} opened={opened} issues={data.issues} disconnected={disconnected}/>
       {!data.rows.length && <p className="text-dim">Ask your agent to delegate a task.</p>}
     </section>
@@ -143,8 +143,8 @@ export default function App() {
       && !document.hidden && !opened.includes(current.id)) mark(current.id);
   }, [state.session, current.id, opened, mark]);
   const running = state.overview?.rows.filter(live) ?? [];
-  const need = state.overview?.rows.filter(row => attention(row, now, state.overview?.issues, opened).review).length ?? 0;
-  useTabState(need, state.disconnected);
+  const alerts = state.overview?.rows.filter(row => attention(row, now, state.overview?.issues, opened).review).length ?? 0;
+  useTabState(alerts, state.disconnected);
   const notifications = useFleetNotifications(state.overview, opened);
   const settings = <details className="settings relative ml-auto text-xs"><summary className="py-3">Settings</summary>
     <div className="absolute right-0 z-20 w-[240px] border bg-muted p-4 shadow-lg">

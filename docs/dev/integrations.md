@@ -162,6 +162,10 @@ the closing answer and receipts; cancellation calls the existing stop path, skip
 Every poll supplies a bounded title-first `statusMessage` using the cached activity summary, never worker diagnostics.
 Terminal elapsed time is frozen; activity advances `lastUpdatedAt`. Unknown task IDs return invalid params (-32602).
 Cancelled diagnostics remain in the result payload. No notification cursors are needed.
+The stdio reader dispatches tool calls to eight workers and cancellation to a separate lane; writes are serialized.
+EOF drains calls for up to 600 seconds, then answers unfinished requests with an internal error.
+`DELEGATE_TRACE=1` logs only sanitized request timing and protocol metadata to stderr.
+
 Terminal `tasks/get` and single-session `sessions` reads durably set `state.json.delivered` after constructing
 the result. Task creation, listings, cancellation and console reads never acknowledge results.
 Registry and console rows expose `delivered: bool`; outstanding terminal rows bypass MCP list recency limits.

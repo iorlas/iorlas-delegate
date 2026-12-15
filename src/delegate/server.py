@@ -6,8 +6,6 @@ from __future__ import annotations
 import json
 import os
 import runpy
-import signal
-import sys
 import tempfile
 import time
 from dataclasses import replace
@@ -25,12 +23,10 @@ from delegate.console import activity_summary, stamp
 from delegate.evidence import result_text, tokens_text, verification_text
 from delegate.records import FileInfo, Reply, ToolResult
 from delegate.registry import _MUTEX, ANSWER, TERMINAL, Record, Registry, Request, Session, observation, owner_label
+from delegate.stdio import TASKS, VERSIONS, UnsupportedVersion, serve
 from delegate.stuck import is_stuck
 from delegate.task_status import recent, sessions_text, task_message
 from delegate.web import Manage
-
-VERSIONS = ["2026-07-28", "2025-11-25"]
-TASKS = "io.modelcontextprotocol/tasks"
 
 # The wire schema is also the CLI's parameter source; each name selects its Server handler.
 VERBS: dict[str, tuple[list[str], dict[str, dict[str, str | int | list[str]]], str]] = {
@@ -343,6 +339,8 @@ class Server:
                 else {
                     "resultType": "complete",
                     "supportedVersions": VERSIONS,
+                    "ttlMs": 0,
+                    "cacheScope": "private",
                     "capabilities": {"tools": {}, "extensions": {TASKS: {}}},
                     "_meta": {"io.modelcontextprotocol/serverInfo": info},
                 }
@@ -355,6 +353,7 @@ class Server:
         if method == "tools/list":
             return {
                 "resultType": "complete",
+                **({"ttlMs": 0, "cacheScope": "private"} if requested == VERSIONS[0] else {}),
                 "tools": [
                     {
                         "name": name,
@@ -375,45 +374,8 @@ class Server:
         raise LookupError("method not found")
 
 
-class UnsupportedVersion(ValueError):
-    pass
-
-
 def main() -> None:
-    server = Server()
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    for line in sys.stdin:
-        ident = None
-        try:
-            message = json.loads(line)
-            if not isinstance(message, dict) or message.get("jsonrpc") != "2.0" or not isinstance(message.get("method"), str):
-                raise ValueError("invalid JSON-RPC request")
-            if "id" not in message:
-                continue
-            ident = message["id"]
-            result = server.handle(message)
-            reply = {"result": result}
-        except UnsupportedVersion as exc:
-            reply = {
-                "error": {
-                    "code": -32022,
-                    "message": "Unsupported protocol version",
-                    "data": {
-                        "supported": VERSIONS,
-                        "requested": str(exc),
-                    },
-                }
-            }
-        except json.JSONDecodeError:
-            reply = {"error": {"code": -32700, "message": "invalid JSON"}}
-        except (ValueError, TypeError, AttributeError) as exc:
-            reply = {"error": {"code": -32602, "message": str(exc)}}
-        except LookupError as exc:
-            reply = {"error": {"code": -32601, "message": str(exc)}}
-        except Exception as exc:
-            print(f"delegate server: {exc}", file=sys.stderr)
-            reply = {"error": {"code": -32603, "message": "internal error"}}
-        print(json.dumps({"jsonrpc": "2.0", "id": ident, **reply}), flush=True)
+    serve(Server())
 
 
 if __name__ == "__main__":

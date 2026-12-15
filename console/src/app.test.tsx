@@ -19,14 +19,14 @@ it('opens old deep links, remembers only the viewed session, and updates title a
   expect(await screen.findByRole('heading', { level: 1, name: session.title })).toBeInTheDocument();
   expect(await screen.findByText(`${session.harness} 0.1.0 · behind`)).toHaveAttribute('title', 'codex update');
   await waitFor(() => expect(JSON.parse(localStorage.getItem('delegate.opened')!)).toEqual([session.session_id]));
-  expect(document.title).toBe('(4) Delegate');
+  expect(document.title).toBe('(5) Delegate');
   fireEvent.click(screen.getByRole('link', { name: 'Skip to content' }));
   expect(screen.getByRole('main')).toHaveFocus();
   expect(await screen.findAllByText('v9.8.7-test')).toHaveLength(1);
   act(() => { location.hash = '#/'; fireEvent(window, new HashChangeEvent('hashchange')); });
   expect(await screen.findByText('4 running')).toBeInTheDocument();
-  expect(screen.getAllByText('4 need you')[0]).toBeVisible();
-  expect(screen.getByRole('region', { name: 'Need you' }).querySelector(`[data-worker="${session.session_id}"]`)).toBeNull();
+  expect(screen.getAllByText('5 attention')[0]).toBeVisible();
+  expect(screen.getByRole('region', { name: 'Attention' }).querySelector(`[data-worker="${session.session_id}"]`)).toBeNull();
   expect(screen.getAllByRole('link', { name: 'Overview' })[0]!).toHaveAttribute('aria-current', 'page');
 });
 it('uses hash routes for unknown sessions and rejects malformed IDs without detail fetches', async () => {
@@ -86,10 +86,10 @@ it('keeps recent outcomes in their conversations with clear worker counts', () =
   const running = overview.rows.filter(row => ['running', 'launching'].includes(row.state));
   const { rerender } = render(<OverviewPage data={overview} running={running} now={overview.now + 3} opened={[]}/>);
   expect(screen.getByText('4 running')).toBeInTheDocument();
-  expect(screen.getAllByText('4 need you')[0]).toBeInTheDocument();
+  expect(screen.getAllByText('5 attention')[0]).toBeInTheDocument();
   const workers = screen.getByRole('region', { name: 'Current workers' });
-  expect(within(workers).getAllByLabelText('Elapsed')).toHaveLength(8);
-  expect(workers.querySelectorAll('[data-worker]')).toHaveLength(8);
+  expect(within(workers).getAllByLabelText('Elapsed')).toHaveLength(7);
+  expect(workers.querySelectorAll('[data-worker]')).toHaveLength(7);
   const group = screen.getByRole('group', { name: /Conversation Console release 5807c46f-1/ });
   const links = [...group.querySelectorAll('.worker-title')];
   expect(links.slice(0, 3).map(a => a.textContent)).toEqual(
@@ -181,7 +181,7 @@ it('serves forty fixture workers in five conversations and freezes after the dis
   history.replaceState(null, '', '/?fixture=fleet&disconnected=1');
   try {
     installFixtures(); const data = await api.overview();
-    expect(data.rows).toHaveLength(30); expect(data.history_omitted).toBe(10);
+    expect(data.rows).toHaveLength(36); expect(data.history_omitted).toBe(4);
     expect((await api.history()).rows).toHaveLength(20); expect(new Set(data.rows.map(row => row.parent_id)).size).toBe(5);
     await expect(api.overview()).rejects.toThrow('Fixture disconnected');
   } finally { window.fetch = original; history.replaceState(null, '', '/'); }

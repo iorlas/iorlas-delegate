@@ -44,9 +44,8 @@ export function installFixtures() {
     if (url.pathname === '/api/ping') return json({ root: data.root, version: 'fixture' });
     if (url.pathname === '/api/overview') {
       if (params.has('disconnected') && snapshots++ > 0) throw new Error('Fixture disconnected');
-      const visible = data.rows.filter(live).concat(data.rows.filter(row => !live(row) && data.now - row.created_at <= 604800)
-        .slice(0, 10));
-      const rows = data.rows.filter(row => visible.includes(row));
+      const visible = data.rows.filter(live).concat(data.rows.filter(row => !live(row)).slice(0, 10));
+      const rows = data.rows.filter(row => visible.includes(row) || !row.delivered);
       return json({ ...data, rows, history_omitted: data.rows.length - rows.length, now: Date.now() / 1000 });
     }
     if (url.pathname === '/api/history') {

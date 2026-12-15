@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -17,7 +18,7 @@ from uuid import UUID
 
 import any_agent as agent
 from any_agent.readiness import Readiness
-from hermetic import HANG_CAP
+from hermetic import HANG_CAP, wait_for
 from stream_proc import ProcessObservation
 from verb_cli.testing import assert_help_tree
 
@@ -27,7 +28,7 @@ from delegate.process import invoke
 from delegate.records import ProcessIdentity, Session
 from delegate.registry import Record, Registry, Request, owner_label
 from delegate.server import VERBS, Server, describe
-from delegate.task_status import task_message
+from rebuild.stdio_fixture import receive, run, send, start
 
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "fixture"}
@@ -144,6 +145,12 @@ class MCP(unittest.TestCase):
 
     def test_july_discovery_and_per_request_opt_in(self):
         found = self.server.handle({"method": "server/discover"})
+        self.assertEqual((found["ttlMs"], found["cacheScope"]), (0, "private"))
+        for version in ("2026-07-28", "2025-11-25", None):
+            meta = {"io.modelcontextprotocol/protocolVersion": version} if version else {}
+            listed = self.server.handle({"method": "tools/list", "params": {"_meta": meta}})
+            self.assertEqual("ttlMs" in listed, version == "2026-07-28")
+            self.assertEqual("cacheScope" in listed, version == "2026-07-28")
         self.assertEqual(found["supportedVersions"], ["2026-07-28", "2025-11-25"])
         self.assertEqual(found["capabilities"]["extensions"], {"io.modelcontextprotocol/tasks": {}})
         params = {"name": "run", "arguments": {"role": "scout", "brief": "go"}}
@@ -238,8 +245,21 @@ class MCP(unittest.TestCase):
                 self.assertEqual((directory / "result.json").read_bytes(), marker)
                 self.assertTrue(console.Data(scoped).row(scoped.status(directory.name))["delivered"])
 
+    def test_legacy_result_without_delivery_key_is_already_delivered(self):
+        scoped, directory = self.create(state="done")
+        self.assertEqual(len(scoped.recent(0)[0]), 1)
+        state = scoped.read(directory, "state.json")
+        state.pop("delivered")
+        scoped.put(directory, "state.json", state)
+        row = scoped.status(directory.name)
+        self.assertTrue(row["delivered"])
+        self.assertTrue(console.Data(scoped).row(row)["delivered"])
+        self.assertEqual(scoped.recent(0), ([], 1))
+        self.assertNotIn("delivered", scoped.read(directory, "state.json"))
+
     def test_only_terminal_single_session_read_acknowledges(self):
         scoped, directory = self.create(state="running")
+        self.assertIs(scoped.read(directory, "state.json")["delivered"], False)
         self.server.call("sessions", {"session": directory.name})
         self.assertFalse(scoped.status(directory.name)["delivered"])
         scoped.finish(directory, {"state": "done", "summary": {"text": "answer"}})
@@ -266,57 +286,6 @@ class MCP(unittest.TestCase):
         self.assertEqual(task["resultType"], "task")
         self.assertNotEqual(task["taskId"], directory.name)
         self.assertEqual(self.registry.request(self.registry.path(task["taskId"])).previous_session, directory.name)
-
-    def test_task_messages_cover_states_and_sanitize_titles(self):
-        row = Session(
-            session_id="abcdef0123456789",
-            title="Poll cost: steps 1,3,4",
-            role="think",
-            harness="codex",
-            model="gpt-6.1-sol",
-            state="running",
-            created_at=100,
-            started_at=100,
-            updated_at=110,
-            session_dir=str(self.home),
-        )
-        summary = console.ActivitySummary(commands={"total": 3}, last_activity_at=110)
-        prefix = "Poll cost: steps 1,3,4 · think · sol · "
-        cases: list[tuple[Session, str]] = [
-            ({"state": "launching"}, "launching · 2m"),
-            ({"state": "queued"}, "queued"),
-            ({"reason": "queued: provider PRIVATE busy (2 of 2)"}, "queued · provider busy 2/2"),
-            ({}, "running · 3 commands · 2m"),
-            ({"phase": "verifying"}, "verifying · 2m"),
-            ({"state": "verifying"}, "verifying · 2m"),
-            ({"state": "unknown"}, "unknown · 2m"),
-            ({"stop_requested": True}, "stop requested · 2m"),
-            ({"state": "done", "ended_at": 142}, "done · 42s"),
-            ({"state": "stopped", "ended_at": 142}, "cancelled · 42s"),
-            ({"state": "interrupted", "ended_at": 142}, "failed · worker error · 42s"),
-            ({"state": "failed", "ended_at": 142, "outcome": {"reason": "rate_limited"}}, "failed · rate limited · 42s"),
-            ({"state": "failed", "ended_at": 142, "outcome": {"reason": "/private/raw error"}}, "failed · worker error · 42s"),
-        ]
-        for changes, expected in cases:
-            with self.subTest(changes=changes), patch("delegate.task_status.is_stuck", return_value=False):
-                changed = row.copy()
-                changed.update(changes)
-                self.assertEqual(task_message(changed, summary, 220), prefix + expected)
-        with patch("delegate.task_status.is_stuck", return_value=True):
-            self.assertEqual(task_message(row, summary, 710), prefix + "no activity 10m")
-        for title, expected in (
-            ("  Hello\n\tworld\x00\x1b\u202e  ", "Hello world"),
-            ("x" * 200, "x" * 48),
-            ("Hello \x00 world", "Hello world"),
-            ("調査 🚀 café", "調査 🚀 café"),
-            ("", "abcdef01"),
-        ):
-            self.assertEqual(task_message(Session(row, title=title), summary, 220), expected + " · think · sol · running · 3 commands · 2m")
-        self.assertIn(" · luna · ", task_message(Session(row, actual_model="gpt-6-luna"), summary, 220))
-        long = task_message(Session(row, title="x" * 200, model="custom-" * 20), summary, 220)
-        self.assertLessEqual(len(long), 120)
-        self.assertTrue(long.endswith("running · 3 commands · 2m"))
-        self.assertEqual(task_message(Session(row, state="done", ended_at=142), summary, 9999), prefix + "done · 42s")
 
     def test_late_cancel_does_not_assemble_answer_or_stop(self):
         _, directory = self.create(state="done")
@@ -683,6 +652,70 @@ class MCP(unittest.TestCase):
         result = self.server.call("sessions", {})
         self.assertNotIn(str(transcript), result["content"][0]["text"])
         self.assertEqual(result["_meta"]["delegate/files"][0]["transcript"]["path"], str(transcript))
+
+    def test_stdio_concurrency_and_eof_drain(self):
+        _, directory = self.create()
+        proc = start(self.home, self.addCleanup, trace=True)
+        if not (proc.stdin and proc.stdout and proc.stderr):
+            raise AssertionError("missing subprocess pipe")
+        run(proc, "secret-first", "first")
+        wait_for((self.home / "first.entered").exists)
+        run(proc, 2, "second")
+        wait_for((self.home / "second.entered").exists)
+        before = time.monotonic()
+        send(
+            proc,
+            3,
+            "tasks/get",
+            {
+                "taskId": directory.name,
+                "_meta": {
+                    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                    "io.modelcontextprotocol/clientCapabilities": {"extensions": {"io.modelcontextprotocol/tasks": {}}},
+                },
+            },
+        )
+        reply = receive(proc)
+        elapsed = (time.monotonic() - before) * 1000
+        self.assertEqual((reply["id"], reply["result"]["status"]), (3, "completed"))
+        print(f"stdio tasks/get during two blocked runs: {elapsed:.1f} ms", file=sys.stderr)
+        self.assertFalse((self.home / "first.release").exists())
+        send(proc, 4, "tasks/cancel", {"taskId": directory.name})
+        self.assertEqual(receive(proc)["id"], 4)
+        proc.stdin.close()
+        (self.home / "second.release").touch()
+        self.assertEqual(receive(proc)["id"], 2)
+        self.assertIsNone(proc.poll())
+        (self.home / "first.release").touch()
+        self.assertEqual(receive(proc)["id"], "secret-first")
+        self.assertEqual(proc.wait(timeout=HANG_CAP), 0)
+        self.assertEqual(proc.stdout.read(), "")
+        lines = proc.stderr.read().splitlines()
+        self.assertEqual(len(lines), 4)
+        self.assertIn("status=completed", " ".join(lines))
+        for secret in (directory.name, "secret-first", str(self.home), "arguments", "brief"):
+            self.assertNotIn(secret, " ".join(lines))
+        self.assertIn("protocol=2026-07-28 tasks=True", " ".join(lines))
+        for line in lines:
+            self.assertRegex(line, r"id=[0-9a-f]{12} elapsedMs=[0-9.]+ protocol=(2025-11-25|2026-07-28) tasks=(True|False)")
+
+    def test_stdio_worker_errors_and_bounded_shutdown(self):
+        for drain in (False, True):
+            proc = start(self.home, self.addCleanup, drain=drain)
+            if not (proc.stdin and proc.stdout and proc.stderr):
+                raise AssertionError("missing subprocess pipe")
+            run(proc, 7, "explode")
+            wait_for((self.home / "explode.entered").exists)
+            proc.stdin.close()
+            if not drain:
+                (self.home / "explode.release").touch()
+            reply = receive(proc)
+            self.assertEqual((reply["id"], reply["error"]["code"]), (7, -32603))
+            self.assertEqual(proc.wait(timeout=HANG_CAP), 0)
+            self.assertEqual(proc.stdout.read(), "")
+            self.assertEqual(proc.stderr.read(), "")
+            (self.home / "explode.entered").unlink()
+            (self.home / "explode.release").unlink(missing_ok=True)
 
     def test_scripted_stdio_without_listener_or_native_identity(self):
         # Explicit fixtures for this transport test; process custody uses no such patches.

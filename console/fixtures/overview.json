@@ -26,6 +26,7 @@
       "owner_label": "Console planning",
       "title": "Build the delegate console",
       "state": "running",
+      "delivered": false,
       "host": "Claude",
       "harness": "codex",
       "model": "gpt-6.1-mini",
@@ -49,7 +50,6 @@
       },
       "stuck": false,
       "answered": false,
-      "delivered": false,
       "problems": [],
       "owner": "Console planning"
     },
@@ -59,6 +59,7 @@
       "owner_label": "Console release",
       "title": "Review API boundaries",
       "state": "running",
+      "delivered": false,
       "host": "Claude",
       "harness": "claude",
       "model": "claude-sonnet-4.6",
@@ -82,7 +83,6 @@
       },
       "stuck": false,
       "answered": false,
-      "delivered": false,
       "problems": [],
       "owner": "Console release"
     },
@@ -92,6 +92,7 @@
       "owner_label": "Console release",
       "title": "Inspect slow startup",
       "state": "launching",
+      "delivered": false,
       "host": "Claude",
       "harness": "codex",
       "model": "gpt-6.1",
@@ -111,7 +112,6 @@
       },
       "stuck": false,
       "answered": false,
-      "delivered": false,
       "problems": [],
       "owner": "Console release"
     },
@@ -121,6 +121,7 @@
       "owner_label": "Console release",
       "title": "Measure command coverage",
       "state": "running",
+      "delivered": false,
       "host": "Claude",
       "harness": "codex",
       "model": "gpt-6.1-mini",
@@ -144,7 +145,6 @@
       },
       "stuck": false,
       "answered": false,
-      "delivered": false,
       "problems": [],
       "owner": "Console release"
     },
@@ -154,6 +154,7 @@
       "owner_label": "Console release",
       "title": "Check CSP and rendering",
       "state": "done",
+      "delivered": true,
       "host": "Claude",
       "harness": "claude",
       "model": "claude-sonnet-4.6",
@@ -177,7 +178,6 @@
       },
       "stuck": false,
       "answered": true,
-      "delivered": false,
       "problems": [
         "Network command denied by sandbox",
         "One verification command failed",
@@ -193,6 +193,7 @@
       "owner_label": "Console release",
       "title": "Extract token events",
       "state": "done",
+      "delivered": true,
       "host": "Claude",
       "harness": "codex",
       "model": "gpt-6.1",
@@ -216,7 +217,6 @@
       },
       "stuck": false,
       "answered": true,
-      "delivered": false,
       "problems": [],
       "owner": "Console release"
     },
@@ -226,6 +226,7 @@
       "owner_label": "Console release",
       "title": "Validate network preflight",
       "state": "failed",
+      "delivered": false,
       "host": "Claude",
       "harness": "codex",
       "model": "gpt-6.1-mini",
@@ -249,7 +250,6 @@
       },
       "stuck": false,
       "answered": false,
-      "delivered": false,
       "problems": [
         "network preflight failed"
       ],
@@ -261,6 +261,7 @@
       "owner_label": "Console release",
       "title": "Explore alternative layout",
       "state": "stopped",
+      "delivered": false,
       "host": "Codex",
       "harness": "claude",
       "model": "claude-sonnet-4.6",
@@ -284,7 +285,6 @@
       },
       "stuck": false,
       "answered": true,
-      "delivered": false,
       "problems": [],
       "owner": "Console release"
     },
@@ -294,6 +294,7 @@
       "owner_label": "Console release",
       "title": "Audit interrupted worker",
       "state": "interrupted",
+      "delivered": false,
       "host": "Codex",
       "harness": "codex",
       "model": "gpt-6.1",
@@ -317,7 +318,6 @@
       },
       "stuck": false,
       "answered": false,
-      "delivered": false,
       "problems": [],
       "owner": "Console release"
     },
@@ -327,6 +327,7 @@
       "owner_label": "Unknown \u00b7 research \u00b7 unscop",
       "title": "Inspect incomplete result",
       "state": "unknown",
+      "delivered": false,
       "host": "Unknown",
       "harness": "codex",
       "model": "gpt-6.1-mini",
@@ -350,7 +351,6 @@
       },
       "stuck": false,
       "answered": false,
-      "delivered": false,
       "problems": [],
       "owner": null
     },
@@ -360,6 +360,7 @@
       "owner_label": "Unknown \u00b7 research \u00b7 unscop",
       "title": "Document the release",
       "state": "done",
+      "delivered": true,
       "host": "Unknown",
       "harness": "claude",
       "model": "claude-sonnet-4.6",
@@ -383,7 +384,6 @@
       },
       "stuck": false,
       "answered": true,
-      "delivered": false,
       "problems": [],
       "owner": null
     },
@@ -393,6 +393,7 @@
       "owner_label": "Unknown \u00b7 research \u00b7 unscop",
       "title": "Check historical retention",
       "state": "done",
+      "delivered": true,
       "host": "Unknown",
       "harness": "codex",
       "model": "gpt-6.1",
@@ -416,7 +417,6 @@
       },
       "stuck": false,
       "answered": true,
-      "delivered": false,
       "problems": [],
       "owner": null
     }

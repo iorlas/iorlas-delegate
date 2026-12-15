@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import App from './App';
 import { api } from './api';
 import { WatchView } from './WatchView';
-import { favicon, notifyCompletion, useFleetNotifications, useTabState } from './watchSignals';
+import { favicon, notifyAttention, useFleetNotifications, useTabState } from './watchSignals';
 import sessionFixture from '../fixtures/session.json';
 import overviewFixture from '../fixtures/overview.json';
 import type { Overview, Session } from './types';
@@ -21,11 +21,11 @@ it('opens watch without navigation and Escape returns to the session', async () 
   expect(screen.queryByRole('navigation')).toBeNull();
   expect(screen.getByRole('link', { name: /Exit watch/ })).toHaveAttribute('href', `#/session/${session.session_id}`);
   expect(screen.getByLabelText('Keyboard shortcuts')).toBeVisible();
-  await waitFor(() => expect(document.title).toBe('(4) Delegate'));
+  await waitFor(() => expect(document.title).toBe('(5) Delegate'));
   fireEvent.keyDown(window, { key: 'Escape' });
   expect(location.hash).toBe(`#/session/${session.session_id}`);
 });
-it('pushes the fleet need count into the tab title and favicon', () => {
+it('pushes the fleet attention count into the tab title and favicon', () => {
   const icon = document.createElement('link'); icon.id = 'favicon'; document.head.append(icon);
   // biome-ignore lint/correctness/noComponentHookFactories: Test-local hook fixture.
   function Tab({ count }: { count: number }) { useTabState(count); return null; }
@@ -81,12 +81,18 @@ it('opts in once and notifies fleet transitions without a Watch screen', async (
   await waitFor(() => expect(delivered).toHaveBeenCalledOnce());
   fleet.rerender({ row: { ...session, last_activity_at: overview.now }, now: overview.now + 62 });
   expect(delivered).toHaveBeenCalledOnce();
-  const done = { ...session, last_activity_at: overview.now, state: 'done' as const };
-  fleet.rerender({ row: done, now: overview.now + 63 });
+  expect(delivered).toHaveBeenLastCalledWith(expect.stringContaining('Run stuck'));
+  const done = { ...session, delivered: true, last_activity_at: overview.now, ended_at: overview.now, state: 'done' as const };
+  fleet.rerender({ row: done, now: overview.now + 601 });
+  expect(delivered).toHaveBeenCalledOnce();
+  const unclaimed = { ...done, delivered: false };
+  fleet.rerender({ row: unclaimed, now: overview.now + 601 });
   await waitFor(() => expect(delivered).toHaveBeenCalledTimes(2));
-  await notifyCompletion(done); expect(delivered).toHaveBeenCalledTimes(2);
+  expect(delivered).toHaveBeenLastCalledWith(expect.stringContaining('Unclaimed result'));
+  await notifyAttention(unclaimed, `attention-done-${unclaimed.last_activity_at ?? unclaimed.created_at}`);
+  expect(delivered).toHaveBeenCalledTimes(2);
   fleet.unmount();
-  const again = renderHook(() => useFleetNotifications({ ...overview, rows: [done] }));
+  const again = renderHook(() => useFleetNotifications({ ...overview, rows: [unclaimed] }));
   expect(again.result.current.enabled).toBe(true); expect(delivered).toHaveBeenCalledTimes(2);
 });
 it('handles notification permission denial without enabling delivery', async () => {
@@ -160,7 +166,7 @@ it('freezes all evidence and clocks while disconnected and catches up on reconne
   rerender(<WatchView session={changed} now={overview.now + 60} disconnected={false}/>);
   expect(screen.getByText('New observation')).toBeVisible();
 });
-it('uses theme colors and distinct need and disconnected favicons', () => {
+it('uses theme colors and distinct attention and disconnected favicons', () => {
   const root = document.documentElement;
   root.style.setProperty('--warn', '#895500'); root.style.setProperty('--dim', '#555f6d');
   expect(decodeURIComponent(favicon('idle'))).toContain('#555f6d');

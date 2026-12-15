@@ -4,6 +4,7 @@
   "owner_label": "Console release",
   "title": "Check CSP and rendering",
   "state": "done",
+  "delivered": true,
   "host": "Claude",
   "harness": "claude",
   "model": "claude-sonnet-4.6",
@@ -28,7 +29,6 @@
   },
   "stuck": false,
   "answered": true,
-  "delivered": false,
   "problems": [
     "Network command denied by sandbox",
     "One verification command failed",

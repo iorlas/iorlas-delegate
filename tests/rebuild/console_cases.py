@@ -410,25 +410,29 @@ class Console(unittest.TestCase):
             self.assertEqual(self.request("/api/history?offset=" + query)[0], 400)
         self.assertEqual(self.request("/api/history")[0], 200)
 
-    def test_omitted_recent_failures_do_not_read_summaries(self):
+    def test_overview_retains_old_undelivered_results_without_reading_delivered_summaries(self):
         directories = [self.create(title="Finished") for _ in range(30)]
         for i, directory in enumerate(directories):
             os.utime(directory / "result.json", (NOW - i, NOW - i))
-            self.registry.update(directory, created_at=NOW - 1000 + i)
-        (directories[-1] / "state.json").write_text("bad")  # omitted corruption is not read
+            self.registry.update(directory, created_at=NOW - 1000 + i, delivered=i != 28)
+        (directories[-1] / "state.json").write_text("bad")  # omitted corruption is reported
         pending = self.create(state="unknown", title="No result")
         with (
             patch.object(self.data, "summary", wraps=self.data.summary) as read,
             patch("delegate.registry.Registry.status", autospec=True, side_effect=Registry.status) as status,
         ):
             result = self.overview()
-        expected = {directory.name for directory in directories[:10]} | {pending.name}
+        expected = {directory.name for directory in directories[:10]} | {directories[28].name, pending.name}
         self.assertEqual({r["session_id"] for r in result["rows"]}, expected)
         self.assertEqual({call.args[0]["session_id"] for call in read.call_args_list}, expected)
         self.assertEqual({call.args[1] for call in status.call_args_list}, expected)
-        self.assertEqual(result["history_omitted"], 20)
-        self.assertEqual(result["corrupt"], {})
+        self.assertEqual(result["history_omitted"], 19)
+        self.assertIn(directories[-1].name, result["corrupt"])
         self.assertNotIn("speed", result)
+        self.registry.update(directories[28], delivered=True)
+        acknowledged = self.overview()
+        self.assertNotIn(directories[28].name, {row["session_id"] for row in acknowledged["rows"]})
+        self.assertEqual(acknowledged["history_omitted"], 20)
 
     def test_launcher_resolves_once_per_group_per_response(self):
         directory = self.create()
@@ -756,6 +760,7 @@ class Console(unittest.TestCase):
     def test_100_session_poll_performance(self):
         for _ in range(100):
             directory = self.create(title="Performance fixture")
+            self.registry.update(directory, delivered=True)
             self.write_activity(directory, [command(str(i), at=NOW - i, out="output" * 50) for i in range(200)])
         start = time.perf_counter()
         self.assertEqual(len(self.overview()["rows"]), 10)

@@ -65,6 +65,7 @@ Pi readiness and access limits are documented under [Pi integration](docs/dev/in
 Clients advertising the [MCP Tasks extension](https://modelcontextprotocol.io/extensions/tasks/overview)
 receive a durable task immediately from `run` and `resume`. The host polls without model inference and
 can wake the model with the terminal answer, diagnostics and receipt. Task IDs are full session IDs;
+Stdio tool calls run concurrently; status polling stays responsive during launch probes.
 `tasks/get` survives reconnects and MCP restarts, and `tasks/cancel` uses the same identity-validated stop path.
 Terminal results stay outstanding until a terminal `tasks/get` or single-session `sessions` read
 records `delivered` in `state.json`. Lists mark outstanding results, including older runs, without acknowledging them.
