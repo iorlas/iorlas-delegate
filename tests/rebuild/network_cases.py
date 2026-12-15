@@ -15,15 +15,14 @@ import socket
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
-from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import override
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
+from hermetic import wait_for
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
 from delegate.process import invoke
@@ -50,16 +49,6 @@ def install_fake_claude(home: Path, scenario: str = "stall"):
     )
     binary.chmod(0o700)
     return binary
-
-
-def wait_for[T](fn: Callable[[], T | None]) -> T:
-    deadline = time.monotonic() + 60
-    while time.monotonic() < deadline:
-        value = fn()
-        if value:
-            return value
-        time.sleep(0.03)
-    raise AssertionError("condition timed out")
 
 
 class LoopbackTests(unittest.TestCase):

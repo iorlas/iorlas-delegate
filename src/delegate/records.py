@@ -282,6 +282,7 @@ class Reply(TypedDict, total=False):
     createdAt: str
     lastUpdatedAt: str
     ttlMs: int | None
+    cacheScope: str
     pollIntervalMs: int
     result: Reply
     error: RPCError

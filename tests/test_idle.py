@@ -2,16 +2,19 @@
 
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from typing import override
 from unittest.mock import patch
 
 import any_agent as agent
-import hermetic  # noqa: F401
+from hermetic import wait_for
+from rebuild.stdio_fixture import run, start
 
 from delegate import console, harnesses, worker
 from delegate.process import invoke
@@ -78,6 +81,18 @@ class Idle(unittest.TestCase):
                 self.assertIn(message, Server().task(directory.name)["error"]["message"])
                 self.assertIn(message, console.Data(registry).row(registry.status(directory.name))["problems"])
 
+    def test_sigterm_exits_while_run_is_blocked(self):
+        proc = start(self.home, self.addCleanup)
+        run(proc, 1, "blocked")
+        wait_for((self.home / "blocked.entered").exists)
+        before = time.monotonic()
+        proc.send_signal(signal.SIGTERM)
+        wait_for(lambda: proc.poll() is not None, seconds=5)
+        elapsed = time.monotonic() - before
+        self.assertEqual(proc.returncode, 0)
+        self.assertFalse((self.home / "blocked.release").exists())
+        print(f"stdio SIGTERM during blocked run: {elapsed:.3f} s", file=sys.stderr)
+
     def test_real_stdio_hung_session(self):
         self.fake("stall")
         # Inject only the test deadline into the detached supervisor; native spawn/registration/stopping remain real.
@@ -119,7 +134,6 @@ with patch('delegate.worker.spawn', side_effect=launch), patch('delegate.web.Man
                 "method": "tools/call",
                 "params": {"name": "run", "arguments": {"brief": "do work", "role": "scout", "model": "claude:fake"}},
             },
-            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "sessions", "arguments": {}}},
         ]
         proc = invoke(
             subprocess.run,
@@ -131,14 +145,25 @@ with patch('delegate.worker.spawn', side_effect=launch), patch('delegate.web.Man
             env=dict(os.environ, PYTHONPATH=str(ROOT / "src")),
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        replies = [json.loads(line) for line in proc.stdout.splitlines()]
-        launched = replies[1]["result"]
+        replies = {reply["id"]: reply for line in proc.stdout.splitlines() if (reply := json.loads(line))}
+        launched = replies[2]["result"]
         self.assertFalse(launched["isError"], launched)
         session = launched["_meta"]["delegate/files"][0]["session"]
         result = Registry().read(Registry().path(session), "result.json")
         self.assertEqual(result["state"], "failed")
         self.assertIn("hung: no activity for ", launched["content"][0]["text"])
-        self.assertIn("hung", replies[2]["result"]["content"][0]["text"])
+        # A dependent status query starts only after run has answered; responses may arrive out of order.
+        status = invoke(
+            subprocess.run,
+            [sys.executable, "-B", "-c", bootstrap],
+            input=json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "sessions"}}) + "\n",
+            text=True,
+            capture_output=True,
+            timeout=20,
+            env=dict(os.environ, PYTHONPATH=str(ROOT / "src")),
+        )
+        self.assertEqual(status.returncode, 0, status.stderr)
+        self.assertIn("hung", json.loads(status.stdout)["result"]["content"][0]["text"])
         outcome = result["outcome"]
         if outcome is None:
             self.fail("missing hung outcome")

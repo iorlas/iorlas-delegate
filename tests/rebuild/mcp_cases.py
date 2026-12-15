@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -17,6 +18,7 @@ from uuid import UUID
 
 import any_agent as agent
 from any_agent.readiness import Readiness
+from hermetic import wait_for
 from stream_proc import ProcessObservation
 from verb_cli.testing import assert_help_tree
 
@@ -27,6 +29,7 @@ from delegate.records import ProcessIdentity, Session
 from delegate.registry import Record, Registry, Request, owner_label
 from delegate.server import VERBS, Server, describe
 from delegate.task_status import task_message
+from rebuild.stdio_fixture import receive, run, send, start
 
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "fixture"}
@@ -143,6 +146,12 @@ class MCP(unittest.TestCase):
 
     def test_july_discovery_and_per_request_opt_in(self):
         found = self.server.handle({"method": "server/discover"})
+        self.assertEqual((found["ttlMs"], found["cacheScope"]), (0, "private"))
+        for version in ("2026-07-28", "2025-11-25", None):
+            meta = {"io.modelcontextprotocol/protocolVersion": version} if version else {}
+            listed = self.server.handle({"method": "tools/list", "params": {"_meta": meta}})
+            self.assertEqual("ttlMs" in listed, version == "2026-07-28")
+            self.assertEqual("cacheScope" in listed, version == "2026-07-28")
         self.assertEqual(found["supportedVersions"], ["2026-07-28", "2025-11-25"])
         self.assertEqual(found["capabilities"]["extensions"], {"io.modelcontextprotocol/tasks": {}})
         params = {"name": "run", "arguments": {"role": "scout", "brief": "go"}}
@@ -645,6 +654,70 @@ class MCP(unittest.TestCase):
         result = self.server.call("sessions", {})
         self.assertNotIn(str(transcript), result["content"][0]["text"])
         self.assertEqual(result["_meta"]["delegate/files"][0]["transcript"]["path"], str(transcript))
+
+    def test_stdio_concurrency_and_eof_drain(self):
+        _, directory = self.create()
+        proc = start(self.home, self.addCleanup, trace=True)
+        if not (proc.stdin and proc.stdout and proc.stderr):
+            raise AssertionError("missing subprocess pipe")
+        run(proc, "secret-first", "first")
+        wait_for((self.home / "first.entered").exists)
+        run(proc, 2, "second")
+        wait_for((self.home / "second.entered").exists)
+        before = time.monotonic()
+        send(
+            proc,
+            3,
+            "tasks/get",
+            {
+                "taskId": directory.name,
+                "_meta": {
+                    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                    "io.modelcontextprotocol/clientCapabilities": {"extensions": {"io.modelcontextprotocol/tasks": {}}},
+                },
+            },
+        )
+        reply = receive(proc)
+        elapsed = (time.monotonic() - before) * 1000
+        self.assertEqual((reply["id"], reply["result"]["status"]), (3, "completed"))
+        print(f"stdio tasks/get during two blocked runs: {elapsed:.1f} ms", file=sys.stderr)
+        self.assertFalse((self.home / "first.release").exists())
+        send(proc, 4, "tasks/cancel", {"taskId": directory.name})
+        self.assertEqual(receive(proc)["id"], 4)
+        proc.stdin.close()
+        (self.home / "second.release").touch()
+        self.assertEqual(receive(proc)["id"], 2)
+        self.assertIsNone(proc.poll())
+        (self.home / "first.release").touch()
+        self.assertEqual(receive(proc)["id"], "secret-first")
+        self.assertEqual(proc.wait(timeout=5), 0)
+        self.assertEqual(proc.stdout.read(), "")
+        lines = proc.stderr.read().splitlines()
+        self.assertEqual(len(lines), 4)
+        self.assertIn("status=completed", " ".join(lines))
+        for secret in (directory.name, "secret-first", str(self.home), "arguments", "brief"):
+            self.assertNotIn(secret, " ".join(lines))
+        self.assertIn("protocol=2026-07-28 tasks=True", " ".join(lines))
+        for line in lines:
+            self.assertRegex(line, r"id=[0-9a-f]{12} elapsedMs=[0-9.]+ protocol=(2025-11-25|2026-07-28) tasks=(True|False)")
+
+    def test_stdio_worker_errors_and_bounded_shutdown(self):
+        for drain in (False, True):
+            proc = start(self.home, self.addCleanup, drain=drain)
+            if not (proc.stdin and proc.stdout and proc.stderr):
+                raise AssertionError("missing subprocess pipe")
+            run(proc, 7, "explode")
+            wait_for((self.home / "explode.entered").exists)
+            proc.stdin.close()
+            if not drain:
+                (self.home / "explode.release").touch()
+            reply = receive(proc)
+            self.assertEqual((reply["id"], reply["error"]["code"]), (7, -32603))
+            self.assertEqual(proc.wait(timeout=5), 0)
+            self.assertEqual(proc.stdout.read(), "")
+            self.assertEqual(proc.stderr.read(), "")
+            (self.home / "explode.entered").unlink()
+            (self.home / "explode.release").unlink(missing_ok=True)
 
     def test_scripted_stdio_without_listener_or_native_identity(self):
         # Explicit fixtures for this transport test; process custody uses no such patches.

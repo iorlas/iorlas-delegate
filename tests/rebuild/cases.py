@@ -7,9 +7,7 @@ import os
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
-from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import override
@@ -19,6 +17,7 @@ import any_agent as agent
 from any_agent import events
 from any_agent.procs import Worker
 from any_agent.testing import FakeRun
+from hermetic import wait_for
 from stream_proc import ProcessObservation, inspect_process
 
 from delegate import git, policy
@@ -28,16 +27,6 @@ from delegate.worker import ActivitySink, attempt_result, execute, spawn, stop
 
 ROOT = Path(__file__).resolve().parents[2]
 FAKE = ROOT / "tests/fakes/fake_agent.py"
-
-
-def wait_for[T](fn: Callable[[], T | None], seconds: float = 15) -> T:
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        value = fn()
-        if value:
-            return value
-        time.sleep(0.03)
-    raise AssertionError("condition not reached")
 
 
 class Core(unittest.TestCase):

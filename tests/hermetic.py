@@ -8,7 +8,9 @@ import shutil
 import sys
 import sysconfig
 import tempfile
+import time
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
 
@@ -68,3 +70,13 @@ if not getattr(sys, "_delegate_hermetic", False):
             shutil.rmtree(d, ignore_errors=True)
 
     patch.object(unittest.TestCase, "run", run).start()
+
+
+def wait_for[T](fn: Callable[[], T | None], seconds: float = 60) -> T:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        value = fn()
+        if value:
+            return value
+        time.sleep(0.03)
+    raise AssertionError("condition not reached")
