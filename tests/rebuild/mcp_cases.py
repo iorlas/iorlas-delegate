@@ -209,13 +209,13 @@ class MCP(unittest.TestCase):
                 self.assertIn("failure text", task["error"]["message"])
                 self.assertNotIn("result", task)
             elif status == "cancelled":
-                self.assertRegex(task["statusMessage"], r"^session · think · model · cancelled · \d+s$")
+                self.assertRegex(task["statusMessage"].splitlines()[0], r"^⏹ session · think · model · cancelled · \d+s$")
                 self.assertNotIn("ANSWER", task["statusMessage"])
                 self.assertNotIn("failure text", task["statusMessage"])
                 self.assertNotIn("/x/", task["statusMessage"])
                 self.assertIn("ANSWER ANSWER", task["result"]["content"][0]["text"])
             elif status == "working":
-                self.assertRegex(task["statusMessage"], rf"^session · think · model · {state} · ")
+                self.assertRegex(task["statusMessage"].splitlines()[0], rf"^\S+ session · think · model · {state} · ")
                 self.assertNotIn("result", task)
         for ident in (directory.name[:8], "missing"):
             with self.assertRaises((ValueError, FileNotFoundError)):

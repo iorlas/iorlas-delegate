@@ -159,7 +159,10 @@ and the [Tasks extension](https://modelcontextprotocol.io/extensions/tasks/overv
 `tasks/get` projects registry state: queued/running/unknown are working, done is completed,
 failed/interrupted are failed with an error, stopped is cancelled. Terminal completion embeds
 the closing answer and receipts; cancellation calls the existing stop path, skipping already terminal tasks.
-Every poll supplies a bounded title-first `statusMessage` using the cached activity summary, never worker diagnostics.
+Every poll supplies a `statusMessage` capped at 500 characters: a state glyph and title/role/model/state/time line
+(up to 120 characters, with cached command count and last command when running), the saved brief preview, and up to
+three latest output lines (result summary tail for terminal tasks). Text is cleaned and secret-redacted before truncation.
+Activity fields share the existing mtime/size summary cache; the brief preview is saved at creation, without extra poll reads.
 Terminal elapsed time is frozen; activity advances `lastUpdatedAt`. Unknown task IDs return invalid params (-32602).
 Cancelled diagnostics remain in the result payload. No notification cursors are needed.
 The stdio reader dispatches tool calls to eight workers and cancellation to a separate lane; writes are serialized.
