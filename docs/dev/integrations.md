@@ -166,11 +166,8 @@ includes tool errors in completed tasks and forbids failed for non-JSON-RPC erro
 likewise reserves failed for JSON-RPC errors. Worker failures are tool outcomes, not server protocol failures.
 Their status messages retain the failure glyph and text. Terminal completion embeds
 the closing answer and receipts; cancellation calls the existing stop path, skipping already terminal tasks.
-Every poll supplies a `statusMessage` capped at 300 characters, parts joined by ` ┃ ` (Claude Code folds every break character into a space in /tasks: LF, CR, VT, FF, U+0085, U+2028, U+2029 and `<br>` tested 2026-12-15; text only wraps by width): a state glyph and title/role/model/state/time line
-(up to 120 characters, with cached command count and last command when running), a 40-character brief preview, and the
-latest output line (result summary tail for terminal tasks). Text is cleaned and secret-redacted before truncation.
-Activity fields share the existing mtime/size summary cache; the brief preview is saved at creation, without extra poll reads.
-Terminal elapsed time is frozen; activity advances `lastUpdatedAt`. Unknown task IDs return invalid params (-32602).
+Every poll supplies a `statusMessage` in the [Headline format](#headline-status-format).
+Activity advances `lastUpdatedAt`. Unknown task IDs return invalid params (-32602).
 Cancelled diagnostics remain in the result payload. No notification cursors are needed.
 The stdio reader dispatches tool calls to eight workers and cancellation to a separate lane; writes are serialized.
 EOF drains calls for up to 600 seconds, then answers unfinished requests with an internal error.
@@ -196,6 +193,36 @@ Active sessions qualify after ten minutes without activity, capped at 90% of the
 (first-event limit while launching). Provider queues never qualify. `DELEGATE_STUCK_AFTER_S` overrides
 this diagnostic threshold. Activity-file mtime falls back to start/creation time; long tool calls can appear stuck.
 This observation never stops a worker or changes its task status.
+
+### Headline status format
+
+`{glyph} {role}{title} · {what} · {time}[ · {cmds}][ · {gate}][ · {tokens}] · {model}[ ┃ → {say}]`
+
+Status text is cleaned and secret-redacted before truncation, with a final 300-character cap.
+Claude Code folds line breaks into spaces in /tasks, so the headline is one line; text wraps by width.
+The state glyph is ✅ for done (⚠️ for a build whose receipt disposition is rejected), ⏹ for stopped or stopping,
+❌ for failed/interrupted, ⚠️ for stuck, ▶ for running, and ⏳ for queued, launching, verifying or unknown.
+Role markers are 🔭 scout, 🔨 build and 🧠 think, held in one table for replacement if a host cannot render them.
+The title is capped at 40 characters, falling back to the saved brief preview, then the first eight session-id characters.
+
+The 50-character `what` clause reports queued (optionally `, provider busy N/M`, without the provider name), launching,
+stopping, verifying, done, cancelled, `failed: {label}` or unknown. Running without open activity says `thinking`.
+Otherwise it shows `{verb}: {command}`, appending its open duration after 60 seconds.
+Stuck shows `quiet Nm`, adding ` in: {command}` when activity is open; a long command can appear quiet.
+Commands use the executable basename plus arguments, capped at 32 characters; tools use the argument basename.
+Verbs classify testing, checking, editing, searching, reading and building commands; the fallback is running.
+Read tools say reading; edit/write/multiedit/apply_patch say editing; grep/glob/search/ls say searching;
+web/webfetch/websearch say browsing; other tools say `using {name}`.
+
+The newest command/tool whose latest record per scoped id is still running supplies current activity.
+It comes from complete activity records, retaining tool names, through the shared mtime/size summary cache.
+Counts show finished commands and nonzero failures (`23 cmds, 2 failed`), omitted when no commands finished.
+Terminal builds with receipts add `gate {disposition}, N files` from candidate changes.
+Terminal token counts use compact input/output (`1.2M in/18k out`), omitted when both are unknown.
+Time is seconds below a minute, minutes below an hour, then `1h05m`; terminal time freezes at completion.
+Model aliases are preferred, otherwise the last slash-delimited segment is used, capped at 16 characters.
+The optional 90-character say clause uses the latest worker message's last line while live, or the answer's first
+non-empty line with leading Markdown markers stripped when terminal. Stopped/stopping tasks omit it.
 
 ## Console integration
 

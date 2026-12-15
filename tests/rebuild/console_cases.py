@@ -746,7 +746,7 @@ class Console(unittest.TestCase):
     def test_activity_summary_cache_invalidates_on_mtime_and_size(self):
         directory = self.create()
         self.write_activity(directory, [command("one")])
-        with patch("delegate.console.activity", wraps=console.activity) as reading:
+        with patch("delegate.console.complete_records", wraps=console.complete_records) as reading:
             self.overview()
             self.overview()
             self.assertEqual(reading.call_count, 1)

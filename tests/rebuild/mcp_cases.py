@@ -221,12 +221,12 @@ class MCP(unittest.TestCase):
                     self.assertIn(part, text)
                 self.assertEqual("full answer:" in text, state == "done")
             elif status == "cancelled":
-                self.assertRegex(task["statusMessage"].split(" ┃ ")[0], r"^⏹ session · think · model · cancelled · \d+s$")
+                self.assertRegex(task["statusMessage"].split(" ┃ ")[0], r"^⏹ 🧠 session · cancelled · \d+s · model$")
                 for part in ("ANSWER", "failure text", "/x/"):
                     self.assertNotIn(part, task["statusMessage"])
                 self.assertIn("ANSWER ANSWER", task["result"]["content"][0]["text"])
             elif status == "working":
-                self.assertRegex(task["statusMessage"].split(" ┃ ")[0], rf"^\S+ session · think · model · {state} · ")
+                self.assertRegex(task["statusMessage"].split(" ┃ ")[0], rf"^\S+ 🧠 session · {state} · \d+s · model$")
                 self.assertNotIn("result", task)
         for ident in (directory.name[:8], "missing"):
             with self.assertRaises((ValueError, FileNotFoundError)):
@@ -312,11 +312,11 @@ class MCP(unittest.TestCase):
         item = {"k": "command", "s": "finished", "at": 200, "t": "private command", "x": 0}
         (directory / "activity.jsonl").write_text(json.dumps(item) + "\n")
         console.activity_summary.cache_clear()
-        with patch("delegate.console.activity", wraps=console.activity) as read:
+        with patch("delegate.console.complete_records", wraps=console.complete_records) as read:
             first = self.server.task(directory.name)
             self.assertEqual(self.server.task(directory.name)["statusMessage"], first["statusMessage"])
             read.assert_called_once()
-            self.assertIn("running · 1 commands ·", first["statusMessage"])
+            self.assertRegex(first["statusMessage"], r" · thinking · .* · 1 cmds · model$")
 
     def test_assignment_survives_resume_without_result(self):
         for role in ("scout", "think", "build"):
