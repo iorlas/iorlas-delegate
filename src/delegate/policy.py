@@ -3,21 +3,20 @@
 import os
 import posixpath
 import re
+import runpy
 import subprocess
 import sys
 from pathlib import Path
-from typing import TypedDict
 
 if __package__ in (None, ""):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    __import__("delegate")
+    runpy.run_path(str(Path(__file__).with_name("_bootstrap.py")))
 
 import any_agent as agent
-from any_agent.policy_hook import HookCall, PolicyHook, deny, hook_input
+from any_agent.policy_hook import HookCall
 from any_shell_policy import git_write, parse, read_only_check, shell_text
 from stream_proc import stop_pid
 
-from delegate import policy_blocks
+from delegate import harnesses, policy_blocks
 from delegate.harnesses import AUTH_FILE_RE, INSTRUCTION_FILES
 from delegate.process import invoke
 from delegate.registry import Request
@@ -28,8 +27,6 @@ SECRET_RE = re.compile(
     r"\.ssh\b|\.gnupg\b|\.aws\b|\.azure\b|\.config/gh\b|\.docker/config\.json|\.netrc\b|\.git-credentials\b|"
     rf"{AUTH_FILE_RE}|Library/Keychains|(?<![\w.-])\.env(?:\.(?!(?:example|sample|template|dist)\b)[\w-]+)?(?![\w.-])"
 )
-
-CODEX_HOOK_FLAG = "--codex"
 
 READ_ONLY_HELP = (
     "this step is read-only: use cat, rg, jq, head/tail, ls, wc, sort, diff, print-only sed, "
@@ -52,14 +49,14 @@ def _secret_arguments(text: str) -> str | None:
     cwd = ""
     for command in parse(text) or []:
         for word in command.path_arguments:
-            if hit := _secret_path(word, cwd):
+            if hit := secret_path(word, cwd):
                 return hit
         if command.name == "cd" and len(command.words) == 2:
             cwd = posixpath.normpath(posixpath.join(cwd, command.words[1]))
     return None
 
 
-def _secret_path(word: str, cwd: str) -> str | None:
+def secret_path(word: str, cwd: str) -> str | None:
     path = word.partition("=")[2] if word.startswith("-") and "=" in word else word
     path = path.replace("${HOME}/", "$HOME/")
     if any(c in path for c in "\n\r\t'\"(){};") or (" " in path and not path.startswith(("/", "~/", "$HOME/"))):
@@ -118,7 +115,7 @@ RULES = (
 
 def problem(call: HookCall, read_only: bool, hook: bool = False) -> agent.Outcome | None:
     """Only pre-execution hooks can check process ownership and recoverably deny writes."""
-    hit = secret_hit(call.command) if call.tool == "shell" else next((hit for path in call.paths if (hit := _secret_path(path, ""))), None)
+    hit = secret_hit(call.command) if call.tool == "shell" else next((hit for path in call.paths if (hit := secret_path(path, ""))), None)
     if hit:
         return agent.Outcome("read_only" if read_only else "secrets", hit, "ours")
     if call.tool == "shell":
@@ -150,7 +147,7 @@ def stream_policy(event: object, read_only: bool = False, findings: list[str] | 
         for detail in details:
             record_finding(findings, detail)
     if isinstance(event, (agent.events.Tool, agent.events.ToolEnd)):
-        if hit := next((hit for path in event.paths if (hit := _secret_path(path, ""))), None):
+        if hit := next((hit for path in event.paths if (hit := secret_path(path, ""))), None):
             return agent.Outcome("read_only" if read_only else "secrets", hit, "ours")
         if read_only and event.name in ("edit", "write"):
             record_finding(findings, "reported file edit in read-only role")
@@ -217,81 +214,18 @@ def brief_instruction(brief: str) -> str:
     )
 
 
-class Extras(TypedDict, total=False):
-    access_policy: agent.AccessPolicy
-    read_roots: tuple[str, ...]
+def inputs(request: Request) -> harnesses.Extras:
+    return harnesses.ADAPTERS[request.harness].options(request)
 
 
-def inputs(request: Request) -> Extras:
-    if request.harness == "pi":
-        return {"access_policy": agent.PiAccess(trust_project=False)}
-    if request.harness == "codex":
-        return {
-            "access_policy": agent.CodexAccess(
-                sandbox=agent.CodexSandbox(request.sandbox),
-                approval=agent.CodexApproval.NEVER,
-                ignore_user_config=True,
-                ignore_rules=True,
-                skip_git_repo_check=True,
-                compaction_token_limit=250_000,
-                network=False if request.sandbox == "workspace-write" else None,
-                policy_hook=PolicyHook(
-                    command=(sys.executable, str(Path(__file__).resolve()), CODEX_HOOK_FLAG, *(() if request.write else ("--read-only",))),
-                    on_failure="block",
-                ),
-            ),
-        }
-    if request.harness == "claude":
-        return {
-            "access_policy": agent.ClaudeAccess(
-                policy_hook=PolicyHook(
-                    command=(sys.executable, str(Path(__file__).resolve()), *(() if request.write else ("--read-only",)))
-                )
-            ),
-            "read_roots": (str(Path(request.brief).resolve().parent),),
-        }
-    return {}
+FILTERS = harnesses.Filters(policy_blocks.record, secret_hit, foreign_process, secret_path, problem)
 
 
-def codex_problem(raw: str, read_only: bool) -> str | None:
-    """Deny proven mutations before execution; unclassified commands remain observable."""
-    call = hook_input(raw)
-    if call.tool == "shell":
-        if why := secret_hit(call.command) or foreign_process(call.command) or git_write(call.command):
-            return why
-        check = read_only_check(call.command) if read_only else None
-        return check.detail if check and check.kind == "fatal" else None
-    if call.name in ("edit", "write") and read_only:
-        return "read-only step"
-    return next((hit for path in call.paths if (hit := _secret_path(path, ""))), None)
-
-
-def codex_main() -> int:
-    try:
-        raw = sys.stdin.read()
-        why = codex_problem(raw, "--read-only" in sys.argv)
-    except Exception:
-        print("invalid hook input or policy failure", file=sys.stderr)
-        return 1
-    if why:
-        policy_blocks.record(raw, "read_only" if "--read-only" in sys.argv else "policy")
-        print(deny("blocked by delegate: " + why))
-    return 0
-
-
-def main():
-    if CODEX_HOOK_FLAG in sys.argv:
-        return codex_main()
-    raw = ""
-    try:
-        raw = sys.stdin.read()
-        why = problem(hook_input(raw), "--read-only" in sys.argv, hook=True)
-    except (ValueError, TypeError, AttributeError):
-        why = agent.Outcome("policy", "invalid hook input", "ours")
-    if why:
-        policy_blocks.record(raw, why.reason)
-        print(deny("blocked by delegate: " + ("secret path: " if why.reason == "secrets" else "") + why.detail))
-    return 0
+def main() -> int:
+    for adapter in harnesses.ADAPTERS.values():
+        if adapter.hook is not None and adapter.hook_flag in sys.argv:
+            return adapter.hook(FILTERS)
+    return next(adapter.hook for adapter in harnesses.ADAPTERS.values() if adapter.hook and not adapter.hook_flag)(FILTERS)
 
 
 if __name__ == "__main__":

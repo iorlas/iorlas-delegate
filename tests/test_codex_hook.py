@@ -13,6 +13,7 @@ import any_agent as agent
 import hermetic  # noqa: F401
 
 from delegate import policy, routing
+from delegate.harness import codex
 from delegate.process import invoke
 from delegate.registry import Request
 
@@ -45,21 +46,21 @@ class CodexHook(unittest.TestCase):
 
     def test_only_proven_writes_block(self):
         for command in ("rg foo .", "git log -1", "python3 -c 'print(42)'", "node -v"):
-            self.assertIsNone(policy.codex_problem(payload(command), True))
+            self.assertIsNone(codex.hook_problem(payload(command), True, policy.FILTERS))
         for command in ("touch x", "echo a > x", "git commit -m x", "kill 123", "python3 -V; touch x"):
-            self.assertIsNotNone(policy.codex_problem(payload(command), True))
+            self.assertIsNotNone(codex.hook_problem(payload(command), True, policy.FILTERS))
         self.assertEqual(self.entry(payload("python3 -c 'print(42)' ")).stdout, "")
 
     def test_build_keeps_shared_rules_and_permits_project_writes(self):
         for command in ("touch x", "echo a > x"):
-            self.assertIsNone(policy.codex_problem(payload(command), False))
+            self.assertIsNone(codex.hook_problem(payload(command), False, policy.FILTERS))
         for command in ("git commit -m x", "kill 123", "cat " + "/work/" + ".e" + "nv"):
-            self.assertIsNotNone(policy.codex_problem(payload(command), False))
+            self.assertIsNotNone(codex.hook_problem(payload(command), False, policy.FILTERS))
         for fixture in FIXTURES.glob("*patch.json"):
-            self.assertIsNone(policy.codex_problem(fixture.read_text(), False))
+            self.assertIsNone(codex.hook_problem(fixture.read_text(), False, policy.FILTERS))
         for operation in ("Add File", "Update File", "Delete File", "Move to"):
             raw = payload(f"*** Begin Patch\n*** {operation}: /work/" + ".e" + "nv\n*** End Patch", "apply_patch")
-            self.assertIsNotNone(policy.codex_problem(raw, False))
+            self.assertIsNotNone(codex.hook_problem(raw, False, policy.FILTERS))
 
     def test_failures_exit_nonzero(self):
         for raw in ("{", "[]", "{}", payload(None), payload("patch", "apply_patch", tool_target_is_remote=True)):
@@ -69,9 +70,9 @@ class CodexHook(unittest.TestCase):
         with (
             patch.object(sys, "stdin", io.StringIO(payload("ls"))),
             patch.object(sys, "argv", ["hook", "--codex"]),
-            patch("delegate.policy.hook_input", side_effect=RuntimeError("broken")),
+            patch("delegate.harness.codex.hook_input", side_effect=RuntimeError("broken")),
         ):
-            self.assertNotEqual(policy.codex_main(), 0)
+            self.assertNotEqual(codex.hook_main(policy.FILTERS), 0)
 
     def test_roles_and_resumes_keep_hook_and_sandbox(self):
         for role in routing.ROLES:

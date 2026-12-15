@@ -13,13 +13,13 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal, Unpack, cast
 
-from any_agent import Summary, Usage, host_conversation, sum_usage
+from any_agent import Summary, Usage, sum_usage
 from app_dirs import data_dir
 from atomic_io import atomic_write_json, atomic_write_text
 from process_lock import ProcessLock
 from stream_proc import OwnedProcess, inspect_process, observe_owned
 
-from . import harnesses
+from . import harnesses, hosts
 from .jsonl import complete_records
 from .records import ProcessIdentity, Record, Session, Tokens, verification_record
 
@@ -120,11 +120,9 @@ def observation(raw: ProcessIdentity | None) -> str:
 class Registry:
     def __init__(self, parent: str | None = None) -> None:
         self.root = Path(os.environ.get("DELEGATE_DATA_DIR") or data_dir("delegate")).resolve()
-        host = host_conversation(os.environ)
-        self.host = os.environ.get("DELEGATE_HOST_KIND") or (host.kind.title() if host else "Unknown")
-        self.parent = component(
-            parent if parent is not None else os.environ.get("DELEGATE_PARENT_ID") or (host.parent_id if host else "unscoped")
-        )
+        host = hosts.detect(os.environ)
+        self.host = host.kind if host else "Unknown"
+        self.parent = component(parent if parent is not None else host.parent_id if host else "unscoped")
         self.base = self.root / "sessions" / self.parent
 
     def safe(self, path: Path) -> Path:
@@ -154,7 +152,7 @@ class Registry:
         return ProcessLock.acquire_exclusive(self.file(directory, "state.lock"), timeout=5)
 
     def create(self, request: Request) -> Path:
-        if request.harness not in harnesses.ADAPTERS:
+        if not harnesses.ADAPTERS.get(request.harness):
             raise ValueError("unknown harness")
         if request.timeout < 0 or request.activity_cap < 0:
             raise ValueError("negative limit")
@@ -172,7 +170,7 @@ class Registry:
                 "session_id": directory.name,
                 "attempt_id": uuid.uuid4().hex,
                 "parent_id": self.parent,
-                "host_session_id": os.environ.get("CLAUDE_CODE_HOST_SESSION_ID"),
+                "host_session_id": (host.host_session_id if (host := hosts.detect(os.environ)) else None),
                 "host": self.host,
                 "state": "launching",
                 "sandbox": harnesses.ADAPTERS[request.harness].access(request.write, request.sandbox)[1],

@@ -2,14 +2,13 @@
 
 import os
 
-from any_agent import host_conversation
-
+from .hosts import conversation
 from .records import Session
 
 
 def launcher_name(row: Session) -> str | None:
     try:
-        host = host_conversation(os.environ, row.get("host", "").lower(), row.get("parent_id", ""))
+        host = conversation(os.environ, row.get("host", "").lower(), row.get("parent_id", ""))
         return host.title if host else None
     except (OSError, ValueError):
         return None

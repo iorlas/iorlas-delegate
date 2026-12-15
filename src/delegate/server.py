@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import runpy
 import signal
 import sys
 import tempfile
@@ -15,7 +16,7 @@ from pathlib import Path
 
 # Direct script registration works without PYTHONPATH or an installed package.
 if __package__ in (None, ""):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    runpy.run_path(str(Path(__file__).with_name("_bootstrap.py")))
 
 from any_agent.version import HarnessVersion, harness_version
 

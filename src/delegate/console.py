@@ -80,7 +80,7 @@ def number(value: object) -> float:
 
 @lru_cache(maxsize=512)
 def rollout(kind: str, path: Path, signature: tuple[int, int]) -> tuple[RolloutTurn, ...]:
-    return harnesses.ADAPTERS[kind].cli(env={}).turns(path)
+    return harnesses.ADAPTERS[kind].make({}).turns(path)
 
 
 def turns(row: Session) -> tuple[RolloutTurn, ...]:

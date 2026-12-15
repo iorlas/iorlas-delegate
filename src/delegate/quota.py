@@ -10,9 +10,9 @@ DAYS = 3
 
 def snapshot() -> dict[str, Reading]:
     found: dict[str, Reading] = {}
-    for cli in dict.fromkeys(adapter.cli for adapter in ADAPTERS.values()):
+    for adapter in ADAPTERS.values():
         try:
-            readings = cli(env=os.environ).quota(os.environ, DAYS)
+            readings = adapter.make(os.environ).quota(os.environ, DAYS)
         except OSError:
             continue
         for reading in readings:
@@ -22,4 +22,4 @@ def snapshot() -> dict[str, Reading]:
                     "reached": reading.reached,
                     "windows": [{"label": w.label, "used": w.used_percent, "resets_at": w.resets_at} for w in reading.windows],
                 }
-    return found
+    return dict(sorted(found.items()))

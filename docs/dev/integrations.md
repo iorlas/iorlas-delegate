@@ -44,6 +44,23 @@ All shelf sources share the immutable
 process-lock 0.7.0, stream-proc 0.20.1 and any-shell-policy 0.2.2, keeping workspace dependency sources coherent.
 Any-agent's `run` uses `harness.limits` from `Limits.for_harness`; results, tasks and console retain the hung detail, while sessions lists `hung`.
 
+## Composition boundaries
+
+`harnesses` discovers every module in `delegate.harness` through pkgutil/importlib and joins its `ADAPTER`.
+Each adapter owns construction (including provider profiles), access options, sandbox mapping, hook handling,
+readiness exceptions, disposable-root naming and protection metadata. `Adapter.cli` implements any-agent's `Harness` protocol.
+Protection metadata is aggregated once; instruction filenames sort alphabetically so AGENTS.md retains precedence.
+`catalog.py` owns alias/model data and default tier order; adapters reference its model records and routing remains a generic engine.
+Quota probes use every adapter's factory so provider profiles apply.
+
+`hosts` discovers each module's `HOST`. Native host adapters reuse any-agent's `host_conversation` identity/title lookup.
+A detected host without its session ID raises before a registry is created: Claude markers require CLAUDE_CODE_SESSION_ID;
+Codex markers require CODEX_THREAD_ID. With no host markers, the tested standalone behavior remains Unknown/unscoped.
+Supervisors receive DELEGATE_PARENT_ID, DELEGATE_HOST_KIND and optional DELEGATE_HOST_SESSION_ID to retain the original
+scope after environment scrubbing; registry and worker code never interpret vendor variables.
+The plugin distribution manifest path belongs to `packaging.MANIFEST`, independent of worker harnesses.
+Direct server and hook launches run the same adjacent `_bootstrap.py` before importing the package.
+
 ## Project instructions
 
 AGENTS.md is the single instruction file. CLAUDE.md contains only `@AGENTS.md`, importing that source without duplicating its text.

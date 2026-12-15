@@ -20,7 +20,7 @@ from any_agent.activity import Timeline
 from any_agent.procs import Worker
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
-from . import evidence, git, harnesses, limits, policy, policy_blocks, routing, verification
+from . import evidence, git, harnesses, hosts, limits, policy, policy_blocks, routing, verification
 from .activity import ActivitySink
 from .attempt import attempt_result, model_effort
 from .environment import without_launcher_env, worker_env
@@ -36,6 +36,9 @@ def spawn(request: Request) -> str:
     env["DELEGATE_DATA_DIR"] = str(registry.root)
     env["DELEGATE_PARENT_ID"] = registry.parent
     env["DELEGATE_HOST_KIND"] = registry.host
+    host = hosts.detect(os.environ)
+    if host and host.host_session_id:
+        env["DELEGATE_HOST_SESSION_ID"] = host.host_session_id
     env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
     try:
         with _MUTEX, registry.lock(directory):
@@ -239,7 +242,9 @@ def execute(directory: Path) -> None:
                 result = Session(state="stopped", stops=[], persistence_errors=[], problems=[])
                 break
             if not request.harness_root:
-                request = replace(request, harness_root=str(directory / ("opencode-" + state["attempt_id"])))
+                request = replace(
+                    request, harness_root=str(directory / (harnesses.ADAPTERS[request.harness].root_prefix + state["attempt_id"]))
+                )
                 registry.put(directory, "request.json", asdict(request))
             result = run_attempt(registry, directory, request, state, sink, brief, pending, slots.held)
             attempts.append(result)
