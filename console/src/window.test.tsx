@@ -74,7 +74,7 @@ it('keeps older denial evidence and historical problem filtering after paging', 
 
 it('keeps an empty attention lane quiet when older results are omitted', () => {
   render(<OverviewPage data={{ ...data, rows: [], issues: [], history_omitted: 30 }} now={data.now} opened={[]} running={[]}/>);
-  expect(screen.getByText('0 need you')).toBeVisible();
-  expect(screen.queryByRole('region', { name: 'Need you' })).toBeNull();
+  expect(screen.getByText('0 attention')).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Attention' })).toBeNull();
   expect(screen.getByRole('link', { name: '30 older sessions' })).toBeVisible();
 });

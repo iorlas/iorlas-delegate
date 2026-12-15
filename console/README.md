@@ -50,7 +50,7 @@ input + output and is labelled as of known usage. Missing observations leave num
 multiple fallback model groups; regrouped session counts sum those memberships.
 
 Overview and History group workers by launching conversation. Explicit names can change; full launcher IDs define identity.
-A pinned need-you lane shows live silence/denial and unopened terminal problems from the last 24 hours.
+A pinned attention lane shows live runs stuck or quiet for at least 60 seconds, plus unopened, undelivered results finished more than ten minutes ago. Launcher identity provides no reliable parent-liveness signal; the ten-minute grace period lets the parent AI collect its result. Delivered outcomes are history, including failures and questions.
 It shows five rows; +N more expands in place, and Clear acknowledges all current rows (live evidence remains).
 Each launcher has one group: running workers first, then results from the last 24 hours, unread first.
 Groups with running work come first by newest running start; result-only groups follow by newest result.
@@ -75,7 +75,7 @@ Table speed uses overview’s model median over seven days; owner/role speeds ha
 Watch one worker with its session’s Watch action (`#/watch/<id>`); Exit watch or Esc returns to the session.
 The ? hint documents the shortcut. Motion marks newly received activity only and respects reduced motion.
 Browser notifications default off; Settings provides a remembered opt-in.
-Overview transitions into need-you or finished notify across all views, deduplicated across tabs
+Only transitions into attention notify across all views (Run stuck / Unclaimed result), deduplicated across tabs
 (using Web Locks when available). The existing macOS notifier is independent.
 
 Session command summaries keep the command, outcome and duration together. Expanded evidence contains offsets, exit codes,
@@ -87,7 +87,7 @@ The formatter and import organizer are disabled to retain the compact source lay
 the structural Blueprint formatter checkpoint checks the config and gate command,
 not whether formatting is enabled. The source line limit is enforced by the Python gate.
 
-Overview shows running, need-you and unread result counts. Opening a finished worker clears its accent dot and bold title.
+Overview shows running, attention and unread result counts. Opening a finished worker clears its accent dot and bold title.
 The shared attention classifier excludes ordinary command failures on completed workers.
 Lists have glyph states and independent evidence links; no notes, diagnostics or expanding worker rows.
 Desktop uses State, Worker, Evidence, Model, Elapsed, Activity and Tokens; phones omit model/tokens.

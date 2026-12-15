@@ -7,16 +7,17 @@ import { readOpened, useOpened } from './storage';
 import raw from '../fixtures/overview.json';
 import type { Overview, SessionRow } from './types';
 const data = raw as Overview, now = data.now;
-const terminal = { ...data.rows[0]!, state: 'failed', answered: false, stop_requested: false, ended_at: now - 1 } as SessionRow;
-it.each(['failed', 'interrupted', 'unknown'] as const)
-('limits terminal %s attention to unopened results ending in the last 24 hours', state => {
-  const row = { ...terminal, state }, issues = [{ session: row.session_id, kind: 'denied' as const, text: 'denied' }];
-  expect(attention(row, now, issues).review).toBe(true);
-  expect(attention(row, now, issues, [row.session_id]).review).toBe(false);
-  expect(attention({ ...row, ended_at: now - 86400 }, now, issues).review).toBe(true);
-  expect(attention({ ...row, ended_at: now - 86400 - .001 }, now, issues).review).toBe(false);
-  expect(attention({ ...row, ended_at: now + 1 }, now, issues).review).toBe(false);
-  expect(attention({ ...row, ended_at: null, last_activity_at: now - 90000 }, now, issues).review).toBe(false);
+const terminal = { ...data.rows[0]!, state: 'failed', answered: false, stop_requested: false,
+  delivered: false, ended_at: now - 601 } as SessionRow;
+it.each(['done', 'failed', 'interrupted', 'unknown'] as const)
+('retains undelivered %s attention beyond 24 hours until opened or delivered', state => {
+  const row = { ...terminal, state };
+  expect(attention(row, now).review).toBe(true);
+  expect(attention(row, now, [], [row.session_id]).review).toBe(false);
+  expect(attention({ ...row, ended_at: now - 86401 }, now).review).toBe(true);
+  expect(attention({ ...row, delivered: true }, now).review).toBe(false);
+  expect(attention({ ...row, ended_at: now + 1 }, now).review).toBe(false);
+  expect(attention({ ...row, ended_at: null, last_activity_at: now - 90000 }, now).review).toBe(true);
 });
 it('keeps live silence and stuck actionable regardless of age or acknowledgment; a denial alone is quiet', () => {
   for (const state of ['running', 'launching'] as const) {
@@ -67,7 +68,7 @@ it('caps attention at five, expands in place, and clears terminal rows while kee
     const { opened, mark } = useOpened(rows);
     return <OverviewPage data={snapshot} running={[rows.at(-1)!]} now={now} opened={opened} clear={mark}/>;
   }
-  const { container } = render(<Fleet/>), lane = screen.getByRole('region', { name: 'Need you' });
+  const { container } = render(<Fleet/>), lane = screen.getByRole('region', { name: 'Attention' });
   expect(lane.querySelectorAll('[data-worker]')).toHaveLength(5);
   expect(lane.querySelectorAll('.lane-owner')).toHaveLength(5);
   const hash = location.hash;
@@ -81,10 +82,10 @@ it('caps attention at five, expands in place, and clears terminal rows while kee
   expect(within(lane).queryByRole('button', { name: 'Clear' })).toBeNull();
   expect(container.querySelectorAll('[data-worker]')).toHaveLength(9);
 });
-it('moves expired results out of Overview while preserving searchable historical problems', () => {
+it('keeps old unclaimed results in Overview while preserving searchable historical problems', () => {
   const old = { ...terminal, session_id: 'old', created_at: now - 8 * 86400, ended_at: now - 86401, title: 'Yesterday failure' };
   const { rerender } = render(<OverviewPage data={{ ...data, rows: [old, terminal] }} running={[]} now={now} opened={[]}/>);
-  expect(screen.queryByText(old.title)).toBeNull(); expect(screen.getByText('1 new')).toBeVisible();
+  expect(screen.getByText(old.title)).toBeVisible(); expect(screen.getByText('1 new')).toBeVisible();
   rerender(<History rows={[old]} now={now} opened={[old.session_id]}/>);
   fireEvent.click(screen.getByRole('button', { name: 'Problems' }));
   expect(screen.getByRole('link', { name: old.title })).toBeVisible();
@@ -97,8 +98,8 @@ it('shows no new results or terminal attention on a fresh profile', () => {
     return <OverviewPage data={{ ...data, rows, issues: [] }} running={[]} now={now} opened={opened} clear={mark}/>;
   }
   render(<Fresh/>);
-  expect(screen.getByText('0 new')).toBeVisible(); expect(screen.getByText('0 need you')).toBeVisible();
-  expect(screen.queryByRole('region', { name: 'Need you' })).toBeNull();
+  expect(screen.getByText('0 new')).toBeVisible(); expect(screen.getByText('0 attention')).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Attention' })).toBeNull();
 });
 it('keeps running and recent results in exactly one launcher group, ordered by live start then result end', () => {
   const row = (id: string, parent: string, state: SessionRow['state'], at: number): SessionRow => ({
