@@ -140,7 +140,7 @@ class ProviderLimits(unittest.TestCase):
     def test_one_provider_serializes_across_owners_and_queue_is_visible_without_watchdog(self):
         first = self.start("first")
         self.started("first")
-        second = self.start("second", "haiku", timeout=0.5)
+        second = self.start("second", "haiku", timeout=2)
         reason = self.queued(second)
         self.assertEqual(reason, "queued: provider local busy (1 of 1)")
         registry, directory, _proc = second
@@ -152,6 +152,8 @@ class ProviderLimits(unittest.TestCase):
         console_row = console.Data(registry).row(row)
         self.assertIn(reason, console_row["problems"])
         self.assertTrue(console_row["title"].startswith(reason))
+        self.assertFalse(self.event("second", "start").exists())
+        time.sleep(2.2)
         self.assertFalse(self.event("second", "start").exists())
         self.release("second")
         self.release("first")
