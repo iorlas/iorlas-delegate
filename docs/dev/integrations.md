@@ -158,11 +158,14 @@ and the [Tasks extension](https://modelcontextprotocol.io/extensions/tasks/overv
 `run`/`resume` return `resultType: "task"` only with the per-request tasks capability.
 `tasks/get` projects registry state: queued/running/unknown are working, done is completed,
 failed/interrupted are failed with an error, stopped is cancelled. Terminal completion embeds
-the closing answer and receipts; cancellation calls the existing stop path. No notification cursors are needed.
+the closing answer and receipts; cancellation calls the existing stop path, skipping already terminal tasks.
+Every poll supplies a bounded title-first `statusMessage` using the cached activity summary, never worker diagnostics.
+Terminal elapsed time is frozen; activity advances `lastUpdatedAt`. Unknown task IDs return invalid params (-32602).
+Cancelled diagnostics remain in the result payload. No notification cursors are needed.
 Legacy `initialize` remains for hosts without Tasks; MCP processes load updates on reconnect.
 `upgrade.version()` remains shared with the page listener; dependency-aware MCP module swaps are removed.
 
-`stuck.is_stuck` serves sessions and the console JSON `stuck` boolean only.
+`stuck.is_stuck` serves sessions, task status messages and the console JSON `stuck` boolean.
 Active sessions qualify after ten minutes without activity, capped at 90% of the harness silence limit
 (first-event limit while launching). Provider queues never qualify. `DELEGATE_STUCK_AFTER_S` overrides
 this diagnostic threshold. Activity-file mtime falls back to start/creation time; long tool calls can appear stuck.
