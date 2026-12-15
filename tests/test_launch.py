@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import override
 
 import hermetic  # noqa: F401
+from hermetic import HANG_CAP
 
 from delegate.process import invoke
 
@@ -41,7 +42,7 @@ class Launcher(unittest.TestCase):
             env=self.env,
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=HANG_CAP,
         )
 
     def fake_uv(self):
@@ -109,7 +110,7 @@ class CommandHelp(unittest.TestCase):
                         env=env,
                         capture_output=True,
                         text=True,
-                        timeout=30,
+                        timeout=HANG_CAP,
                     )
                     self.assertEqual(result.returncode, status, result.stderr)
                     self.assertIn(output, result.stdout + result.stderr)

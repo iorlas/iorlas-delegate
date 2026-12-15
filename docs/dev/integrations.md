@@ -165,6 +165,13 @@ Cancelled diagnostics remain in the result payload. No notification cursors are 
 The stdio reader dispatches tool calls to eight workers and cancellation to a separate lane; writes are serialized.
 EOF drains calls for up to 600 seconds, then answers unfinished requests with an internal error.
 `DELEGATE_TRACE=1` logs only sanitized request timing and protocol metadata to stderr.
+
+Terminal `tasks/get` and single-session `sessions` reads durably set `state.json.delivered` after constructing
+the result. Task creation, listings, cancellation and console reads never acknowledge results.
+Registry and console rows expose `delivered: bool`; outstanding terminal rows bypass MCP list recency limits.
+Acknowledgement changes neither the result marker nor task timestamps, so repeated polls replay the same result.
+A lost wake-up leaves the result outstanding. A lost terminal response can be read again even if acknowledged;
+this is a server-side read acknowledgement, not transport receipt or proof the parent model consumed it.
 Legacy `initialize` remains for hosts without Tasks; MCP processes load updates on reconnect.
 `upgrade.version()` remains shared with the page listener; dependency-aware MCP module swaps are removed.
 

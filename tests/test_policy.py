@@ -18,6 +18,7 @@ from any_agent.policy_hook import hook_input
 from any_agent.readiness import Readiness
 from any_agent.supervisor import LiveSink
 from any_shell_policy import git_write
+from hermetic import HANG_CAP
 
 from delegate import harnesses, policy, routing, worker
 from delegate.policy import secret_hit
@@ -312,8 +313,10 @@ class Policy(unittest.TestCase):
 
     def test_worker_stops_its_own_daemon_but_not_a_foreign_process(self):
         env = {**os.environ, "DELEGATE_POLICY_ATTEMPT": "attempt1"}
-        mine = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], env=env, start_new_session=True)
-        theirs = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], env={**env, "DELEGATE_POLICY_ATTEMPT": "attempt2"})
+        mine = invoke(subprocess.Popen, [sys.executable, "-c", "import signal; signal.pause()"], env=env, start_new_session=True)
+        theirs = invoke(
+            subprocess.Popen, [sys.executable, "-c", "import signal; signal.pause()"], env={**env, "DELEGATE_POLICY_ATTEMPT": "attempt2"}
+        )
         self.addCleanup(mine.wait)
         self.addCleanup(theirs.wait)
         self.addCleanup(theirs.terminate)
@@ -350,7 +353,7 @@ class Policy(unittest.TestCase):
             )
 
     def test_run_end_sweeps_only_processes_carrying_the_attempt_token(self):
-        sleeper = [sys.executable, "-c", "import time; time.sleep(30)"]
+        sleeper = [sys.executable, "-c", "import signal; signal.pause()"]
         base = {k: v for k, v in os.environ.items() if k != "DELEGATE_POLICY_ATTEMPT"}
         server = {**base, "DELEGATE_POLICY_ATTEMPT": "sweep1"}
         daemon = invoke(subprocess.Popen, sleeper, env=server, start_new_session=True)
@@ -361,7 +364,7 @@ class Policy(unittest.TestCase):
             self.addCleanup(proc.wait)
             self.addCleanup(proc.kill)
         policy.sweep("sweep1")
-        self.assertIsNotNone(daemon.wait(timeout=10))
+        self.assertIsNotNone(daemon.wait(timeout=HANG_CAP))
         for proc in (other, console, plain):
             self.assertIsNone(proc.poll())
 

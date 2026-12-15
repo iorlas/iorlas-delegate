@@ -8,6 +8,8 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from hermetic import HANG_CAP
+
 from delegate.process import invoke
 from delegate.records import Record
 
@@ -58,7 +60,7 @@ def start(home: Path, add_cleanup: Callable[[Callable[[], None]], object], trace
     def cleanup():
         if proc.poll() is None:
             proc.kill()
-        proc.wait(timeout=5)
+        proc.wait(timeout=HANG_CAP)
         for pipe in (proc.stdin, proc.stdout, proc.stderr):
             if pipe:
                 pipe.close()
@@ -77,7 +79,7 @@ def send(proc: subprocess.Popen[str], ident: str | int, method: str, params: Rec
 def receive(proc: subprocess.Popen[str]):
     if not (proc.stdout):
         raise AssertionError("missing subprocess pipe")
-    if not select.select([proc.stdout], [], [], 5)[0]:
+    if not select.select([proc.stdout], [], [], HANG_CAP)[0]:
         raise AssertionError("stdio response timed out")
     return json.loads(proc.stdout.readline())
 

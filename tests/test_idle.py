@@ -5,15 +5,18 @@ import os
 import signal
 import subprocess
 import sys
-import tempfile
 import time
 import unittest
+from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from typing import override
 from unittest.mock import patch
 
 import any_agent as agent
-from hermetic import wait_for
+from any_agent.watch import Watchdog
+from hermetic import HANG_CAP, wait_for
+from rebuild.network_cases import install_fake_claude
 from rebuild.stdio_fixture import run, start
 
 from delegate import console, harnesses, worker
@@ -22,28 +25,36 @@ from delegate.registry import Record, Registry, Request
 from delegate.server import Server, describe
 
 ROOT = Path(__file__).resolve().parents[1]
-FAKE = ROOT / "tests/fakes/fake_agent.py"
+
+
+@contextmanager
+def inactivity(limit: float, age: float, release: Path | None = None):
+    poll = Watchdog.poll
+
+    def aged(dog: Watchdog):
+        if dog.events:
+            dog.last = -age
+            if release:
+                release.touch()
+        return poll(dog)
+
+    with (
+        patch.object(agent.ClaudeHarness, "limits", agent.Limits(first_event_s=5, silence_s=limit)),
+        patch.object(agent, "run", partial(agent.run, clock=lambda: 0)),
+        patch.object(Watchdog, "poll", aged),
+    ):
+        yield
 
 
 class Idle(unittest.TestCase):
     @override
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.home = Path(temp.name)
+        self.home = Path.home()
         env = patch.dict(os.environ, DELEGATE_DATA_DIR=str(self.home / "data"), DELEGATE_NOTIFY="0", PATH="", PYTHONPATH=str(ROOT / "src"))
         env.start()
         self.addCleanup(env.stop)
-        self.exe = self.home / "claude"
         self.brief = self.home / "brief"
         self.brief.write_text("Do the task.")
-
-    def fake(self, scenario: str):
-        self.exe.write_text(
-            f"#!{sys.executable}\nimport runpy,sys\nsys.argv = [{str(FAKE)!r}, {scenario!r}]\n"
-            f"runpy.run_path({str(FAKE)!r}, run_name='__main__')\n"
-        )
-        self.exe.chmod(0o700)
 
     def test_defaults_come_from_any_agent(self):
         for name in harnesses.ADAPTERS:
@@ -53,10 +64,10 @@ class Idle(unittest.TestCase):
     def test_worker_silence_and_healthy_gap(self):
         for scenario, limit, state in (("stall", 0.5, "failed"), ("gap", 3, "done")):
             with self.subTest(scenario=scenario):
-                self.fake(scenario)
+                self.exe = install_fake_claude(self.home, scenario)
                 registry = Registry()
-                directory = registry.create(Request("claude", "fake", "high", str(self.home), str(self.brief), str(self.exe), timeout=8))
-                with patch.object(agent.ClaudeHarness, "limits", agent.Limits(first_event_s=5, silence_s=limit)):
+                directory = registry.create(Request("claude", "fake", "high", str(self.home), str(self.brief), str(self.exe)))
+                with inactivity(limit, 1.5 if scenario == "gap" else 0.5, self.home / "go"):
                     worker.execute(directory)
                 result = registry.read(directory, "result.json")
                 self.assertEqual(result["state"], state)
@@ -87,24 +98,26 @@ class Idle(unittest.TestCase):
         wait_for((self.home / "blocked.entered").exists)
         before = time.monotonic()
         proc.send_signal(signal.SIGTERM)
-        wait_for(lambda: proc.poll() is not None, seconds=5)
+        with patch("hermetic.HANG_CAP", 5):
+            wait_for(lambda: proc.poll() is not None)
         elapsed = time.monotonic() - before
         self.assertEqual(proc.returncode, 0)
         self.assertFalse((self.home / "blocked.release").exists())
         print(f"stdio SIGTERM during blocked run: {elapsed:.3f} s", file=sys.stderr)
 
     def test_real_stdio_hung_session(self):
-        self.fake("stall")
+        self.exe = install_fake_claude(self.home)
         # Inject only the test deadline into the detached supervisor; native spawn/registration/stopping remain real.
-        child = """import sys
+        child = f"""import sys
+sys.path.insert(0, {str(ROOT / "tests")!r})
 from pathlib import Path
-from unittest.mock import patch
-import any_agent as agent
+from test_idle import inactivity
 from delegate.worker import execute
-with patch.object(agent.ClaudeHarness, 'limits', agent.Limits(first_event_s=5, silence_s=0.5)):
+with inactivity(0.5, 0.5):
  execute(Path(sys.argv[1]))
 """
-        bootstrap = f"""import sys,time
+        bootstrap = f"""import sys
+from hermetic import HANG_CAP, wait_for
 from dataclasses import replace
 from unittest.mock import patch
 from any_agent.readiness import Readiness
@@ -116,11 +129,9 @@ def supervisor(fn, argv, **kw):
  return real_invoke(fn, [sys.executable, '-c', {child!r}, argv[-1]], **kw)
 def launch(request):
  with patch('delegate.worker.invoke', side_effect=supervisor):
-  session = real_spawn(replace(request, exe={str(self.exe)!r}, timeout=8))
+  session = real_spawn(replace(request, exe={str(self.exe)!r}, timeout=HANG_CAP))
  directory = Registry().path(session)
- deadline = time.monotonic() + 12
- while not (directory / 'result.json').exists() and time.monotonic() < deadline:
-  time.sleep(0.05)
+ wait_for(lambda: (directory / 'result.json').exists())
  return session
 with patch('delegate.worker.spawn', side_effect=launch), patch('delegate.web.Manage.start', return_value=''), \\
      patch('delegate.harnesses.Adapter.ready', return_value=(True, '', Readiness(state='ready', executable={str(self.exe)!r}))):
@@ -141,8 +152,8 @@ with patch('delegate.worker.spawn', side_effect=launch), patch('delegate.web.Man
             input="".join(json.dumps(frame) + "\n" for frame in frames),
             text=True,
             capture_output=True,
-            timeout=20,
-            env=dict(os.environ, PYTHONPATH=str(ROOT / "src")),
+            timeout=HANG_CAP,
+            env=dict(os.environ, PYTHONPATH=os.pathsep.join((str(ROOT / "src"), str(ROOT / "tests")))),
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         replies = {reply["id"]: reply for line in proc.stdout.splitlines() if (reply := json.loads(line))}
@@ -159,8 +170,8 @@ with patch('delegate.worker.spawn', side_effect=launch), patch('delegate.web.Man
             input=json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "sessions"}}) + "\n",
             text=True,
             capture_output=True,
-            timeout=20,
-            env=dict(os.environ, PYTHONPATH=str(ROOT / "src")),
+            timeout=HANG_CAP,
+            env=dict(os.environ, PYTHONPATH=os.pathsep.join((str(ROOT / "src"), str(ROOT / "tests")))),
         )
         self.assertEqual(status.returncode, 0, status.stderr)
         self.assertIn("hung", json.loads(status.stdout)["result"]["content"][0]["text"])

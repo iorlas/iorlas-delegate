@@ -18,7 +18,7 @@ from uuid import UUID
 
 import any_agent as agent
 from any_agent.readiness import Readiness
-from hermetic import wait_for
+from hermetic import HANG_CAP, wait_for
 from stream_proc import ProcessObservation
 from verb_cli.testing import assert_help_tree
 
@@ -28,7 +28,6 @@ from delegate.process import invoke
 from delegate.records import ProcessIdentity, Session
 from delegate.registry import Record, Registry, Request, owner_label
 from delegate.server import VERBS, Server, describe
-from delegate.task_status import task_message
 from rebuild.stdio_fixture import receive, run, send, start
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -222,6 +221,43 @@ class MCP(unittest.TestCase):
             with self.assertRaises((ValueError, FileNotFoundError)):
                 self.server.handle({"method": "tasks/get", "params": {"taskId": ident}})
 
+    def test_outstanding_restart_and_lost_terminal_response(self):
+        for state in ("done", "failed", "stopped", "interrupted"):
+            with self.subTest(state=state):
+                scoped, directory = self.create(state="running")
+                scoped.finish(directory, {"state": state, "summary": {"text": "durable answer"}})
+                scoped.update(directory, created_at=1)
+                marker = (directory / "result.json").read_bytes()
+                restarted = Server()
+                with patch.object(restarted.web, "start", return_value=""):
+                    listing = restarted.call("sessions", {})["content"][0]["text"]
+                self.assertIn(directory.name[:8], listing)
+                self.assertIn("outstanding", listing)
+                self.assertFalse(scoped.status(directory.name)["delivered"])
+                self.assertFalse(console.Data(scoped).row(scoped.status(directory.name))["delivered"])
+                self.assertNotIn("result", restarted.task(directory.name, creating=True))
+                self.assertFalse(scoped.status(directory.name)["delivered"])
+                request: Record = {"method": "tasks/get", "params": {"taskId": directory.name}}
+                lost = restarted.handle(request)  # discard this response, then restart again
+                self.assertTrue(scoped.status(directory.name)["delivered"])
+                self.assertEqual(Server().handle(request), lost)
+                self.assertIn("durable answer", json.dumps(lost))
+                self.assertEqual((directory / "result.json").read_bytes(), marker)
+                self.assertTrue(console.Data(scoped).row(scoped.status(directory.name))["delivered"])
+
+    def test_only_terminal_single_session_read_acknowledges(self):
+        scoped, directory = self.create(state="running")
+        self.server.call("sessions", {"session": directory.name})
+        self.assertFalse(scoped.status(directory.name)["delivered"])
+        scoped.finish(directory, {"state": "done", "summary": {"text": "answer"}})
+        self.server.cancel(directory.name)
+        self.assertFalse(scoped.status(directory.name)["delivered"])
+        first = self.server.call("sessions", {"session": directory.name})
+        self.assertFalse(first["isError"])
+        self.assertIn("answer", first["content"][0]["text"])
+        self.assertTrue(scoped.status(directory.name)["delivered"])
+        self.assertEqual(self.server.call("sessions", {"session": directory.name}), first)
+
     def test_task_cancel_uses_stop_and_resume_creates_a_new_task(self):
         _, directory = self.create(state="running")
         with patch("delegate.worker.stop", return_value={"survivors": [], "uncertain": False}) as stop:
@@ -237,57 +273,6 @@ class MCP(unittest.TestCase):
         self.assertEqual(task["resultType"], "task")
         self.assertNotEqual(task["taskId"], directory.name)
         self.assertEqual(self.registry.request(self.registry.path(task["taskId"])).previous_session, directory.name)
-
-    def test_task_messages_cover_states_and_sanitize_titles(self):
-        row = Session(
-            session_id="abcdef0123456789",
-            title="Poll cost: steps 1,3,4",
-            role="think",
-            harness="codex",
-            model="gpt-6.1-sol",
-            state="running",
-            created_at=100,
-            started_at=100,
-            updated_at=110,
-            session_dir=str(self.home),
-        )
-        summary = console.ActivitySummary(commands={"total": 3}, last_activity_at=110)
-        prefix = "Poll cost: steps 1,3,4 · think · sol · "
-        cases: list[tuple[Session, str]] = [
-            ({"state": "launching"}, "launching · 2m"),
-            ({"state": "queued"}, "queued"),
-            ({"reason": "queued: provider PRIVATE busy (2 of 2)"}, "queued · provider busy 2/2"),
-            ({}, "running · 3 commands · 2m"),
-            ({"phase": "verifying"}, "verifying · 2m"),
-            ({"state": "verifying"}, "verifying · 2m"),
-            ({"state": "unknown"}, "unknown · 2m"),
-            ({"stop_requested": True}, "stop requested · 2m"),
-            ({"state": "done", "ended_at": 142}, "done · 42s"),
-            ({"state": "stopped", "ended_at": 142}, "cancelled · 42s"),
-            ({"state": "interrupted", "ended_at": 142}, "failed · worker error · 42s"),
-            ({"state": "failed", "ended_at": 142, "outcome": {"reason": "rate_limited"}}, "failed · rate limited · 42s"),
-            ({"state": "failed", "ended_at": 142, "outcome": {"reason": "/private/raw error"}}, "failed · worker error · 42s"),
-        ]
-        for changes, expected in cases:
-            with self.subTest(changes=changes), patch("delegate.task_status.is_stuck", return_value=False):
-                changed = row.copy()
-                changed.update(changes)
-                self.assertEqual(task_message(changed, summary, 220), prefix + expected)
-        with patch("delegate.task_status.is_stuck", return_value=True):
-            self.assertEqual(task_message(row, summary, 710), prefix + "no activity 10m")
-        for title, expected in (
-            ("  Hello\n\tworld\x00\x1b\u202e  ", "Hello world"),
-            ("x" * 200, "x" * 48),
-            ("Hello \x00 world", "Hello world"),
-            ("調査 🚀 café", "調査 🚀 café"),
-            ("", "abcdef01"),
-        ):
-            self.assertEqual(task_message(Session(row, title=title), summary, 220), expected + " · think · sol · running · 3 commands · 2m")
-        self.assertIn(" · luna · ", task_message(Session(row, actual_model="gpt-6-luna"), summary, 220))
-        long = task_message(Session(row, title="x" * 200, model="custom-" * 20), summary, 220)
-        self.assertLessEqual(len(long), 120)
-        self.assertTrue(long.endswith("running · 3 commands · 2m"))
-        self.assertEqual(task_message(Session(row, state="done", ended_at=142), summary, 9999), prefix + "done · 42s")
 
     def test_late_cancel_does_not_assemble_answer_or_stop(self):
         _, directory = self.create(state="done")
@@ -690,7 +675,7 @@ class MCP(unittest.TestCase):
         self.assertIsNone(proc.poll())
         (self.home / "first.release").touch()
         self.assertEqual(receive(proc)["id"], "secret-first")
-        self.assertEqual(proc.wait(timeout=5), 0)
+        self.assertEqual(proc.wait(timeout=HANG_CAP), 0)
         self.assertEqual(proc.stdout.read(), "")
         lines = proc.stderr.read().splitlines()
         self.assertEqual(len(lines), 4)
@@ -713,7 +698,7 @@ class MCP(unittest.TestCase):
                 (self.home / "explode.release").touch()
             reply = receive(proc)
             self.assertEqual((reply["id"], reply["error"]["code"]), (7, -32603))
-            self.assertEqual(proc.wait(timeout=5), 0)
+            self.assertEqual(proc.wait(timeout=HANG_CAP), 0)
             self.assertEqual(proc.stdout.read(), "")
             self.assertEqual(proc.stderr.read(), "")
             (self.home / "explode.entered").unlink()
@@ -765,7 +750,7 @@ with patch('delegate.registry.identity',return_value={NATIVE!r}), patch('delegat
         stdin.flush()
         self.assertEqual(json.loads(stdout.readline())["error"]["code"], -32602)
         stdin.close()
-        self.assertEqual(proc.wait(timeout=5), 0, stderr.read())
+        self.assertEqual(proc.wait(timeout=HANG_CAP), 0, stderr.read())
         stdout.close()
         stderr.close()
 

@@ -3,6 +3,7 @@ real user's agent or config folders (~/.config, ~/.codex, ~/.claude, ~/.opencode
 Imported first by every test module: `import hermetic  # noqa`. A test that needs the real thing is not a unit test.
 """
 
+import asyncio
 import os
 import shutil
 import sys
@@ -13,6 +14,8 @@ import unittest
 from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
+
+from any_clock import Deadline, poll
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))  # delegate.* in the plugin tree
 
@@ -72,11 +75,16 @@ if not getattr(sys, "_delegate_hermetic", False):
     patch.object(unittest.TestCase, "run", run).start()
 
 
-def wait_for[T](fn: Callable[[], T | None], seconds: float = 60) -> T:
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        value = fn()
-        if value:
-            return value
-        time.sleep(0.03)
-    raise AssertionError("condition not reached")
+HANG_CAP = 120  # Infrastructure guard only; behaviour is decided by events or injected timestamps.
+
+
+def wait_for[T](fn: Callable[[], T | None]) -> T:
+    """Wait for truthy evidence; propagate read errors and report the missing event on a hang."""
+
+    async def read(_previous: T | None = None) -> T | None:
+        return fn()
+
+    result = asyncio.run(poll(read, read, settled=bool, wait=asyncio.sleep, delay=0.03, deadline=Deadline.after(HANG_CAP, time.monotonic)))
+    if not result.settled or result.value is None:
+        raise AssertionError(f"event not observed: {fn} (last value: {result.value!r})")
+    return result.value
