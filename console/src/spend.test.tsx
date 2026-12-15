@@ -97,11 +97,11 @@ it('sorts comparable tokens, sessions and measured model speed, keeping unknown 
     { ...fixture.rows[0]!, model: 'large', sessions: 1, in: 100, out: 20, usage_incomplete: false },
     { ...fixture.rows[0]!, model: 'missing', sessions: 2, in: null, out: null, usage_incomplete: true },
   ];
-  vi.spyOn(api, 'spend').mockResolvedValue({ ...fixture, rows });
-  render(<Spend overview={{ ...overview, speed: [
+  vi.spyOn(api, 'spend').mockResolvedValue({ ...fixture, rows, speed: [
     { harness: 'codex', model: 'small', tokens_per_s: 80, turns: 5, window_days: 7 },
     { harness: 'codex', model: 'large', tokens_per_s: 20, turns: 5, window_days: 7 },
-  ] } as Overview}/>);
+  ] });
+  render(<Spend overview={overview as Overview}/>);
   await screen.findByRole('rowheader', { name: 'large · Codex' });
   const order = () => screen.getAllByRole('rowheader').map(el => el.getAttribute('aria-label'));
   expect(order()).toEqual(['large · Codex', 'small · Codex', 'missing · Codex']);

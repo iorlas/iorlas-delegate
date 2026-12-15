@@ -397,22 +397,6 @@
       "owner": null
     }
   ],
-  "speed": [
-    {
-      "model": "gpt-6.1-mini",
-      "harness": "codex",
-      "tokens_per_s": 48.2,
-      "turns": 32,
-      "window_days": 7
-    },
-    {
-      "model": "claude-sonnet-4.6",
-      "harness": "claude",
-      "tokens_per_s": 29.6,
-      "turns": 18,
-      "window_days": 7
-    }
-  ],
   "issues": [
     {
       "session": "00000000000000000000000000000002",

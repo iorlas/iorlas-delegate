@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.131.0 - 2026-12-15
+
+- Adopt any-agent 0.38.0: Codex quota stops after the newest rollouts
+- Test: queued run keeps its timeout; wait beyond it without the 0.5 s race
+- Poll cost: bounded overview, lock-free finished reads, snapshot stamped after scan
+
 ## 0.130.0 - 2026-12-15
 
 - Console overview: host detection reads no title files, launcher titles cached 30 s

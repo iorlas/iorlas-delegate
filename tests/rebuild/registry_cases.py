@@ -387,3 +387,31 @@ class MachineRegistry(unittest.TestCase):
         self.assertEqual(result["persistence_errors"], ["ref: disk full"])
         self.assertEqual(result["attempts"][0]["persistence_errors"], ["ref: disk full"])
         self.assertIn("Answer after ref", (directory / "activity.jsonl").read_text())
+
+    def test_finished_status_needs_no_lock_or_write(self):
+        registry, directory = self.create()
+        registry.finish(directory, {"state": "done"})
+        with (
+            patch.object(registry, "lock", side_effect=AssertionError("finished session lock")),
+            patch.object(registry, "put", side_effect=AssertionError("finished session write")),
+        ):
+            self.assertEqual(registry.status(directory.name)["state"], "done")
+
+    def test_healthy_reconcile_does_not_rewrite_timestamp(self):
+        registry, directory = self.create()
+        before = registry.read(directory, "state.json")
+        with patch("delegate.registry.observation", return_value="matching"), patch.object(registry, "put") as write:
+            after = registry.status(directory.name)
+        write.assert_not_called()
+        self.assertEqual(after["updated_at"], before["updated_at"])
+
+    def test_full_id_locate_does_not_enumerate_sessions(self):
+        registry, directory = self.create()
+        original = Registry.directories
+
+        def directories(scoped: Registry, root: Path) -> list[Path]:
+            self.assertEqual(root, scoped.root / "sessions")
+            return original(scoped, root)
+
+        with patch.object(Registry, "directories", directories):
+            self.assertEqual(registry.locate(directory.name)[1], directory)

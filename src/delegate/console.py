@@ -78,7 +78,7 @@ def number(value: object) -> float:
     return float(value) if isinstance(value, (int, float)) and math.isfinite(value) else 0.0
 
 
-@lru_cache(maxsize=512)
+@lru_cache(maxsize=1024)
 def rollout(kind: str, path: Path, signature: tuple[int, int]) -> tuple[RolloutTurn, ...]:
     return harnesses.ADAPTERS[kind].make({}).turns(path)
 
@@ -97,6 +97,8 @@ def speed(rows: list[Session], now: float) -> list[Record]:
     samples: dict[tuple[str, str], list[float]] = defaultdict(list)
     seen = set()
     for row in rows:
+        if (ended := row.get("ended_at")) is not None and ended < now - 7 * DAY:
+            continue
         path = row.get("transcript", {}).get("path")
         if not path or path in seen:
             continue
@@ -169,12 +171,12 @@ class Data:
         self.mutex = threading.Lock()
 
     def sessions(self) -> list[Session]:
-        """Overview and spend share one short-lived registry snapshot, including attempt usage."""
+        """History, spend and the idle loop share the existing full registry snapshot."""
         with self.mutex:
             now = time.monotonic()
             if now - self.refreshed >= 1:
                 self.cached = sorted(self.registry.list_all(), key=lambda row: row["created_at"], reverse=True)
-                self.refreshed = now
+                self.refreshed = time.monotonic()
             return self.cached
 
     def spend(self, days: int = 30) -> Spend:
@@ -238,6 +240,7 @@ class Data:
         return {
             "now": now,
             "days": days,
+            "speed": speed(ordered, now),
             "calendar_days": [(since + timedelta(days=i)).isoformat() for i in range(days)],
             "period_start": datetime.combine(since, datetime.min.time()).timestamp(),
             "rows": spend_rows(groups),
@@ -301,9 +304,8 @@ class Data:
 
     def overview(self) -> Overview:
         now = time.time()
-        raw = self.sessions()
-        selected = self.window(raw, now)
-        omitted = len(raw) - len(selected)
+        raw, omitted = self.registry.recent()
+        selected = sorted(raw, key=lambda row: row["created_at"], reverse=True)
         rows = self.rows(selected)
         limits = quota.snapshot() or None
         return {
@@ -314,14 +316,8 @@ class Data:
             "corrupt": self.registry.corrupt,
             "history_truncated": omitted > 0,
             "history_omitted": omitted,
-            "speed": speed(raw, now),
             "issues": issues(rows, [self.summary(r) for r in selected], limits, now),
         }
-
-    def window(self, raw: list[Session], now: float) -> list[Session]:
-        recent = [r for r in raw if r["state"] not in ACTIVE and now - 7 * DAY <= r["created_at"] <= now][:10]
-        visible = {r["session_id"] for r in recent}
-        return [r for r in raw if r["state"] in ACTIVE or r["session_id"] in visible]
 
     def history(self, offset: int = 0) -> HistoryPage:
         rows = [r for r in self.sessions() if r["state"] not in ACTIVE]
