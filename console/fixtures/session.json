@@ -29,7 +29,6 @@
   },
   "stuck": false,
   "answered": true,
-  "delivered": false,
   "problems": [
     "Network command denied by sandbox",
     "One verification command failed",

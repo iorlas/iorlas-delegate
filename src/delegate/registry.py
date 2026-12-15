@@ -120,7 +120,7 @@ def observation(raw: ProcessIdentity | None) -> str:
 
 @lru_cache(maxsize=1024)
 def delivery_state(path: Path, signature: tuple[int, int]) -> bool:
-    return bool(json.loads(path.read_text()).get("delivered"))
+    return bool(json.loads(path.read_text()).get("delivered", True))
 
 
 class Registry:
@@ -180,6 +180,7 @@ class Registry:
                 "host_session_id": (host.host_session_id if (host := hosts.detect(os.environ)) else None),
                 "host": self.host,
                 "state": "launching",
+                "delivered": False,
                 "sandbox": harnesses.ADAPTERS[request.harness].access(request.write, request.sandbox)[1],
                 "created_at": time.time(),
                 "started_at": None,
@@ -226,7 +227,7 @@ class Registry:
             | state
             | {
                 "session_dir": str(directory),
-                "delivered": bool(state.get("delivered")),
+                "delivered": bool(state.get("delivered", True)),
                 "transcript": result.get("transcript", {"path": None, "unavailable": "no result recorded"}),
                 "problems": result.get("problems", []),
                 "verification": verification_record(result.get("verification")),

@@ -238,8 +238,21 @@ class MCP(unittest.TestCase):
                 self.assertEqual((directory / "result.json").read_bytes(), marker)
                 self.assertTrue(console.Data(scoped).row(scoped.status(directory.name))["delivered"])
 
+    def test_legacy_result_without_delivery_key_is_already_delivered(self):
+        scoped, directory = self.create(state="done")
+        self.assertEqual(len(scoped.recent(0)[0]), 1)
+        state = scoped.read(directory, "state.json")
+        state.pop("delivered")
+        scoped.put(directory, "state.json", state)
+        row = scoped.status(directory.name)
+        self.assertTrue(row["delivered"])
+        self.assertTrue(console.Data(scoped).row(row)["delivered"])
+        self.assertEqual(scoped.recent(0), ([], 1))
+        self.assertNotIn("delivered", scoped.read(directory, "state.json"))
+
     def test_only_terminal_single_session_read_acknowledges(self):
         scoped, directory = self.create(state="running")
+        self.assertIs(scoped.read(directory, "state.json")["delivered"], False)
         self.server.call("sessions", {"session": directory.name})
         self.assertFalse(scoped.status(directory.name)["delivered"])
         scoped.finish(directory, {"state": "done", "summary": {"text": "answer"}})
