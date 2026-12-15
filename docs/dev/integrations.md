@@ -44,6 +44,18 @@ All shelf sources share the immutable
 process-lock 0.7.0, stream-proc 0.20.1 and any-shell-policy 0.2.2, keeping workspace dependency sources coherent.
 Any-agent's `run` uses `harness.limits` from `Limits.for_harness`; results, tasks and console retain the hung detail, while sessions lists `hung`.
 
+## CLI and MCP
+
+`server.VERBS` owns the names, required arguments, parameter schemas and byte-stable descriptions.
+Each name selects its same-named `Server` handler; `Server.call` performs shared validation, execution and rendering.
+The CLI projects those schemas through shelf `verb-cli` 0.8.0, adding brief-file input, positional session IDs,
+scope flags and JSON rendering. No MCP host is needed. The former CLI-only `--parent` flag is removed; default scope
+uses the detected parent, and `--all` includes every parent. Unresolved stops fail on both surfaces.
+
+`verbs.App` owns a FastMCP transport and generates schemas from annotated signatures; its public API does not offer
+raw, byte-preserving tool schema registration or delegate's negotiated Tasks extension. Using `verb-cli` directly
+keeps the existing MCP transport and Tasks behavior, without another dispatch or changes to shelf.
+
 ## Composition boundaries
 
 `harnesses` discovers every module in `delegate.harness` through pkgutil/importlib and joins its `ADAPTER`.

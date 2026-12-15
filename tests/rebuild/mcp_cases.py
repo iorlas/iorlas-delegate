@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import override
 from unittest.mock import patch
@@ -16,12 +18,14 @@ from uuid import UUID
 import any_agent as agent
 from any_agent.readiness import Readiness
 from stream_proc import ProcessObservation
+from verb_cli.testing import assert_help_tree
 
 from delegate import console, routing, upgrade, worker
+from delegate.__main__ import main, parser
 from delegate.process import invoke
 from delegate.records import ProcessIdentity, Session
 from delegate.registry import Record, Registry, Request, owner_label
-from delegate.server import DESCRIPTIONS, Server, describe
+from delegate.server import VERBS, Server, describe
 
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "fixture"}
@@ -270,7 +274,7 @@ class MCP(unittest.TestCase):
         for name, mode in routing.sandbox().items():
             self.assertIn(f"{name}: {mode}", text)
         self.assertEqual(
-            DESCRIPTIONS["run"],
+            VERBS["run"][2],
             (
                 "scout=find facts; think=analyze/plan/review; both return text only. build=write any file, even reports. "
                 "Set model only if user-named. Pass cwd and owner. Show Live view. "
@@ -279,7 +283,7 @@ class MCP(unittest.TestCase):
         )
         tools = self.server.handle({"method": "tools/list"})["tools"]
         self.assertEqual(tools[0]["inputSchema"]["properties"]["role"]["enum"], ["scout", "build", "think"])
-        self.assertIn("think=analyze/plan/review", DESCRIPTIONS["run"])
+        self.assertIn("think=analyze/plan/review", VERBS["run"][2])
 
     def test_models_scope_uses_local_overrides_and_model_specific_readiness(self):
         config = self.home / "config" / "delegate" / "models.json"
@@ -591,3 +595,90 @@ with patch('delegate.registry.identity',return_value={NATIVE!r}), patch('delegat
         self.assertEqual(proc.wait(timeout=5), 0, stderr.read())
         stdout.close()
         stderr.close()
+
+    def cli(self, argv: list[str]) -> tuple[int, str, str]:
+        output, error = io.StringIO(), io.StringIO()
+        with patch("delegate.__main__.Server", return_value=self.server), redirect_stdout(output), redirect_stderr(error):
+            code = main(argv)
+        return code, output.getvalue(), error.getvalue()
+
+    def test_cli_help_tree_and_shared_parameters(self):
+        assert_help_tree(parser())
+        for name, (_, properties, _) in VERBS.items():
+            self.assertTrue(callable(getattr(self.server, name)))
+            with self.subTest(name=name):
+                output = io.StringIO()
+                with redirect_stdout(output), self.assertRaises(SystemExit) as caught:
+                    parser().parse_args([name, "--help"])
+                self.assertEqual(caught.exception.code, 0)
+                for key in properties:
+                    self.assertIn(key if key != "scope" else "--models", output.getvalue())
+                with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as invalid:
+                    parser().parse_args([name, "--unknown-flag"])
+                self.assertEqual(invalid.exception.code, 2)
+
+    def test_cli_run_brief_file_and_resume_reuse_launch(self):
+        self.server.web.url = "http://127.0.0.1:12345/"
+        self.brief.write_text("café\nsecond line")
+        request = Request("claude", "model", "low", str(self.home), str(self.brief), role="scout")
+        with (
+            patch("delegate.server.run_request", return_value=request) as routed,
+            patch("delegate.worker.spawn", side_effect=self.spawn_fixture),
+        ):
+            code, output, error = self.cli(
+                [
+                    "run",
+                    "--role",
+                    "scout",
+                    "--brief-file",
+                    str(self.brief),
+                    "--cwd",
+                    str(self.home),
+                    "--model",
+                    "claude:model",
+                    "--title",
+                    "task",
+                    "--owner",
+                    "Denis",
+                ]
+            )
+            self.assertEqual((code, error), (0, ""))
+            selected = self.registry.list_all()[0]["session_id"]
+            self.assertIn(selected, output)
+            self.assertIn(self.server.web.url + "#" + selected, output)
+            self.assertEqual(Path(self.registry.request(self.registry.path(selected)).brief).read_text(), self.brief.read_text())
+            self.assertEqual(routed.call_args.args[0]["owner"], "Denis")
+            self.assertEqual(routed.call_args.args[0]["title"], "task")
+            self.assertEqual(routed.call_args.args[0]["model"], "claude:model")
+            self.registry.finish(self.registry.path(selected), {"state": "done", "vendor_ref": "native", "launcher": None})
+            code, resumed, error = self.cli(["resume", selected[:8], "--brief", "continue"])
+            self.assertEqual((code, error), (0, ""))
+            new = self.registry.read(self.registry.path(selected), "state.json")["resumed_by"]
+            self.assertIn(self.server.web.url + "#" + new, resumed)
+            self.assertEqual(self.registry.request(self.registry.path(new)).resume, "native")
+
+    def test_cli_inspection_models_and_failures(self):
+        _, directory = self.create()
+        code, output, error = self.cli(["sessions", directory.name[:8], "--json"])
+        self.assertEqual((code, error), (0, ""))
+        self.assertEqual(json.loads(output)["session_id"], directory.name)
+        with patch("delegate.server.models_text", return_value="catalog"):
+            self.assertIn("catalog", self.cli(["sessions", "--models"])[1])
+        for argv in (
+            ["run", "--role", "scout", "--brief-file", str(self.home / "absent")],
+            ["run", "--role", "scout", "--brief", " "],
+            ["resume", "missing", "--brief", "continue"],
+        ):
+            with self.subTest(argv=argv):
+                code, output, error = self.cli(argv)
+                self.assertEqual(code, 1)
+                self.assertEqual(output, "")
+                self.assertTrue(error)
+        for argv in (
+            ["run", "--role", "scout"],
+            ["run", "--role", "scout", "--brief", "a", "--brief-file", "b"],
+            ["sessions", "--all", "--models"],
+        ):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as invalid:
+                self.cli(argv)
+            self.assertEqual(invalid.exception.code, 2)

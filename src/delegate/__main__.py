@@ -1,48 +1,47 @@
-"""Inspect or stop durable sessions without a server."""
+"""Run the MCP verbs locally, with shelf's flag projection."""
 
 import argparse
-import json
 import sys
 from collections.abc import Sequence
+from pathlib import Path
+from typing import cast
 
-from .evidence import verification_text
-from .registry import Registry
-from .stuck import is_stuck
-from .worker import stop
+from verb_cli import FlagSpec, to_argparse
+
+from .server import VERBS, Server
+
+
+def parser() -> argparse.ArgumentParser:
+    root = argparse.ArgumentParser(prog="python -m delegate", description=__doc__)
+    commands = root.add_subparsers(dest="command", required=True, help="delegate verb")
+    for name, (required, properties, description) in VERBS.items():
+        child = commands.add_parser(name, help=description, description=description)
+        for key in properties:
+            if key in ("brief", "scope"):
+                continue
+            specs = [FlagSpec(key, "--" + key, str, False, key in required, None, key, positional=key == "session")]
+            to_argparse(child, specs)
+        if "brief" in properties:
+            brief = child.add_mutually_exclusive_group(required="brief" in required)
+            brief.add_argument("--brief", help="task instructions")
+            brief.add_argument("--brief-file", type=Path, help="UTF-8 instructions file")
+        if "scope" in properties:
+            scope = child.add_mutually_exclusive_group()
+            for value in cast("list[str]", properties["scope"]["enum"])[1:]:
+                scope.add_argument("--" + value, dest="scope", action="store_const", const=value, help=value + " scope")
+            child.add_argument("--json", action="store_true", help="print session records as JSON")
+    return root
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python3 -m delegate")
-    commands = parser.add_subparsers(dest="command", required=True)
-    sessions = commands.add_parser("sessions")
-    scope = sessions.add_mutually_exclusive_group()
-    scope.add_argument("--all", action="store_true")
-    scope.add_argument("--parent")
-    sessions.add_argument("--json", action="store_true")
-    stopping = commands.add_parser("stop")
-    stopping.add_argument("session")
-    args = parser.parse_args(argv)
+    args = vars(parser().parse_args(argv))
+    name, machine = args.pop("command"), args.pop("json", False)
     try:
-        if args.command == "stop":
-            report = stop(args.session)
-            survivors = ",".join(map(str, report["survivors"])) or "none"
-            print(f"survivors={survivors} uncertain={str(report['uncertain']).lower()}")
-            return int(bool(report["survivors"] or report["uncertain"]))
-        registry = Registry()
-        records = registry.list_all() if args.all else registry.list(parent=args.parent)
-        if args.json:
-            print(json.dumps(records))
-        else:
-            print("SESSION  PARENT  STATE  HARNESS  MODEL  EFFORT  CWD")
-            for raw in records:
-                row = raw | {"state": "stuck" if is_stuck(raw) else raw["state"]}
-                cells = [row[key] for key in ("session_id", "parent_id", "state", "harness", "model", "effort", "cwd")]
-                print(
-                    "  ".join(json.dumps(cell, ensure_ascii=False)[1:-1] for cell in cells)
-                    + ("  " + row["reason"] if row.get("reason") else "")
-                    + ("  " + verification_text(row, short=True) if row.get("role") == "build" else "")
-                )
-        return 0
+        if path := args.pop("brief_file", None):
+            args["brief"] = path.read_text(encoding="utf-8")
+        result = Server().call(name, {k: v for k, v in args.items() if v is not None}, machine=machine)
+        print(result["content"][0]["text"], file=sys.stderr if result["isError"] else sys.stdout)
+        return int(result["isError"])
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"delegate: {exc}", file=sys.stderr)
         return 1

@@ -30,29 +30,33 @@ from delegate.web import Manage
 VERSIONS = ["2026-07-28", "2025-11-25"]
 TASKS = "io.modelcontextprotocol/tasks"
 
-PROPERTIES: dict[str, dict[str, dict[str, str | int | list[str]]]] = {
-    "run": {
-        "brief": {"type": "string", "minLength": 1},
-        "role": {"type": "string", "enum": list(routing.ROLES)},
-        "model": {"type": "string"},
-        "cwd": {"type": "string"},
-        "title": {"type": "string"},
-        "owner": {"type": "string"},
-    },
-    "sessions": {"scope": {"type": "string", "enum": ["this", "all", "models"], "default": "this"}, "session": {"type": "string"}},
-    "stop": {"session": {"type": "string"}},
-    "resume": {"session": {"type": "string"}, "brief": {"type": "string", "minLength": 1}},
-}
-REQUIRED: dict[str, list[str]] = {"run": ["brief", "role"], "sessions": [], "stop": ["session"], "resume": ["session"]}
-DESCRIPTIONS = {
+# The wire schema is also the CLI's parameter source; each name selects its Server handler.
+VERBS: dict[str, tuple[list[str], dict[str, dict[str, str | int | list[str]]], str]] = {
     "run": (
+        ["brief", "role"],
+        {
+            "brief": {"type": "string", "minLength": 1},
+            "role": {"type": "string", "enum": list(routing.ROLES)},
+            "model": {"type": "string"},
+            "cwd": {"type": "string"},
+            "title": {"type": "string"},
+            "owner": {"type": "string"},
+        },
         "scout=find facts; think=analyze/plan/review; both return text only. build=write any file, even reports. "
         "Set model only if user-named. Pass cwd and owner. Show Live view. "
-        "Workers must not run git mutations."
+        "Workers must not run git mutations.",
     ),
-    "sessions": "List scope=this/all/models, or inspect session. IDs accept unique prefixes (8+ chars).",
-    "stop": "Identity-validated stop from any parent.",
-    "resume": "Resume an inactive vendor session as a new run; optional brief.",
+    "sessions": (
+        [],
+        {"scope": {"type": "string", "enum": ["this", "all", "models"], "default": "this"}, "session": {"type": "string"}},
+        "List scope=this/all/models, or inspect session. IDs accept unique prefixes (8+ chars).",
+    ),
+    "stop": (["session"], {"session": {"type": "string"}}, "Identity-validated stop from any parent."),
+    "resume": (
+        ["session"],
+        {"session": {"type": "string"}, "brief": {"type": "string", "minLength": 1}},
+        "Resume an inactive vendor session as a new run; optional brief.",
+    ),
 }
 
 
@@ -64,9 +68,10 @@ def run_request(args: dict[str, str], cwd: str) -> Request:
 
 
 def validate(name: object, args: object) -> tuple[str, dict[str, str]]:
-    if not isinstance(name, str) or name not in PROPERTIES or not isinstance(args, dict):
+    if not isinstance(name, str) or name not in VERBS or not isinstance(args, dict):
         raise ValueError("unknown tool or invalid arguments")
-    if set(args) - set(PROPERTIES[name]) or set(REQUIRED[name]) - set(args):
+    required, properties, _ = VERBS[name]
+    if set(args) - set(properties) or set(required) - set(args):
         raise ValueError("unexpected or missing arguments")
     if any(not isinstance(v, str) or not v.strip() for v in args.values()):
         raise ValueError("arguments must be nonempty strings")
@@ -174,7 +179,7 @@ class Server:
             brief.flush()
             return worker.spawn(replace(request, brief=brief.name))
 
-    def resume(self, args: dict[str, str], rows: list[Session]) -> str:
+    def resume(self, args: dict[str, str], rows: list[Session]) -> tuple[str, str]:
         scoped, directory = self.registry.locate(args["session"])
         row = next((r for r in rows if r["session_id"] == directory.name), None)
         if row is None:
@@ -208,22 +213,23 @@ class Server:
             )
             current["resumed_by"] = selected
             scoped.put(directory, "state.json", current)
-        return selected
+        return selected, "Resumed"
 
-    def perform(self, name: str, args: dict[str, str], rows: list[Session]) -> tuple[str | None, str]:
-        if name == "run":
-            cwd = str(Path(args.get("cwd", os.getcwd())).resolve())
-            if not Path(cwd).is_dir():
-                raise ValueError("cwd must be a directory")
-            selected = self.launch(run_request(args, cwd), args["brief"])
-            return selected, "Started"
-        if name == "resume":
-            selected = self.resume(args, rows)
-            return selected, "Resumed"
-        if name == "stop":
-            _, directory = self.registry.locate(args["session"])
-            report = worker.stop(directory.name)
-            return directory.name, f"Stop requested; survivors={report['survivors']}; uncertain={report['uncertain']}"
+    def run(self, args: dict[str, str], rows: list[Session]) -> tuple[str, str]:
+        cwd = str(Path(args.get("cwd", os.getcwd())).resolve())
+        if not Path(cwd).is_dir():
+            raise ValueError("cwd must be a directory")
+        return self.launch(run_request(args, cwd), args["brief"]), "Started"
+
+    def stop(self, args: dict[str, str], rows: list[Session]) -> tuple[str, str]:
+        _, directory = self.registry.locate(args["session"])
+        report = worker.stop(directory.name)
+        message = f"Stop requested; survivors={report['survivors']}; uncertain={report['uncertain']}"
+        if report["survivors"] or report["uncertain"]:
+            raise RuntimeError(message)
+        return directory.name, message
+
+    def sessions(self, args: dict[str, str], rows: list[Session]) -> tuple[str | None, str]:
         if "session" in args:
             _, directory = self.registry.locate(args["session"])
             return directory.name, "Session"
@@ -234,13 +240,13 @@ class Server:
         rows = [r for r in rows if args.get("scope") == "all" or r["parent_id"] == self.registry.parent]
         return None, sessions_text(rows, all_rows=args.get("scope") == "all")
 
-    def call(self, name: object, args: object) -> ToolResult:
-        selected, error = None, False
+    def call(self, name: object, args: object, *, machine: bool = False) -> ToolResult:
+        selected, row, error = None, None, False
         scope = args.get("scope") if isinstance(args, dict) else None
         rows = self.registry.list_all()
         try:
             name, args = validate(name, args)
-            selected, message = self.perform(name, args, rows)
+            selected, message = getattr(self, name)(args, rows)
             row = next((r for r in rows if r["session_id"] == selected), None)
             if selected and row is None:
                 scoped, directory = self.registry.locate(selected)
@@ -267,7 +273,8 @@ class Server:
             files.pop()
         unavailable = ""
         try:
-            self.web.start()
+            if not machine:
+                self.web.start()
         except (OSError, ValueError, RuntimeError, TypeError) as exc:
             self.web.url = ""
             unavailable = " ".join(str(exc).split()) or type(exc).__name__
@@ -277,14 +284,12 @@ class Server:
         text = (message if name == "sessions" and scope != "models" else message[:3500]) + view
         if name in ("run", "resume") and selected and not error:
             text += ". Call sessions for status."
+        if machine and not error:
+            text = json.dumps(row if selected else rows if scope != "models" else message)
         return {
             "content": [{"type": "text", "text": text}],
             "isError": error,
-            "_meta": {
-                "delegate/files": files,
-                "delegate/url": self.web.url,
-                "delegate/parent": self.registry.parent,
-            },
+            "_meta": {"delegate/files": files, "delegate/url": self.web.url, "delegate/parent": self.registry.parent},
         }
 
     def task(self, session: str, *, creating: bool = False) -> Reply:
@@ -334,7 +339,6 @@ class Server:
         requested = meta.get("io.modelcontextprotocol/protocolVersion")
         if requested is not None and requested not in VERSIONS:
             raise UnsupportedVersion(str(requested))
-        capabilities: Record = {"tools": {}, "extensions": {TASKS: {}}}
         info = {"name": "delegate", "version": ".".join(map(str, upgrade.version()))}
         if method in ("server/discover", "initialize"):
             return (
@@ -343,7 +347,7 @@ class Server:
                 else {
                     "resultType": "complete",
                     "supportedVersions": VERSIONS,
-                    "capabilities": capabilities,
+                    "capabilities": {"tools": {}, "extensions": {TASKS: {}}},
                     "_meta": {"io.modelcontextprotocol/serverInfo": info},
                 }
             )
@@ -353,7 +357,7 @@ class Server:
                 raise ValueError("taskId must be a string")
             task = self.task(session)
             if method == "tasks/cancel":
-                self.perform("stop", {"session": session}, [])
+                self.stop({"session": session}, [])
             return task if method == "tasks/get" else {"resultType": "complete"}
         if method == "tools/list":
             return {
@@ -361,15 +365,10 @@ class Server:
                 "tools": [
                     {
                         "name": name,
-                        "description": DESCRIPTIONS[name],
-                        "inputSchema": {
-                            "type": "object",
-                            "properties": props,
-                            "required": REQUIRED[name],
-                            "additionalProperties": False,
-                        },
+                        "description": description,
+                        "inputSchema": {"type": "object", "properties": properties, "required": required, "additionalProperties": False},
                     }
-                    for name, props in PROPERTIES.items()
+                    for name, (required, properties, description) in VERBS.items()
                 ],
             }
         if method == "tools/call":
