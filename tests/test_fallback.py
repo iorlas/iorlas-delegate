@@ -16,7 +16,8 @@ from app_dirs import config_dir
 
 from delegate import console, evidence, harnesses, routing, worker
 from delegate.registry import Record, Registry, Request
-from delegate.server import describe, run_request, session_line
+from delegate.server import describe, run_request
+from delegate.task_status import session_line
 from delegate.worker import agent
 
 NATIVE = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "fixture"}

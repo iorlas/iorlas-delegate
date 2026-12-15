@@ -19,7 +19,8 @@ from delegate import console, evidence, policy, policy_blocks
 from delegate.process import invoke
 from delegate.records import Outcome, Session
 from delegate.registry import Record, Registry, Request
-from delegate.server import Server, describe, recent, session_line
+from delegate.server import Server, describe
+from delegate.task_status import recent, session_line
 from delegate.worker import ActivitySink, execute
 
 NATIVE = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "fixture"}
@@ -287,6 +288,7 @@ class Evidence(unittest.TestCase):
         now = 2000000
         base: Session = {
             "state": "done",
+            "delivered": True,
             "harness": "claude",
             "model": "m",
             "parent_id": "parent",
@@ -298,7 +300,7 @@ class Evidence(unittest.TestCase):
         boundary = Session(base, session_id="boundary", created_at=now - 7 * 86400)
         old = Session(base, session_id="old", created_at=now - 7 * 86400 - 1)
         other = Session(base, session_id="other", parent_id="other_parent", created_at=now + 1)
-        with patch("delegate.server.time.time", return_value=now):
+        with patch("delegate.task_status.time.time", return_value=now):
             self.assertEqual(recent([old, boundary]), ([boundary], 1))
             server = Server()
             with (
@@ -332,7 +334,8 @@ class Evidence(unittest.TestCase):
         )
         line = session_line(row)
         self.assertEqual(
-            line, f"{self.directory.name[:8]} done resolved · Check output · 3.4M in / 44k out · sandbox: read-only · " + "x" * 60
+            line,
+            f"{self.directory.name[:8]} done resolved · Check output · 3.4M in / 44k out · sandbox: read-only · outstanding · " + "x" * 60,
         )
         self.assertNotIn("/fixture", line)
         self.assertNotIn("second problem", line)
@@ -345,6 +348,7 @@ class Evidence(unittest.TestCase):
             self.registry.status(self.directory.name),
             state="failed",
             title="Review changes",
+            delivered=True,
             tokens={"in": 1000, "out": 200},
             outcome={"reason": "read_only", "detail": "detail " * 100},
             problems=["problem " * 100],

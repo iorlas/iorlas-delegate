@@ -213,6 +213,43 @@ class MCP(unittest.TestCase):
             with self.assertRaises((ValueError, FileNotFoundError)):
                 self.server.handle({"method": "tasks/get", "params": {"taskId": ident}})
 
+    def test_outstanding_restart_and_lost_terminal_response(self):
+        for state in ("done", "failed", "stopped", "interrupted"):
+            with self.subTest(state=state):
+                scoped, directory = self.create(state="running")
+                scoped.finish(directory, {"state": state, "summary": {"text": "durable answer"}})
+                scoped.update(directory, created_at=1)
+                marker = (directory / "result.json").read_bytes()
+                restarted = Server()
+                with patch.object(restarted.web, "start", return_value=""):
+                    listing = restarted.call("sessions", {})["content"][0]["text"]
+                self.assertIn(directory.name[:8], listing)
+                self.assertIn("outstanding", listing)
+                self.assertFalse(scoped.status(directory.name)["delivered"])
+                self.assertFalse(console.Data(scoped).row(scoped.status(directory.name))["delivered"])
+                self.assertNotIn("result", restarted.task(directory.name, creating=True))
+                self.assertFalse(scoped.status(directory.name)["delivered"])
+                request: Record = {"method": "tasks/get", "params": {"taskId": directory.name}}
+                lost = restarted.handle(request)  # discard this response, then restart again
+                self.assertTrue(scoped.status(directory.name)["delivered"])
+                self.assertEqual(Server().handle(request), lost)
+                self.assertIn("durable answer", json.dumps(lost))
+                self.assertEqual((directory / "result.json").read_bytes(), marker)
+                self.assertTrue(console.Data(scoped).row(scoped.status(directory.name))["delivered"])
+
+    def test_only_terminal_single_session_read_acknowledges(self):
+        scoped, directory = self.create(state="running")
+        self.server.call("sessions", {"session": directory.name})
+        self.assertFalse(scoped.status(directory.name)["delivered"])
+        scoped.finish(directory, {"state": "done", "summary": {"text": "answer"}})
+        self.server.cancel(directory.name)
+        self.assertFalse(scoped.status(directory.name)["delivered"])
+        first = self.server.call("sessions", {"session": directory.name})
+        self.assertFalse(first["isError"])
+        self.assertIn("answer", first["content"][0]["text"])
+        self.assertTrue(scoped.status(directory.name)["delivered"])
+        self.assertEqual(self.server.call("sessions", {"session": directory.name}), first)
+
     def test_task_cancel_uses_stop_and_resume_creates_a_new_task(self):
         _, directory = self.create(state="running")
         with patch("delegate.worker.stop", return_value={"survivors": [], "uncertain": False}) as stop:

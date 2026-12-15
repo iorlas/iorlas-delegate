@@ -18,7 +18,8 @@ from stream_proc import OwnedProcess, Result, observe_tree, table
 from delegate import candidate, console, evidence, verification, worker
 from delegate.records import Candidate, Record, Session, Verification, verification_record
 from delegate.registry import Registry, Request
-from delegate.server import Server, session_line
+from delegate.server import Server
+from delegate.task_status import session_line
 from rebuild.network_cases import install_fake_claude, wait_for
 
 ROOT = Path(__file__).resolve().parents[2]

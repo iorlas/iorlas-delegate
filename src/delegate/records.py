@@ -121,6 +121,7 @@ class Session(TypedDict, total=False):
     host: str
     host_session_id: str | None
     state: str
+    delivered: bool
     harness: str
     model: str
     effort: str
@@ -346,6 +347,7 @@ class Spend(TypedDict):
 class ConsoleRow(TypedDict, total=False):
     stuck: bool
     answered: bool
+    delivered: bool
     launcher_name: str | None
     verification: Verification | None
     verification_text: str

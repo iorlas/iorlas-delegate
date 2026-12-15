@@ -220,6 +220,7 @@ class Registry:
             | state
             | {
                 "session_dir": str(directory),
+                "delivered": bool(state.get("delivered")),
                 "transcript": result.get("transcript", {"path": None, "unavailable": "no result recorded"}),
                 "problems": result.get("problems", []),
                 "verification": verification_record(result.get("verification")),
@@ -234,6 +235,14 @@ class Registry:
                 "turns": result.get("summary", {}).get("res", {}).get("turns"),
             }
         )
+
+    def acknowledge(self, directory: Path) -> None:
+        """A terminal parent read is durable; result.json remains immutable and replayable."""
+        with _MUTEX, self.lock(directory):
+            state = self.read(directory, "state.json")
+            if not state.get("delivered"):
+                state["delivered"] = True
+                self.put(directory, "state.json", state)
 
     def reconcile(self, directory: Path, state: Session) -> None:
         """Called under the state lock. Absence differs from an unreadable identity."""
