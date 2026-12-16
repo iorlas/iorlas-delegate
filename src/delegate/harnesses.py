@@ -60,12 +60,10 @@ class Adapter:
         return self.factory(env, root)
 
     def ready(self, model: str, env: dict[str, str], *, auth: str = "", api_key_env: str = "") -> tuple[bool, str, Readiness]:
-        env = stripped(env)
+        env = scrub(stripped(env))  # the launch's own scrub: ambient routing/credential variables never reach a probe
+        if auth == "api_key":
+            env[api_key_env] = PRESENCE  # Shelf's API readiness checks presence only; probes never get a real key
         if auth:
-            env = scrub(env)
-            # Shelf's API readiness checks presence only. Never give version/login probes a real key.
-            if auth == "api_key":
-                env[api_key_env] = PRESENCE
             evidence = readiness(self.make(env), env, model=model, auth=auth, api_key_env=api_key_env)
         else:
             evidence = readiness(self.make(env), env, model=model)
