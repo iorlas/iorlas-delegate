@@ -26,6 +26,7 @@ export interface Activity {
 }
 export interface Turn extends Tokens { at: number; model: string; duration: number | null; usage_incomplete: boolean }
 export interface Session extends SessionRow {
+  lane_name?: string | null; route?: string | null;
   host_session_id: string | null; attempts?: Attempt[]; brief: string; answer: string; activity: Activity[]; next: number; capped: boolean;
   transcript: { path: string | null; unavailable: string | null }; session_dir: string; turns: Turn[];
 }
@@ -40,6 +41,12 @@ export interface SpendRow extends ReportedTokens {
   sessions: number; unknown_sessions: number;
 }
 export interface SpendData {
+  lanes: LaneSpend[]; lanes_error: string | null;
   speed: Speed[]; calendar_days: string[]; period_start: number; now: number; days: number; rows: SpendRow[];
   totals: ReportedTokens & { sessions: number; unknown_sessions: number; top_session_tokens: number[] };
+}
+export interface LaneSpend {
+  name: string; kind: 'subscription' | 'api_key'; spent_usd: number | null; reserve_usd: number; budget_usd: number | null;
+  sessions: number; unknown_costs: number; exhausted_until: number | null;
+  transitions: { route: string; reason: 'spent_usd' | 'window_exhausted' | 'credit_exhausted'; count: number }[];
 }

@@ -15,7 +15,7 @@ from typing import cast
 from any_agent import RolloutTurn
 from any_agent.activity import decode
 
-from . import evidence, harnesses, quota, verification
+from . import console_lanes, evidence, harnesses, quota, verification
 from .jsonl import complete_records
 from .launcher import launcher_name
 from .records import ActivitySummary, ConsoleRow, Counts, CurrentActivity, HistoryPage, Overview, Spend, SpendGroup, SpendRow, wire_session
@@ -251,24 +251,22 @@ class Data:
             if known["in"] is not None or known["out"] is not None:
                 session_volumes.append((known["in"] or 0) + (known["out"] or 0))
         total = spend_counts(usages)
-        return {
+        payload: Record = {
             "now": now,
             "days": days,
             "speed": speed(ordered, now),
             "calendar_days": [(since + timedelta(days=i)).isoformat() for i in range(days)],
             "period_start": datetime.combine(since, datetime.min.time()).timestamp(),
+            **console_lanes.section(self.registry, datetime.combine(since, datetime.min.time()).timestamp(), now),
             "rows": spend_rows(groups),
             "totals": {
-                "in": total["in"],
-                "cached": total["cached"],
-                "out": total["out"],
-                "reasoning": total["reasoning"],
-                "usage_incomplete": total["usage_incomplete"],
+                **total,
                 "sessions": sessions,
                 "unknown_sessions": len(unknown_sessions),
                 "top_session_tokens": sorted(session_volumes, reverse=True)[:3],
             },
         }
+        return cast(Spend, payload)
 
     def file(self, row: Session, name: str) -> Path:
         return self.registry.safe(Path(row["identity"]["session_dir"]) / name)
@@ -353,8 +351,10 @@ class Data:
         path = scoped.file(directory, "result.json")
         result = scoped.read(directory, "result.json")["result"] if path.exists() else {}
         items, next_line = activity(self.file(raw, "activity.jsonl"), after)
-        return {
+        payload: Record = {
             **self.rows([raw])[0],
+            "lane_name": raw["launch"].get("lane_name"),
+            "route": raw["identity"].get("route"),
             "host_session_id": raw["identity"].get("host_session_id"),
             "brief": self.brief(raw),
             "answer": result.get("summary", {}).get("text") or "",
@@ -369,6 +369,7 @@ class Data:
             ],
             "attempts": [wire_session(a) for a in raw["result"]["attempts"]],
         }
+        return cast(ConsoleRow, payload)
 
 
 def activity_item(raw: Record) -> Record:

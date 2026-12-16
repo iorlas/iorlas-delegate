@@ -32,8 +32,10 @@ it('loads spend only on opening, shows uncapped pace, and closes with focus rest
   expect(screen.getByRole('progressbar')).toHaveValue(40);
   expect(load).not.toHaveBeenCalled();
   fireEvent.click(button);
-  await screen.findByText(/GPT-6.1 Sol/);
-  expect(load).toHaveBeenCalledWith(1, expect.any(AbortSignal));
+  await screen.findByText('Delegate tokens · last 7 days');
+  await screen.findByText(/codex ·.*100% of known usage/);
+  expect(screen.getByText(/claude ·.*unknown of known usage/)).toBeInTheDocument();
+  expect(load).toHaveBeenCalledWith(7, expect.any(AbortSignal));
   expect(screen.getByText(/150% projected/)).toBeInTheDocument();
   fireEvent.keyDown(button, { key: 'Escape' });
   expect(button).toHaveFocus(); expect(button).toHaveAttribute('aria-expanded', 'false');

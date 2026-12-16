@@ -2,12 +2,56 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest';
 import { Spend } from './Spend';
 import { api } from './api';
-import { aggregateVolume, calendarDays, groupSpend, percent, volume } from './spendModel';
+import { aggregateVolume, calendarDays, groupSpend, laneSpend, percent, volume } from './spendModel';
+import { exactTime } from './humanize';
 import rawFixture from '../fixtures/spend.json';
 const fixture = { ...rawFixture, days: 7 };
 import overview from '../fixtures/overview.json';
-import type { Overview, SpendData } from './types';
+import type { LaneSpend, Overview, SpendData } from './types';
 afterEach(() => vi.restoreAllMocks());
+const lane: LaneSpend = { name: 'project-api', kind: 'api_key', spent_usd: 2.5, budget_usd: 10, reserve_usd: 2,
+  sessions: 3, unknown_costs: 1, exhausted_until: fixture.now + 3600,
+  transitions: [{ route: 'project', reason: 'spent_usd', count: 2 }] };
+it('models measured zero, unreported subscription spend and capped budget bars', () => {
+  expect(laneSpend(lane)).toMatchObject({ used: 25, spent: '$2.50', ceiling: ' / $10.00' });
+  expect(laneSpend({ ...lane, spent_usd: 0 }).used).toBe(0);
+  expect(laneSpend({ ...lane, spent_usd: 20 }).used).toBe(100);
+  expect(laneSpend({ ...lane, spent_usd: null, budget_usd: null }))
+    .toMatchObject({ used: null, spent: 'Spend unreported', ceiling: '' });
+});
+it('renders lane accounting, accessible budget bars, cost blocks, resets and transitions', async () => {
+  vi.spyOn(api, 'spend').mockResolvedValue({ ...fixture, lanes: [lane] });
+  render(<Spend overview={overview as Overview}/>);
+  expect(await screen.findByText('project-api')).toBeInTheDocument();
+  const block = screen.getByRole('region', { name: 'Lanes' });
+  expect(block).toHaveTextContent('api_key');
+  expect(block).toHaveTextContent('$2.50 / $10.00 · 3 sessions');
+  expect(block).toHaveTextContent('Reserve: $2.00');
+  expect(block).toHaveTextContent('1 unknown cost · Lane blocked; reconcile costs.');
+  expect(block).toHaveTextContent(`Exhausted until ${exactTime(lane.exhausted_until!)}`);
+  expect(block).toHaveTextContent('project · spent_usd × 2');
+  expect(screen.getByRole('progressbar', { name: 'project-api budget used' })).toHaveValue(25);
+});
+it.each([null, 'Invalid lanes.json configuration.'])('renders empty lanes or a plain config line: %s', async error => {
+  vi.spyOn(api, 'spend').mockResolvedValue({ ...fixture, lanes: [], lanes_error: error });
+  render(<Spend overview={overview as Overview}/>);
+  expect(await screen.findByText(error ?? 'No lanes in this period.')).toBeInTheDocument();
+  expect(screen.queryByText(error ? 'No lanes in this period.' : 'Invalid lanes.json configuration.')).not.toBeInTheDocument();
+});
+it('renders subscription lanes without a dollar bar or a cost block', async () => {
+  vi.spyOn(api, 'spend').mockResolvedValue({ ...fixture, lanes: [{ ...lane, kind: 'subscription',
+    spent_usd: null, budget_usd: null, reserve_usd: 0, unknown_costs: 0, exhausted_until: null, transitions: [] }] });
+  render(<Spend overview={overview as Overview}/>);
+  expect(await screen.findByText('subscription')).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'Lanes' })).toHaveTextContent('Spend unreported');
+  expect(screen.queryByRole('progressbar', { name: 'project-api budget used' })).not.toBeInTheDocument();
+  expect(screen.queryByText(/Lane blocked/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Exhausted until/)).not.toBeInTheDocument();
+});
+it('groups provider tokens across models for quota shares without turning unknown into zero', () => {
+  const groups = groupSpend(fixture.rows, 'harness');
+  expect(groups.map(g => [g.label, volume(g)])).toEqual([['codex', 1700], ['claude', null]]);
+});
 it('groups reported usage and session memberships by model, role and owner', () => {
   const rows = [...fixture.rows, { ...fixture.rows[0]!, day: '2026-12-11' }];
   const models = groupSpend(rows, 'model');

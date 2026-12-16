@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.150.0 - 2026-12-16
+
+- Lanes stage 5: lane spend in the console, lane and route on the session header, quota popover
+
 ## 0.149.0 - 2026-12-16
 
 - Rename license to lane and license set to route (lanes.json, routes.py)

@@ -15,6 +15,7 @@ from typing import override
 from unittest.mock import patch
 
 from any_agent import sum_usage
+from app_dirs import config_dir
 from sessions import session_record
 
 from delegate import console, upgrade, web
@@ -142,6 +143,39 @@ class Console(unittest.TestCase):
         self.assertEqual(
             [(r["parent_id"], r["owner_label"], r["sessions"]) for r in groups], [("scope-a", "New name", 2), ("scope-b", "Same", 1)]
         )
+
+    def test_spend_missing_invalid_lanes_and_session_binding(self):
+        directory = self.create()
+        self.registry.update(directory, **session_record(lane_name="project-api", lane_kind="subscription", route="project"))
+        code, _, body = self.request("/api/session?id=" + directory.name)
+        self.assertEqual(code, 200)
+        self.assertEqual((json.loads(body)["lane_name"], json.loads(body)["route"]), ("project-api", "project"))
+        code, _, body = self.request("/api/spend?days=7")
+        self.assertEqual(code, 200)
+        self.assertEqual((json.loads(body)["lanes"], json.loads(body)["lanes_error"]), ([], None))
+        path = config_dir("delegate") / "lanes.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("invalid JSON")
+        code, _, body = self.request("/api/spend?days=7")
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(body)["lanes"], [])
+        self.assertEqual(json.loads(body)["lanes_error"], "Invalid lanes.json configuration.")
+        path.write_text(
+            json.dumps(
+                {
+                    "lanes": {"project-api": {"harness": "claude", "kind": "subscription"}},
+                    "routes": {"project": {"steps": [{"lane": "project-api"}]}},
+                }
+            )
+        )
+        row = self.registry.read(directory, "state.json")
+        self.registry.put(directory, "attempt-" + row["liveness"]["attempt_id"] + ".json", row)
+        code, _, body = self.request("/api/spend?days=7")
+        self.assertEqual(code, 200)
+        lane = json.loads(body)["lanes"][0]
+        self.assertEqual((lane["name"], lane["kind"], lane["sessions"]), ("project-api", "subscription", 1))
+        self.assertIsNone(lane["spent_usd"])
+        self.assertEqual(len(json.loads(body)["rows"]), 1)
 
     def test_spend_attempts_missing_role_calendar_boundaries_and_cache(self):
         now = datetime(2026, 12, 12, 12).timestamp()

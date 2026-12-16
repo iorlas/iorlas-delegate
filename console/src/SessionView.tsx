@@ -199,6 +199,7 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
         <span className="session-model">
           {modelDisplay(session.actual_model || session.model, session.harness)}</span>
         <Usage row={session}/>
+        {session.lane_name && <span className="wrap-anywhere">Lane: {session.lane_name} · Route: {session.route || 'Unknown'}</span>}
         {session.harness_version && <span title={session.harness_update?.upgrade || undefined}>
           {session.harness} {session.harness_version}
           {session.harness_update?.pinned ? ` · pinned ${session.harness_update.pinned}`
