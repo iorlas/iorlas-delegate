@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.145.1 - 2026-12-16
+
+- Readiness uses the launch's own env scrub: ambient routing variables no longer fail every Claude launch
+
 ## 0.145.0 - 2026-12-16
 
 - Lanes stage 1: licenses.json, project rules, pinned license sets with env-var keys; pin any-agent 0.39.0

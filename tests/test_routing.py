@@ -217,6 +217,12 @@ class Routing(unittest.TestCase):
         ):
             run_request({"role": "scout", "model": "opus"}, ".")
 
+    def test_readiness_ignores_ambient_routing_variables_like_the_launch_does(self):
+        binary = install_fake_claude(Path.home())
+        env = {"HOME": str(Path.home()), "PATH": str(binary.parent), "ANTHROPIC_BASE_URL": "https://proxy.invalid"}
+        ready, why, _ = harnesses.ADAPTERS["claude"].ready("fixture", env)
+        self.assertTrue(ready, why)
+
     def test_real_stdio_fixture_passes_readiness_and_still_runs_its_scenario(self):
         home = Path.home()
         binary = install_fake_claude(home)
