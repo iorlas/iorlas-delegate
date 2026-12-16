@@ -239,14 +239,14 @@ class Fallback(unittest.TestCase):
         self.assertEqual(len({a["liveness"]["attempt_id"] for a in result["result"]["attempts"]}), 3)
         self.assertEqual(len(list(directory.glob("attempt-*.json"))), 3)
         self.assertIn("inspect existing work", seen[1][0].stdin)
-        self.assertIn("edited a file", seen[1][0].stdin)
+        self.assertNotIn("edited a file", seen[1][0].stdin)
         self.assertIn("policy", seen[0][1])
         request = json.loads(self.registry.file(directory, "request.json").read_text())
         self.assertEqual(request["harness"], "claude")
         self.assertEqual(request["model"], "claude-opus-5-5")
         self.assertEqual(request["requested"], "")
         self.assertEqual(request["fallback"], [])
-        self.assertEqual(self.registry.status(directory.name)["launch"]["requested_model"], "claude-opus-5-5")
+        self.assertEqual(self.registry.status(directory.name)["launch"]["model"], "claude-opus-5-5")
         self.assertEqual(self.registry.status(directory.name)["result"]["vendor_ref"], "final-ref")
 
     def test_cancellation_finalizes_session_after_attempt_and_cleanup(self):
@@ -463,7 +463,7 @@ class Fallback(unittest.TestCase):
         for saved in (wire_session(result), wire_session(row), console.Data(self.registry).session(directory.name)):
             self.assertEqual(saved["actual_model"], request.model)
         self.assertEqual(row["launch"]["requested"], "SoL")
-        self.assertEqual(row["launch"]["requested_model"], request.model)
+        self.assertEqual(row["launch"]["model"], request.model)
         self.assertIn(f"{request.model} (asked SoL)", describe(row))
         # Display vendor evidence if it differs; never relabel it as the requested model.
         self.assertIn("codex/vendor-reported (asked SoL)", describe(session_record(row, actual_model="vendor-reported")))

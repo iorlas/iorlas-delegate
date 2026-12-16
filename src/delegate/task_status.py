@@ -146,11 +146,7 @@ def live_detail(row: Session, summary: ActivitySummary, now: float) -> tuple[str
 def task_message(row: Session, summary: ActivitySummary, now: float) -> str:
     model = row["result"].get("actual_model") or row["launch"]["model"]
     model = next((alias for alias, pair in CATALOG.items() if pair == (row["launch"]["harness"], model)), model)
-    title = (
-        clean(row["identity"].get("title") or "", 40)
-        or clean(row["identity"].get("brief_preview") or "", 40)
-        or row["identity"]["session_id"][:8]
-    )
+    title = clean(row["identity"].get("title") or "", 40) or row["identity"]["session_id"][:8]
     role, state = row["identity"].get("role") or "", row["liveness"]["state"]
     end = row["liveness"].get("ended_at") or row["liveness"]["updated_at"] if state in TERMINAL else now
     elapsed = duration(end - (row["liveness"].get("started_at") or row["liveness"]["created_at"]))

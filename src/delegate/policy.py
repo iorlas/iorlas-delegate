@@ -17,6 +17,7 @@ from any_shell_policy import git_write, parse, read_only_check, shell_text
 from stream_proc import stop_pid
 
 from delegate import harnesses, policy_blocks
+from delegate.environment import worker_env
 from delegate.harnesses import AUTH_FILE_RE, INSTRUCTION_FILES
 from delegate.process import invoke
 from delegate.registry import Request
@@ -74,7 +75,15 @@ def carries(shown: str, attempt: str) -> bool:
 
 def _ps(*args: str) -> str:
     try:
-        return invoke(subprocess.run, ["ps", "eww", *args, "-o", "command="], capture_output=True, text=True, timeout=5, check=False).stdout
+        return invoke(
+            subprocess.run,
+            ["ps", "eww", *args, "-o", "command="],
+            env=worker_env(os.getcwd()),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        ).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
 

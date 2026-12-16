@@ -20,7 +20,7 @@ from atomic_io import atomic_write_json, atomic_write_text
 from process_lock import ProcessLock
 from stream_proc import OwnedProcess, inspect_process, observe_owned
 
-from . import harnesses, hosts
+from . import harnesses, hosts, licenses
 from .jsonl import complete_records
 from .records import ProcessIdentity, Record, Session, SessionIdentity, SessionLaunch, updated, verification_record
 from .usage import token_counts, total_usage, usage
@@ -84,6 +84,10 @@ class Request:
     harness_root: str = ""
     previous_session: str = ""
     assignment: str = ""  # first session's id; resumes inherit
+    license_set: str = ""
+    license_name: str = ""
+    license_kind: str = ""
+    api_key_env: str = ""
 
     def __post_init__(self) -> None:
         if self.harness:
@@ -149,7 +153,7 @@ class Registry:
         return Request(**json.loads(self.file(directory, "request.json").read_text()))
 
     def put(self, directory: Path, name: str, value: Mapping[str, object]) -> None:
-        atomic_write_json(self.file(directory, name), value)
+        atomic_write_json(self.file(directory, name), licenses.safe(value))
 
     def lock(self, directory: Path) -> ProcessLock:
         return ProcessLock.acquire_exclusive(self.file(directory, "state.lock"), timeout=5)
@@ -165,6 +169,7 @@ class Registry:
         text = Path(request.brief).read_text()
         atomic_write_text(brief, text)
         raw = asdict(request) | {"cwd": str(Path(request.cwd).resolve()), "brief": str(brief)}
+        raw["title"] = request.title or (text.splitlines()[0][:60] if text else "")
         raw["assignment"] = request.assignment or directory.name
         self.put(directory, "request.json", raw)
         state = Session(
@@ -174,13 +179,10 @@ class Registry:
                 "parent_id": self.parent,
                 "host": self.host,
                 "host_session_id": (host.host_session_id if (host := hosts.detect(os.environ)) else None),
-                "brief_preview": text.splitlines()[0] if text else "",
             },
             launch=cast(SessionLaunch, {k: raw[k] for k in SessionLaunch.__annotations__ if k in raw})
             | {
                 "sandbox": harnesses.ADAPTERS[request.harness].access(request.write, request.sandbox)[1],
-                "requested_model": request.model,
-                "requested_effort": request.effort,
             },
             liveness={
                 "attempt_id": uuid.uuid4().hex,
@@ -225,8 +227,6 @@ class Registry:
                 "model": request.model,
                 "effort": request.effort,
                 "sandbox": harnesses.ADAPTERS[request.harness].access(request.write, request.sandbox)[1],
-                "requested_model": request.model,
-                "requested_effort": request.effort,
                 "fallback": [list(pair) for pair in request.fallback],
             },
         )

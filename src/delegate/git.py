@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from itertools import islice
 from pathlib import Path
 
+from .licenses import stripped
 from .process import invoke
 from .records import Snapshot
 
@@ -82,7 +83,7 @@ def _git_files(root: Path, cwd: Path):
             "--",
             str(cwd.relative_to(root)),
         ],
-        env=dict(os.environ, GIT_OPTIONAL_LOCKS="0"),
+        env=dict(stripped(os.environ), GIT_OPTIONAL_LOCKS="0"),
         capture_output=True,
         check=True,
         timeout=10,

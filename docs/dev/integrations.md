@@ -35,14 +35,43 @@ An uncertain write is read back before fallback; a missing or different record e
 Final session publication reads back uncertain state/result writes and retries once when the expected record is absent.
 An unreconciled publication failure records a persistence error with unknown state; `result.json` remains the completion marker.
 Cancellation persists the interrupted attempt and finalizes the session before propagating, including cleanup failures.
-Readiness evidence admits ready candidates and explicitly unverified Pi only; other unverified candidates are rejected. A fallback receives the prior attempt's
-result and is instructed to inspect any partial work before continuing. Resume pins the last selected harness/model/ref;
+Readiness evidence admits ready candidates and explicitly unverified Pi only; other unverified candidates are rejected. A fallback receives a
+handoff to inspect partial work plus up to 300 redacted characters of the unavailability reason, without the full prior result. Resume pins the last selected harness/model/ref;
 it does not reroute. Generic OpenCode has an empty model suggestion (native default); named providers retain fixed IDs.
 
 All shelf sources share the immutable
-`any-agent-v0.37.0` tag: it contains app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
+`any-agent-v0.39.0` tag: it contains app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
 process-lock 0.7.0, stream-proc 0.20.1 and any-shell-policy 0.2.2, keeping workspace dependency sources coherent.
 Any-agent's `run` uses `harness.limits` from `Limits.for_harness`; results, tasks and console retain the hung detail, while sessions lists `hung`.
+
+## Project licenses (Stage 1)
+
+Optional machine-local `app_dirs.config_dir("delegate")/licenses.json` selects one exclusive Claude license per project:
+```json
+{
+  "licenses": {
+    "acme-api": {"harness": "claude", "kind": "api_key", "credential": {"env": "ACME_AUTH"}},
+    "personal-sub": {"harness": "claude", "kind": "subscription"}
+  },
+  "sets": {
+    "acme": {"pinned": true, "steps": [{"license": "acme-api"}]},
+    "personal": {"pinned": true, "steps": [{"license": "personal-sub"}]}
+  },
+  "projects": {"/work/acme": "acme", "/work/personal": "personal"}
+}
+```
+Canonical cwd selects the longest directory-component prefix after resolving symlinks. Configured machines reject unmatched
+projects, duplicate canonical paths and unknown fields; without this file native routing continues. Every set has exactly one
+step, exclusive even with `pinned: false`; tier order is retained within Claude and explicit models obey the same boundary.
+Quota exhaustion or unavailable launch fails visibly with the license name and never falls back. Subscription uses the native login.
+API credentials reference only an uppercase environment variable name. Supervisors retain their private environment;
+general children, verifiers, snapshots, console and unrelated probes drop every configured source. Readiness checks CLI/version
+and key presence with a placeholder, never the real key; it makes no authenticated API canary. Only harness launch resolves the
+selected source through `LaunchInputs.auth` and `api_key_env`. Missing keys fail with the variable name only.
+Session identity retains the set; launch retains license name and kind. The request retains the source name for binding checks.
+Resume and launch reject changed/removed bindings, including changed source names and project selection. Resolved values are
+redacted from Delegate records and activity. Budgets, periods, spending transitions, helper/keychain/directory credentials and
+isolated native profiles are deferred and rejected in this stage.
 
 ## CLI and MCP
 
@@ -204,7 +233,7 @@ The state glyph is ✅ for done (⚠️ for a build whose receipt disposition is
 ❌ for failed/interrupted, ⚠️ for stuck, ▶ for running, and ⏳ for queued, launching, verifying or unknown.
 Role markers are 🔭 scout, 🔨 build and 🧠 think; each running verb (and `thinking`) also leads with one emoji,
 unknown verbs taking the `running` one. Both sit in tables in `task_status.py` for replacement if a host cannot render them.
-The title is capped at 40 characters, falling back to the saved brief preview, then the first eight session-id characters.
+The title defaults to the first saved brief line at creation and is capped at 40 characters, then falls back to the first eight session-id characters.
 
 The 50-character `what` clause reports queued (optionally `, provider busy N/M`, without the provider name), launching,
 stopping, verifying, done, cancelled, `failed: {label}` or unknown. Running without open activity says `thinking`.

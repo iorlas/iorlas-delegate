@@ -5,6 +5,8 @@ from pathlib import Path
 
 from child_env import scrub
 
+from .licenses import stripped
+
 LAUNCHER_ENV = ("UV_*", "VIRTUAL_ENV", "VIRTUAL_ENV_PROMPT")
 
 
@@ -48,4 +50,4 @@ def worktree_env(env: dict[str, str], cwd: str) -> dict[str, str]:
 
 def worker_env(cwd: str) -> dict[str, str]:
     """Shared worker/verifier environment: remove launcher context and coordinator credentials."""
-    return worktree_env(scrub(dict(os.environ), drop=LAUNCHER_ENV), cwd)
+    return worktree_env(scrub(stripped(os.environ), drop=LAUNCHER_ENV), cwd)

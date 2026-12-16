@@ -34,6 +34,8 @@ Provider caps apply across all Delegate sessions sharing the data directory. Mod
 Busy providers keep the session `launching` with `queued: provider local-m5 busy (1 of 1)` visible in sessions and console.
 Queue time does not count toward worker inactivity limits; stop cancels a queued session. Admission is not FIFO.
 Default tier lists live in `routing.TIERS`; no configuration is required.
+Optional [project licenses](docs/dev/integrations.md#project-licenses-stage-1) in the adjacent `licenses.json` bind each project
+to one Claude subscription or API credential environment variable; configured machines reject uncovered projects.
 Sandbox modes and enforcement differ by harness; see [Worker policy](docs/dev/integrations.md#worker-policy).
 Codex build uses danger-full-access by default (`sandbox.codex = open`); `sandboxed` selects workspace-write with network disabled.
 Scout/think always use read-only. Fallback applies the same mode; resume retains the saved sandbox.
