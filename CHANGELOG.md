@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.148.0 - 2026-12-16
+
+- Project policy: projects.json with per-role tiers and separate escalation lists
+
 ## 0.147.0 - 2026-12-16
 
 - Lanes stage 3: ordered license steps with spend and exhaustion stop conditions; pin any-agent 0.40.0
