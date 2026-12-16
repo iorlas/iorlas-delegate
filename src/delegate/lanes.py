@@ -9,11 +9,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from app_dirs import config_dir
+from child_env import scrub
 
-from .catalog import LANE_KINDS
+from .catalog import LANE_KINDS, LOGIN_DIR_ENV
 from .records import Record
 
 if TYPE_CHECKING:
@@ -33,6 +35,7 @@ class Lane:
     env: str = ""
     budget_usd: Decimal | None = None
     period: int | datetime | None = None
+    login_dir: str = ""
 
 
 @dataclass(frozen=True)
@@ -75,7 +78,7 @@ def named(value: object) -> str:
 
 
 def lane_spec(name: str, value: object) -> Lane:
-    spec = object_fields(value, {"harness", "kind"}, {"credential", "budget_usd", "period"})
+    spec = object_fields(value, {"harness", "kind"}, {"credential", "budget_usd", "period", "login_dir"})
     target, kind = spec["harness"], spec["kind"]
     if not isinstance(target, str) or not isinstance(kind, str) or kind not in LANE_KINDS.get(target, ()):
         raise ValueError("lanes.json: unsupported Stage 1 harness or lane kind")
@@ -91,7 +94,33 @@ def lane_spec(name: str, value: object) -> Lane:
     if kind != "api_key" and ("budget_usd" in spec or "period" in spec):
         raise ValueError("lanes.json: subscription has no dollar budget or period")
     period = parse_period(spec["period"]) if "period" in spec else None
-    return Lane(named(name), target, kind, source, dollars(spec["budget_usd"]) if "budget_usd" in spec else None, period)
+    directory = login_directory(name, kind, spec["login_dir"]) if "login_dir" in spec else ""
+    return Lane(named(name), target, kind, source, dollars(spec["budget_usd"]) if "budget_usd" in spec else None, period, directory)
+
+
+def login_directory(name: str, kind: str, raw: object) -> str:
+    if (
+        kind != "subscription"
+        or not isinstance(raw, str)
+        or "\x00" in raw
+        or "~" in raw
+        or not Path(raw).is_absolute()
+        or ".." in Path(raw).parts
+    ):
+        raise ValueError(f"lane {name}: invalid login folder")
+    try:
+        return str(Path(raw).resolve())
+    except (OSError, ValueError, RuntimeError):
+        raise ValueError(f"lane {name}: login folder cannot be resolved") from None
+
+
+def check_login_folder(lane: Lane) -> None:
+    try:
+        missing = bool(lane.login_dir) and not Path(lane.login_dir).is_dir()
+    except OSError:
+        missing = True
+    if missing:
+        raise ValueError(f"lane {lane.name}: login folder missing")
 
 
 def parse_period(raw: object) -> int | datetime:
@@ -125,6 +154,12 @@ def parse(value: object) -> Config:
     sources = [item.env for item in lanes.values() if item.env]
     if len(sources) != len(set(sources)):
         raise ValueError("lanes.json: duplicate credential source")
+    folders: set[str] = set()
+    for lane in lanes.values():
+        if lane.login_dir in folders:
+            raise ValueError(f"lane {lane.name}: duplicate login folder")
+        if lane.login_dir:
+            folders.add(lane.login_dir)
     routes = parse_routes(cast(Record, raw["routes"]), lanes)
     caps = {
         name: dollars(spec["session_cap_usd"]) for name, spec in cast(dict[str, Record], raw["routes"]).items() if "session_cap_usd" in spec
@@ -206,6 +241,7 @@ def stripped(env: Mapping[str, str]) -> dict[str, str]:
 
 def launch_env(lane: Lane, env: dict[str, str]) -> dict[str, str]:
     """Resolve privately and only at harness launch, from the supervisor's environment."""
+    env = login_env(lane.harness, lane.login_dir, env)
     if not lane.env:
         return env
     if not os.environ.get(lane.env):
@@ -213,6 +249,17 @@ def launch_env(lane: Lane, env: dict[str, str]) -> dict[str, str]:
     value = os.environ[lane.env]
     _secrets.add(value)
     return dict(env, **{lane.env: value})
+
+
+def login_env(harness: str, directory: str, env: Mapping[str, str]) -> dict[str, str]:
+    """Scrub first, then select exactly the configured login (or the native default)."""
+    child = scrub(stripped(env), keep=("DELEGATE_POLICY_*",))
+    variable = LOGIN_DIR_ENV.get(harness, "")
+    if variable:
+        child.pop(variable, None)
+        if directory:
+            child[variable] = directory
+    return child
 
 
 def redact(text: str) -> str:

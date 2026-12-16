@@ -1,11 +1,23 @@
 """Compact fixtures for the nested persisted session record."""
 
+import sys
 from collections.abc import Mapping
+from pathlib import Path
 from typing import cast, get_type_hints
 
 import hermetic  # noqa: F401
 
 from delegate.records import Session
+
+
+def login_cli(base: Path) -> Path:
+    """Install a synthetic login CLI in the hermetic home; never inspect native login state."""
+    executable = base / "bin" / "claude"
+    executable.parent.mkdir(parents=True, exist_ok=True)
+    source = Path(__file__).with_name("fakes") / "login_cli.py"
+    executable.write_text(f"#!{sys.executable}\n" + source.read_text())
+    executable.chmod(0o700)
+    return executable
 
 
 def session_record(base: Session | None = None, **fields: object) -> Session:

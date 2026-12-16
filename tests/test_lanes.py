@@ -234,7 +234,7 @@ class Parsing(LaneFixtures):
             lanes.load()
 
 
-class Launches(LaneFixtures):
+class LaunchFixtures(LaneFixtures):
     @override
     def setUp(self):
         super().setUp()
@@ -281,6 +281,8 @@ class Launches(LaneFixtures):
             worker.execute(directory)
         return directory, self.registry.read(directory, "result.json"), specs
 
+
+class Launches(LaunchFixtures):
     def test_tier_order_and_explicit_models_obey_boundary_before_readiness(self):
         with patch("delegate.harnesses.Adapter.ready", return_value=READY) as ready:
             request = run_request({"role": "scout"}, str(self.base / "acme"))

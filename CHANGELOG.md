@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.151.0 - 2026-12-16
+
+- Lanes stage 4: login folder per subscription lane; pin any-agent 0.40.1
+
 ## 0.150.0 - 2026-12-16
 
 - Lanes stage 5: lane spend in the console, lane and route on the session header, quota popover
