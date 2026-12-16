@@ -8,7 +8,7 @@ from dataclasses import replace
 from any_agent.readiness import Readiness
 from app_dirs import config_dir
 
-from . import harnesses, licenses
+from . import harnesses, licenses, projects
 from .catalog import CATALOG, EXPLICIT_TIERS, TIERS
 from .registry import Request, component
 
@@ -111,30 +111,46 @@ def resolve(selector: str) -> tuple[str, str]:
     raise ValueError(f"unknown model {key!r}; use {', '.join(CATALOG)} or harness:model-id")
 
 
+def explicit(
+    role: str,
+    selector: str,
+    effective: dict[str, list[str]],
+    env: dict[str, str],
+    lane: licenses.License | None,
+    rule: projects.Rule | None,
+) -> tuple[str, str]:
+    named = resolve(selector)
+    projects.check(rule, role, named, True)
+    if lane and named[0] != lane.harness:
+        raise ValueError("license boundary: " + lane.name)
+    if (
+        not (rule and role in rule.roles)
+        and named in CATALOG.values()
+        and not any(CATALOG[a] == named for a in EXPLICIT_TIERS)
+        and not any(CATALOG[a] == named for aliases in effective.values() for a in aliases)
+    ):
+        raise ValueError(f"model {selector!r} unavailable: not in any tier")
+    ready, detail, probe = ready_model(named, env, lane)
+    if not ready:
+        upgrade = f"; upgrade: {probe.harness_version.upgrade}" if probe.harness_version else ""
+        raise ValueError(f"model {selector} is not ready: {detail}{upgrade}")
+    return named
+
+
 def select(
-    role: str, env: dict[str, str] | None = None, selector: str = "", lane: licenses.License | None = None
+    role: str, env: dict[str, str] | None = None, selector: str = "", lane: licenses.License | None = None, cwd: str = ""
 ) -> tuple[tuple[str, str], ...]:
     if role not in ROLES:
         raise ValueError("unknown role: " + role)
     env = dict(os.environ) if env is None else env
     effective = tiers(env)
+    rule = projects.select(cwd, licenses.load(env), env) if cwd else None
+    policy = rule.roles.get(role) if rule else None
     tier, _effort = ROLES[role]
     if selector:
-        named = resolve(selector)
-        if lane and named[0] != lane.harness:
-            raise ValueError("license boundary: " + lane.name)
-        if (
-            named in CATALOG.values()
-            and not any(CATALOG[a] == named for a in EXPLICIT_TIERS)
-            and not any(CATALOG[a] == named for aliases in effective.values() for a in aliases)
-        ):
-            raise ValueError(f"model {selector!r} unavailable: not in any tier")
-        ready, detail, probe = ready_model(named, env, lane)
-        if not ready:
-            upgrade = f"; upgrade: {probe.harness_version.upgrade}" if probe.harness_version else ""
-            raise ValueError(f"model {selector} is not ready: {detail}{upgrade}")
-        return (named,)
-    candidates = [(alias, CATALOG[alias]) for alias in effective[tier] if alias not in EXPLICIT_TIERS]
+        return (explicit(role, selector, effective, env, lane, rule),)
+    aliases = policy.tier if policy else effective[tier]
+    candidates = [(alias, CATALOG[alias]) for alias in aliases if policy or alias not in EXPLICIT_TIERS]
     if lane:
         candidates = [(alias, pair) for alias, pair in candidates if pair[0] == lane.harness]
     ready_models: list[tuple[str, str]] = []

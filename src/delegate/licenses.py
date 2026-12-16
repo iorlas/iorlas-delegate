@@ -9,7 +9,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from app_dirs import config_dir
@@ -18,7 +17,7 @@ from .catalog import LICENSE_KINDS
 from .records import Record
 
 if TYPE_CHECKING:
-    from .registry import Request
+    pass
 
 NAME = re.compile(r"[A-Za-z0-9_-]{1,160}")
 ENV = re.compile(r"[A-Z_][A-Z0-9_]*")
@@ -47,17 +46,11 @@ class Step:
 class Config:
     licenses: dict[str, License]
     sets: dict[str, tuple[Step, ...]]
-    projects: dict[Path, str]
     reserve_usd: Decimal
     session_caps: dict[str, Decimal]
 
-    def select(self, cwd: str) -> tuple[str, License]:
-        path = Path(cwd).resolve()
-        matches = [root for root in self.projects if path.is_relative_to(root)]
-        if not matches:
-            raise ValueError("licenses.json: cwd has no project rule")
-        selected = self.projects[max(matches, key=lambda root: len(root.parts))]
-        return selected, self.licenses[self.sets[selected][0].license]
+    def binding(self, name: str) -> tuple[str, License]:
+        return name, self.licenses[self.sets[name][0].license]
 
 
 def object_fields(value: object, required: set[str], optional: set[str] | None = None) -> Record:
@@ -125,9 +118,9 @@ def dollars(value: object) -> Decimal:
 
 
 def parse(value: object) -> Config:
-    raw = object_fields(value, {"licenses", "sets", "projects"}, {"reserve_usd"})
-    if any(not isinstance(raw[key], dict) for key in ("licenses", "sets", "projects")):
-        raise ValueError("licenses.json: licenses, sets and projects must be objects")
+    raw = object_fields(value, {"licenses", "sets"}, {"reserve_usd"})
+    if any(not isinstance(raw[key], dict) for key in ("licenses", "sets")):
+        raise ValueError("licenses.json: licenses and sets must be objects")
     licenses = {named(name): license_spec(name, spec) for name, spec in cast(Record, raw["licenses"]).items()}
     sources = [item.env for item in licenses.values() if item.env]
     if len(sources) != len(set(sources)):
@@ -136,7 +129,7 @@ def parse(value: object) -> Config:
     caps = {
         name: dollars(spec["session_cap_usd"]) for name, spec in cast(dict[str, Record], raw["sets"]).items() if "session_cap_usd" in spec
     }
-    return Config(licenses, sets, parse_projects(cast(Record, raw["projects"]), sets), dollars(raw.get("reserve_usd", 2)), caps)
+    return Config(licenses, sets, dollars(raw.get("reserve_usd", 2)), caps)
 
 
 def parse_step(raw: object, licenses: dict[str, License], last: bool) -> Step:
@@ -181,68 +174,34 @@ def parse_sets(raw: Record, licenses: dict[str, License]) -> dict[str, tuple[Ste
     return sets
 
 
-def parse_projects(raw: Record, sets: dict[str, tuple[Step, ...]]) -> dict[Path, str]:
-    projects: dict[Path, str] = {}
-    for path, selected in raw.items():
-        if not isinstance(path, str) or not Path(path).is_absolute() or ".." in Path(path).parts:
-            raise ValueError("licenses.json: project paths must be absolute and unambiguous")
-        try:
-            root = Path(path).resolve()
-        except (OSError, ValueError, RuntimeError):
-            raise ValueError("licenses.json: project path cannot be resolved") from None
-        if root in projects:
-            raise ValueError("licenses.json: ambiguous canonical project paths")
-        if not isinstance(selected, str) or selected not in sets:
-            raise ValueError("licenses.json: project references an unknown set")
-        projects[root] = selected
-    return projects
-
-
-def load(env: Mapping[str, str] | None = None) -> Config | None:
-    path = config_dir("delegate", env=env) / "licenses.json"
+def read_config(name: str, env: Mapping[str, str] | None = None) -> object:
+    path = config_dir("delegate", env=env) / name
     try:
         text = path.read_text()
     except FileNotFoundError:
         if path.is_symlink():
-            raise ValueError("licenses.json: configuration is unreadable") from None
+            raise ValueError(name + ": configuration is unreadable") from None
         return None
     except (OSError, UnicodeError):
-        raise ValueError("licenses.json: configuration is unreadable") from None
+        raise ValueError(name + ": configuration is unreadable") from None
     try:
         value = json.loads(text, object_pairs_hook=unique)
     except json.JSONDecodeError:
-        raise ValueError("licenses.json: invalid JSON") from None
-    try:
-        return parse(value)
-    except (OSError, RuntimeError):
-        raise ValueError("licenses.json: project path cannot be resolved") from None
+        raise ValueError(name + ": invalid JSON") from None
+    if not isinstance(value, dict):
+        raise ValueError(name + ": invalid fields")
+    return value
 
 
-def selection(cwd: str, env: Mapping[str, str] | None = None) -> tuple[str, License] | None:
-    config = load(env)
-    return config.select(cwd) if config is not None else None
+def load(env: Mapping[str, str] | None = None) -> Config | None:
+    value = read_config("licenses.json", env)
+    return parse(value) if value is not None else None
 
 
 def stripped(env: Mapping[str, str]) -> dict[str, str]:
     config = load(env)
     sources = {item.env for item in config.licenses.values()} if config else set()
     return {key: value for key, value in env.items() if key not in sources}
-
-
-def check(request: Request) -> License | None:
-    config = load()
-    selected = config.select(request.cwd) if config else None
-    lane = config.licenses.get(request.license_name) if config else None
-    if selected and config and lane and any(step.license == lane.name for step in config.sets[selected[0]]):
-        selected = selected[0], lane
-    current = (
-        (selected[0], selected[1].name, selected[1].kind, selected[1].env, selected[1].harness)
-        if selected
-        else ("", "", "", "", request.harness)
-    )
-    if current != (request.license_set, request.license_name, request.license_kind, request.api_key_env, request.harness):
-        raise ValueError("license binding changed or removed")
-    return selected[1] if selected else None
 
 
 def launch_env(lane: License, env: dict[str, str]) -> dict[str, str]:

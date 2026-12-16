@@ -15,7 +15,7 @@ The tools are `run`, `sessions`, `stop`, and `resume`; `run` takes a brief and r
 Scout and think return the whole result as final text, including unsaved file contents when a file was requested.
 They must skip repository bookkeeping and task trackers even when project instructions require them.
 Use `build` for every authorized file write, including reports.
-Never choose a model in the orchestration prompt unless the user names one.
+Choose a model explicitly when the user names one or project policy calls for escalation; the orchestrator decides ticket risk.
 
 Optional machine-local `app_dirs.config_dir("delegate")/models.json` (XDG_CONFIG_HOME supported):
 ```json
@@ -27,15 +27,16 @@ Optional machine-local `app_dirs.config_dir("delegate")/models.json` (XDG_CONFIG
 ```
 Only supplied tiers override defaults; an empty list disables a tier.
 Unknown tier names or aliases fail; aliases must occur at most once per tier. Models outside all effective tiers are unavailable,
-except explicitly requested Pi models.
+except explicitly requested Pi models and models admitted by project policy.
 Provider caps apply across all Delegate sessions sharing the data directory. Models accept aliases, cataloged IDs or
 `harness:model-id`; each model belongs to at most one provider. Provider names use letters, digits, `_` or `-` (1–160 characters).
 `parallel` must be an integer >=1; unknown config keys and models fail at load. Unconfigured models run without a cap.
 Busy providers keep the session `launching` with `queued: provider local-m5 busy (1 of 1)` visible in sessions and console.
 Queue time does not count toward worker inactivity limits; stop cancels a queued session. Admission is not FIFO.
 Default tier lists live in `routing.TIERS`; no configuration is required.
-Optional [project licenses](docs/dev/integrations.md#project-licenses-stage-1) in the adjacent `licenses.json` bind each project
-to one Claude subscription or API credential environment variable; configured machines reject uncovered projects.
+Optional [project licenses](docs/dev/integrations.md#project-licenses-stage-1) in the adjacent `licenses.json` define Claude
+subscriptions, API credential environment variables and ordered sets. `projects.json` selects those sets by project;
+machines with `licenses.json` reject uncovered projects, including when `projects.json` is absent.
 Sandbox modes and enforcement differ by harness; see [Worker policy](docs/dev/integrations.md#worker-policy).
 Codex build uses danger-full-access by default (`sandbox.codex = open`); `sandboxed` selects workspace-write with network disabled.
 Scout/think always use read-only. Fallback applies the same mode; resume retains the saved sandbox.
@@ -49,7 +50,7 @@ The registry is durable under `~/.local/share/delegate` (XDG_DATA_HOME or DELEGA
 The owner is the calling session: `CLAUDE_CODE_SESSION_ID`, else `CODEX_THREAD_ID` (unverified), else `unscoped`;
 `run` takes an optional `owner` display name, otherwise the page shows host, folder and short id.
 
-Models: `run` takes a required `role` and an optional `model`, the name the user gave: an alias (`sol`, `luna`, `astra`, `sonnet`,
+Models: `run` takes a required `role` and an optional `model`, named by the user or selected for project escalation: an alias (`sol`, `luna`, `astra`, `sonnet`,
 `haiku`, `opus`, `fable`, `deepseek`, `grok`, `glm`, `opencode`, `pi`, `qwen`, `qwen-open`; case-insensitive), a cataloged model id, or `harness:model-id` for anything else.
 The role sets permissions and effort. An explicit model runs only that model: an unready request fails before creating a session,
 with the readiness reason and upgrade advice when available. Quota failures stop without fallback.
@@ -59,8 +60,38 @@ tier membership, effective tier lists and sandbox mode per harness. Single-sessi
 The catalog is `CATALOG` in `routing.py`.
 
 Pi is an explicit lane: use `model="pi"` for its native provider/model or `model="pi:provider/model-id"` for a specific one.
-It is absent from default tiers. The Qwen aliases are explicit-only, even when listed in local tiers.
+It is absent from default tiers. Qwen aliases are explicit-only in machine tiers; project policy can admit role-only routing.
 Pi readiness and access limits are documented under [Pi integration](docs/dev/integrations.md#pi-integration).
+
+### Project policy
+
+Machine-local `projects.json`, beside `models.json` and `licenses.json`, sets model order and permissions per role:
+
+```json
+{
+  "projects": {
+    "/work/local": {"roles": {
+      "scout": {"tier": ["qwen"], "escalate": []},
+      "build": {"tier": ["qwen"], "escalate": []},
+      "think": {"tier": ["qwen"], "escalate": []}
+    }},
+    "/work/review": {"set": "personal", "roles": {
+      "think": {"tier": ["sonnet"], "escalate": ["opus"]}
+    }}
+  }
+}
+```
+
+The first repo uses only Qwen with native/local routing (and the provider cap from `models.json` above).
+The second uses the `personal` license set: ordinary reviews use Sonnet; for high-risk tickets the orchestrator decides
+the risk and explicitly passes `model="opus"`. Escalation lists are separate for each role and never enter automatic fallback.
+An omitted role uses machine defaults. A configured role permits explicit models only from its `tier` or `escalate` list;
+role-only routing tries ready models in `tier` order and keeps fallback inside that list. License boundaries still apply.
+Paths must be absolute; canonical cwd selects the longest directory-component prefix, including through symlinks.
+Nested rules replace the parent rule entirely. An omitted `set` selects no license set.
+Unknown fields, aliases or set names, ambiguous paths, duplicate aliases, empty tiers and overlapping tier/escalate lists fail.
+Resume keeps its saved model and license and revalidates policy; a removed permission fails visibly.
+Without `projects.json`, machine model tiers still apply; configured license machines require an explicit project rule.
 
 ### Completion
 

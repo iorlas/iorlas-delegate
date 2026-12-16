@@ -18,7 +18,7 @@ from any_agent.readiness import Readiness
 from app_dirs import config_dir
 from sessions import session_record
 
-from delegate import git, harnesses, licenses, policy, quota, routing, worker
+from delegate import git, harnesses, licenses, policy, projects, quota, routing, worker
 from delegate.activity import ActivitySink
 from delegate.environment import worker_env
 from delegate.records import Record, Session
@@ -51,8 +51,8 @@ class LicenseFixtures(unittest.TestCase):
                 "personal": {"harness": "claude", "kind": "subscription"},
             },
             "sets": {name: {"pinned": True, "steps": [{"license": name}]} for name in ("acme", "beta", "gamma", "personal")},
-            "projects": {str(self.base / name): name for name in ("acme", "beta", "gamma", "personal")},
         }
+        self.projects: Record = {"projects": {str(self.base / name): {"set": name} for name in ("acme", "beta", "gamma", "personal")}}
         for name in object_at(self.value, "sets"):
             (self.base / name).mkdir()
         self.write()
@@ -71,9 +71,10 @@ class LicenseFixtures(unittest.TestCase):
 
     def write(self, value: object = None) -> None:
         self.config.write_text(json.dumps(self.value if value is None else value))
+        self.config.with_name("projects.json").write_text(json.dumps(self.projects))
 
     def binding(self, path: Path) -> tuple[str, licenses.License]:
-        selected = licenses.selection(str(path))
+        selected = projects.selection(str(path))
         if selected is None:
             self.fail("expected a configured license binding")
         return selected
@@ -87,8 +88,8 @@ class Parsing(LicenseFixtures):
             self.assertEqual(selected[1].name, name)
             self.assertEqual(selected[1].kind, "subscription" if name == "personal" else "api_key")
         with self.assertRaisesRegex(ValueError, "no project rule"):
-            licenses.selection(str(self.base / "acme-other"))
-        object_at(self.value, "projects")[str(self.base / "acme" / "nested")] = "beta"
+            projects.selection(str(self.base / "acme-other"))
+        object_at(self.projects, "projects")[str(self.base / "acme" / "nested")] = {"set": "beta"}
         self.write()
         self.assertEqual(self.binding(self.base / "acme/nested/child")[0], "beta")
         self.assertEqual(self.binding(self.base / "acme/other")[0], "acme")
@@ -97,17 +98,19 @@ class Parsing(LicenseFixtures):
         link = self.base / "alias"
         link.symlink_to(self.base / "acme", target_is_directory=True)
         self.assertEqual(self.binding(link / "child")[0], "acme")
-        object_at(self.value, "projects")[str(link)] = "beta"
+        object_at(self.projects, "projects")[str(link)] = {"set": "beta"}
         self.write()
         with self.assertRaisesRegex(ValueError, "ambiguous"):
-            licenses.load()
+            projects.selection(str(link))
 
     def test_missing_config_preserves_native_behavior_but_empty_config_fails_closed(self):
         self.config.unlink()
-        self.assertIsNone(licenses.selection(str(self.base)))
-        self.write({"licenses": Record(), "sets": Record(), "projects": Record()})
+        self.config.with_name("projects.json").unlink()
+        self.assertIsNone(projects.selection(str(self.base)))
+        self.projects = {"projects": Record()}
+        self.write({"licenses": Record(), "sets": Record()})
         with self.assertRaisesRegex(ValueError, "no project rule"):
-            licenses.selection(str(self.base))
+            projects.selection(str(self.base))
 
     def test_false_or_omitted_pinned_still_selects_the_only_step(self):
         object_at(self.value, "sets", "acme")["pinned"] = False
@@ -192,17 +195,13 @@ class Parsing(LicenseFixtures):
             item = copy.deepcopy(self.value)
             object_at(item, "sets", "acme")["steps"] = steps
             variants.append(item)
-        for path, selected in (("relative", "acme"), (str(self.base / "acme/../beta"), "acme"), (str(self.base), "absent")):
-            item = copy.deepcopy(self.value)
-            item["projects"] = {path: selected}
-            variants.append(item)
-        for key in ("licenses", "sets", "projects"):
+        for key in ("licenses", "sets"):
             item = copy.deepcopy(self.value)
             item[key] = list[object]()
             variants.append(item)
         item = copy.deepcopy(self.value)
         object_at(item, "sets", "acme")["pinned"] = 1
-        variants.extend((item, list[object](), Record(), {"licenses": Record(), "sets": Record()}))
+        variants.extend((item, list[object](), Record(), {"licenses": Record()}))
         item = copy.deepcopy(self.value)
         object_at(item, "licenses", "beta", "credential")["env"] = "ACME_AUTH"
         variants.append(item)
@@ -214,9 +213,8 @@ class Parsing(LicenseFixtures):
 
     def test_duplicate_names_and_malformed_json_do_not_echo_input(self):
         for text in (
-            '{"licenses":{"acme":{},"acme":{}},"sets":{},"projects":{}}',
-            '{"licenses":{},"sets":{"a":{},"a":{}},"projects":{}}',
-            '{"licenses":{},"sets":{},"projects":{"/a":"a","/a":"b"}}',
+            '{"licenses":{"acme":{},"acme":{}},"sets":{}}',
+            '{"licenses":{},"sets":{"a":{},"a":{}}}',
             '{"' + self.secret,
         ):
             self.config.write_text(text)
@@ -350,19 +348,21 @@ class Launches(LicenseFixtures):
             )
             self.assertEqual(resumed.resume, "saved")
             self.assertEqual(resumed.fallback, ())
+        original_projects = copy.deepcopy(self.projects)
         for mutation in ("source", "kind", "set", "license", "removed", "uncovered"):
             value = copy.deepcopy(self.value)
+            self.projects = copy.deepcopy(original_projects)
             if mutation == "source":
                 object_at(value, "licenses", "acme", "credential")["env"] = "REBOUND_AUTH"
             elif mutation == "kind":
                 object_at(value, "licenses")["acme"] = {"harness": "claude", "kind": "subscription"}
             elif mutation == "set":
-                object_at(value, "projects")[str(self.base / "acme")] = "beta"
+                object_at(self.projects, "projects")[str(self.base / "acme")] = {"set": "beta"}
             elif mutation == "license":
                 del object_at(value, "licenses")["acme"]
                 object_at(value, "sets", "acme", "steps", 0)["license"] = "beta"
             elif mutation == "uncovered":
-                object_at(value, "projects").clear()
+                object_at(self.projects, "projects").clear()
             self.write(value)
             if mutation == "removed":
                 self.config.unlink()

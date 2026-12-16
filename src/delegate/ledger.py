@@ -12,7 +12,7 @@ from pathlib import Path
 
 from process_lock import ProcessLock
 
-from . import licenses
+from . import licenses, projects
 from .records import Session
 from .registry import Registry, Request, observation
 from .usage import cost
@@ -121,7 +121,7 @@ def remaining(registry: Registry, request: Request, config: licenses.Config, exc
 
 
 def admit(registry: Registry, request: Request, state: Session) -> None:
-    lane = licenses.check(request)
+    lane = projects.admit(request)
     if lane is None or lane.kind != "api_key":
         return
     config = licenses.load()
