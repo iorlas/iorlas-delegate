@@ -84,6 +84,7 @@ def main() -> None:
     if f"v{new}" in read("tag", "--list"):
         sys.exit(f"tag v{new} exists")
     run("just", "release-check", dry=dry)
+    run("just", "live-smoke", dry=dry)
     subjects = read("log", "--no-merges", "--format=%s", "origin/main..HEAD").splitlines()
     print(f"release {old} -> {new} from {branch}; changelog: {subjects}")
     if not dry:
