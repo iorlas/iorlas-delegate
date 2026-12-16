@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.152.0 - 2026-12-16
+
+- Tests: fail fast with evidence in the queued-run and idle stdio flows
+
 ## 0.151.0 - 2026-12-16
 
 - Lanes stage 4: login folder per subscription lane; pin any-agent 0.40.1
