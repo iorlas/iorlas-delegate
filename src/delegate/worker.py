@@ -18,7 +18,7 @@ from any_agent.activity import Timeline
 from any_agent.procs import Worker
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
-from . import evidence, git, harnesses, hosts, lanes, ledger, licenses, limits, policy, policy_blocks, projects, routing, verification
+from . import evidence, git, harnesses, hosts, lanes, ledger, limits, policy, policy_blocks, projects, routes, routing, verification
 from .activity import ActivitySink, redact
 from .attempt import attempt_result, model_effort
 from .environment import without_launcher_env, worker_env
@@ -68,7 +68,7 @@ def launch_spec(harness: agent.Harness, request: Request, state: Session, env: d
         raise ValueError(f"explicit model {request.requested} cannot launch as {request.harness}:{request.model}")
     extras = policy.inputs(request)
     pin = policy.brief_instruction(request.brief)
-    config = licenses.load()
+    config = lanes.load()
     budget = ledger.remaining(Registry(), request, config) if config else None
     return harness.launch_spec(
         agent.LaunchInputs(
@@ -78,7 +78,7 @@ def launch_spec(harness: agent.Harness, request: Request, state: Session, env: d
             effort=model_effort(harness, request.model, request.effort),
             prompt=policy.RULES + policy.instructions(request.cwd, request.write) + "\n" + brief,
             system=pin,
-            env=licenses.launch_env(lane, env) if lane else env,
+            env=lanes.launch_env(lane, env) if lane else env,
             auth=lane.kind if lane else "subscription",
             api_key_env=lane.env if lane else "",
             budget_usd=float(budget) if budget is not None else None,
@@ -96,7 +96,7 @@ def resolve_exe(request: Request, env: dict[str, str], result: Session) -> str:
     lane = projects.admit(request)
     probe_env = dict(env)
     if lane and lane.env and os.environ.get(lane.env):
-        probe_env[lane.env] = licenses.PRESENCE
+        probe_env[lane.env] = lanes.PRESENCE
     ready, detail, probe = routing.ready_model((request.harness, request.model), probe_env, lane)
     result["result"]["harness_version"] = probe.version or ""
     result["result"]["harness_update"] = asdict(probe.harness_version) if probe.harness_version else None
@@ -125,7 +125,7 @@ def run_attempt(
     errors: list[str] = []
     hooks = agent.RunHooks(unattended=False)
     result = Session(
-        identity={"license_set": request.license_set, "assignment": request.assignment, "session_id": directory.name},
+        identity={"route": request.route, "assignment": request.assignment, "session_id": directory.name},
         usage={},
         liveness={**state["liveness"], "state": "failed"},
         launch=state["launch"].copy(),
@@ -161,7 +161,7 @@ def run_attempt(
     def project(final: agent.AttemptResult) -> None:
         unavailable = result["result"].get("outcome")
         transition = str((state["result"].get("outcome") or {}).get("evidence", {}).get("transition") or "")
-        projected = attempt_result(final, guard, result["result"].get("harness_version", ""), request.license_name, transition)
+        projected = attempt_result(final, guard, result["result"].get("harness_version", ""), request.lane_name, transition)
         result["liveness"].update(projected["liveness"])
         result["result"].update(projected["result"])
         result["usage"].update(projected["usage"])
@@ -305,7 +305,7 @@ def execute(directory: Path) -> None:
                 if pending or result["liveness"]["state"] == "unknown":
                     break
                 try:
-                    selected = lanes.retry(registry, request, result)
+                    selected = routes.retry(registry, request, result)
                 except ValueError as exc:
                     result = updated(result, result={"problems": result["result"]["problems"] + [str(exc)]})
                     break
@@ -373,7 +373,7 @@ def notify(row: Session) -> None:
     title = (row["identity"].get("title") or row["identity"]["session_id"][:8]).replace("\\", "").replace('"', "'")
     try:
         script = f'display notification "{text}" with title "Delegate: {title}"'
-        invoke(subprocess.run, ["osascript", "-e", script], env=licenses.stripped(os.environ), capture_output=True, timeout=5)
+        invoke(subprocess.run, ["osascript", "-e", script], env=lanes.stripped(os.environ), capture_output=True, timeout=5)
     except (OSError, subprocess.SubprocessError):
         pass
 

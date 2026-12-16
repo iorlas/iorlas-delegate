@@ -5,7 +5,7 @@ from pathlib import Path
 
 from child_env import scrub
 
-from .licenses import stripped
+from .lanes import stripped
 
 LAUNCHER_ENV = ("UV_*", "VIRTUAL_ENV", "VIRTUAL_ENV_PROMPT")
 

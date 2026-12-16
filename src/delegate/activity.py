@@ -16,7 +16,7 @@ from any_agent.command import command_exit
 from any_agent.events import HarnessEvent, Msg
 
 from .harnesses import REDACT_FORMATS
-from .licenses import redact as license_redact
+from .lanes import redact as lane_redact
 from .records import Record
 
 if TYPE_CHECKING:
@@ -35,7 +35,7 @@ _TOKEN = re.compile(r"(?<![\w-])(?:" + REDACT_FORMATS + r")(?![\w-])")
 
 def redact(text: str) -> str:
     """Best-effort inline secret removal; synthetic tests only, no credential inspection."""
-    text = _INLINE.sub(lambda match: match["prefix"] + "[REDACTED]", license_redact(text))
+    text = _INLINE.sub(lambda match: match["prefix"] + "[REDACTED]", lane_redact(text))
     text = _BEARER.sub(r"\1[REDACTED]", text)
     return _TOKEN.sub("[REDACTED]", text)
 

@@ -146,6 +146,21 @@ class MachineRegistry(unittest.TestCase):
         self.assertEqual(registry.recent(0), ([], 0))
         self.assertIn("unsupported session format", registry.corrupt[directory.name])
 
+    def test_old_binding_fields_are_skipped_with_a_visible_format_reason(self):
+        registry, directory = self.create()
+        stored = json.loads((directory / "state.json").read_text())
+        for part, current, old in (
+            ("identity", "route", "license_set"),
+            ("launch", "lane_name", "license_name"),
+            ("launch", "lane_kind", "license_kind"),
+        ):
+            with self.subTest(field=old):
+                raw = {name: dict(value) for name, value in stored.items()}
+                raw[part][old] = raw[part].pop(current)
+                (directory / "state.json").write_text(json.dumps(raw))
+                self.assertEqual(registry.list(), [])
+                self.assertIn("unsupported session format", registry.corrupt[directory.name])
+
     def test_harness_validation_uses_shared_names(self):
         with patch.dict("delegate.harnesses.ADAPTERS", {"fixture": harnesses.ADAPTERS["claude"]}, clear=True):
             with self.assertRaisesRegex(ValueError, "unknown harness"):

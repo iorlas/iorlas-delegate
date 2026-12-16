@@ -123,7 +123,7 @@ class SessionIdentity(TypedDict, total=False):
     host_session_id: str | None
     cwd: str
     brief: str
-    license_set: str
+    route: str
     assignment: str
     title: str
     owner: str
@@ -138,8 +138,8 @@ class SessionLaunch(TypedDict, total=False):
     model: str
     effort: str
     requested: str
-    license_name: str
-    license_kind: str
+    lane_name: str
+    lane_kind: str
     write: bool
     sandbox: str
     fallback: list[list[str]]

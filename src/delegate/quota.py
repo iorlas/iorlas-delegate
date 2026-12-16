@@ -4,7 +4,7 @@ import math
 import os
 
 from .harnesses import ADAPTERS
-from .licenses import stripped
+from .lanes import stripped
 from .records import Reading, Window
 
 DAYS = 3

@@ -18,7 +18,7 @@ if __package__ in (None, ""):
 
 from any_agent.version import HarnessVersion, harness_version
 
-from delegate import harnesses, lanes, projects, routing, upgrade, verification, worker
+from delegate import harnesses, projects, routes, routing, upgrade, verification, worker
 from delegate.console import activity_summary, stamp
 from delegate.evidence import result_text, tokens_text, verification_text
 from delegate.records import FileInfo, Reply, ToolResult, updated, wire_session
@@ -63,12 +63,10 @@ def run_request(args: dict[str, str], cwd: str) -> Request:
     binding = projects.selection(cwd)
     if binding:
         name, lane = binding
-        request = replace(
-            request, harness=lane.harness, license_set=name, license_name=lane.name, license_kind=lane.kind, api_key_env=lane.env
-        )
+        request = replace(request, harness=lane.harness, route=name, lane_name=lane.name, lane_kind=lane.kind, api_key_env=lane.env)
     selector = args.get("model", "").strip()
     if binding:
-        return lanes.choose(Registry(), replace(request, requested=selector))[0]
+        return routes.choose(Registry(), replace(request, requested=selector))[0]
     candidates = routing.select(request.role, selector=selector, cwd=cwd)
     return replace(routing.apply(request, candidates[0]), fallback=candidates[1:], requested=selector)
 

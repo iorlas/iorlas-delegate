@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from . import licenses
+from . import lanes
 from .catalog import CATALOG
 from .records import Record
 
@@ -24,7 +24,7 @@ class Role:
 @dataclass(frozen=True)
 class Rule:
     root: Path
-    set: str
+    route: str
     roles: dict[str, Role]
 
 
@@ -42,7 +42,7 @@ def roles(value: object) -> dict[str, Role]:
         raise ValueError("projects.json: invalid roles")
     result: dict[str, Role] = {}
     for name, raw in cast(Record, value).items():
-        spec = licenses.object_fields(raw, {"tier", "escalate"})
+        spec = lanes.object_fields(raw, {"tier", "escalate"})
         tier, escalate = aliases(spec["tier"]), aliases(spec["escalate"])
         if not tier or set(tier) & set(escalate):
             raise ValueError("projects.json: empty tier or overlapping escalation aliases")
@@ -50,8 +50,8 @@ def roles(value: object) -> dict[str, Role]:
     return result
 
 
-def parse(value: object, config: licenses.Config | None) -> dict[Path, Rule]:
-    raw = licenses.object_fields(value, {"projects"})["projects"]
+def parse(value: object, config: lanes.Config | None) -> dict[Path, Rule]:
+    raw = lanes.object_fields(value, {"projects"})["projects"]
     if not isinstance(raw, dict):
         raise ValueError("projects.json: projects must be an object")
     result: dict[Path, Rule] = {}
@@ -64,20 +64,20 @@ def parse(value: object, config: licenses.Config | None) -> dict[Path, Rule]:
             raise ValueError("projects.json: project path cannot be resolved") from None
         if root in result:
             raise ValueError("projects.json: ambiguous canonical project paths")
-        spec = licenses.object_fields(item, set(), {"set", "roles"})
-        selected = spec.get("set", "")
-        if "set" in spec and (not isinstance(selected, str) or not config or selected not in config.sets):
-            raise ValueError("projects.json: project references an unknown set")
+        spec = lanes.object_fields(item, set(), {"route", "roles"})
+        selected = spec.get("route", "")
+        if "route" in spec and (not isinstance(selected, str) or not config or selected not in config.routes):
+            raise ValueError("projects.json: project references an unknown route")
         result[root] = Rule(root, cast(str, selected), roles(spec.get("roles", {})))
     return result
 
 
-def select(cwd: str, config: licenses.Config | None, env: Mapping[str, str] | None = None) -> Rule | None:
+def select(cwd: str, config: lanes.Config | None, env: Mapping[str, str] | None = None) -> Rule | None:
     try:
-        value = licenses.read_config("projects.json", env)
+        value = lanes.read_config("projects.json", env)
         rules: dict[Path, Rule] = parse(value, config) if value is not None else {}
     except ValueError as exc:
-        raise ValueError(str(exc).replace("licenses.json:", "projects.json:")) from None
+        raise ValueError(str(exc).replace("lanes.json:", "projects.json:")) from None
     path = Path(cwd).resolve()
     matches = [root for root in rules if path.is_relative_to(root)]
     if not matches and config is not None:
@@ -94,25 +94,25 @@ def check(rule: Rule | None, role: str, pair: tuple[str, str], explicit: bool) -
             raise ValueError(f"project rule {rule.root}: role {role} refuses model {alias}")
 
 
-def selection(cwd: str, env: Mapping[str, str] | None = None) -> tuple[str, licenses.License] | None:
-    config = licenses.load(env)
+def selection(cwd: str, env: Mapping[str, str] | None = None) -> tuple[str, lanes.Lane] | None:
+    config = lanes.load(env)
     rule = select(cwd, config, env)
-    return config.binding(rule.set) if rule and rule.set and config else None
+    return config.binding(rule.route) if rule and rule.route and config else None
 
 
-def admit(request: Request) -> licenses.License | None:
-    config = licenses.load()
+def admit(request: Request) -> lanes.Lane | None:
+    config = lanes.load()
     rule = select(request.cwd, config)
     check(rule, request.role, (request.harness, request.model), bool(request.requested or request.resume))
-    selected = config.binding(rule.set) if rule and rule.set and config else None
-    lane = config.licenses.get(request.license_name) if config else None
-    if selected and config and lane and any(step.license == lane.name for step in config.sets[selected[0]]):
+    selected = config.binding(rule.route) if rule and rule.route and config else None
+    lane = config.lanes.get(request.lane_name) if config else None
+    if selected and config and lane and any(step.lane == lane.name for step in config.routes[selected[0]]):
         selected = selected[0], lane
     current = (
         (selected[0], selected[1].name, selected[1].kind, selected[1].env, selected[1].harness)
         if selected
         else ("", "", "", "", request.harness)
     )
-    if current != (request.license_set, request.license_name, request.license_kind, request.api_key_env, request.harness):
-        raise ValueError("license binding changed or removed")
+    if current != (request.route, request.lane_name, request.lane_kind, request.api_key_env, request.harness):
+        raise ValueError("lane binding changed or removed")
     return selected[1] if selected else None

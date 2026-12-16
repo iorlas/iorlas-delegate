@@ -34,9 +34,9 @@ Provider caps apply across all Delegate sessions sharing the data directory. Mod
 Busy providers keep the session `launching` with `queued: provider local-m5 busy (1 of 1)` visible in sessions and console.
 Queue time does not count toward worker inactivity limits; stop cancels a queued session. Admission is not FIFO.
 Default tier lists live in `routing.TIERS`; no configuration is required.
-Optional [project licenses](docs/dev/integrations.md#project-licenses-stage-1) in the adjacent `licenses.json` define Claude
-subscriptions, API credential environment variables and ordered sets. `projects.json` selects those sets by project;
-machines with `licenses.json` reject uncovered projects, including when `projects.json` is absent.
+Optional [project lanes](docs/dev/integrations.md#project-lanes-stage-1) in the adjacent `lanes.json` define Claude
+subscriptions, API credential environment variables and ordered routes. `projects.json` selects those routes by project;
+machines with `lanes.json` reject uncovered projects, including when `projects.json` is absent.
 Sandbox modes and enforcement differ by harness; see [Worker policy](docs/dev/integrations.md#worker-policy).
 Codex build uses danger-full-access by default (`sandbox.codex = open`); `sandboxed` selects workspace-write with network disabled.
 Scout/think always use read-only. Fallback applies the same mode; resume retains the saved sandbox.
@@ -65,7 +65,7 @@ Pi readiness and access limits are documented under [Pi integration](docs/dev/in
 
 ### Project policy
 
-Machine-local `projects.json`, beside `models.json` and `licenses.json`, sets model order and permissions per role:
+Machine-local `projects.json`, beside `models.json` and `lanes.json`, sets model order and permissions per role:
 
 ```json
 {
@@ -75,7 +75,7 @@ Machine-local `projects.json`, beside `models.json` and `licenses.json`, sets mo
       "build": {"tier": ["qwen"], "escalate": []},
       "think": {"tier": ["qwen"], "escalate": []}
     }},
-    "/work/review": {"set": "personal", "roles": {
+    "/work/review": {"route": "personal", "roles": {
       "think": {"tier": ["sonnet"], "escalate": ["opus"]}
     }}
   }
@@ -83,15 +83,15 @@ Machine-local `projects.json`, beside `models.json` and `licenses.json`, sets mo
 ```
 
 The first repo uses only Qwen with native/local routing (and the provider cap from `models.json` above).
-The second uses the `personal` license set: ordinary reviews use Sonnet; for high-risk tickets the orchestrator decides
+The second uses the `personal` route: ordinary reviews use Sonnet; for high-risk tickets the orchestrator decides
 the risk and explicitly passes `model="opus"`. Escalation lists are separate for each role and never enter automatic fallback.
 An omitted role uses machine defaults. A configured role permits explicit models only from its `tier` or `escalate` list;
-role-only routing tries ready models in `tier` order and keeps fallback inside that list. License boundaries still apply.
+role-only routing tries ready models in `tier` order and keeps fallback inside that list. Lane boundaries still apply.
 Paths must be absolute; canonical cwd selects the longest directory-component prefix, including through symlinks.
-Nested rules replace the parent rule entirely. An omitted `set` selects no license set.
-Unknown fields, aliases or set names, ambiguous paths, duplicate aliases, empty tiers and overlapping tier/escalate lists fail.
-Resume keeps its saved model and license and revalidates policy; a removed permission fails visibly.
-Without `projects.json`, machine model tiers still apply; configured license machines require an explicit project rule.
+Nested rules replace the parent rule entirely. An omitted `route` selects no route.
+Unknown fields, aliases or route names, ambiguous paths, duplicate aliases, empty tiers and overlapping tier/escalate lists fail.
+Resume keeps its saved model and lane and revalidates policy; a removed permission fails visibly.
+Without `projects.json`, machine model tiers still apply; configured lane machines require an explicit project rule.
 
 ### Completion
 

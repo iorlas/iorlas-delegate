@@ -28,4 +28,4 @@ TIERS = {
 
 CATALOG = {alias: (name, model) for name, models in MODELS.items() for alias, (model, _, _) in models.items()}
 EXPLICIT_TIERS = {alias: tier for models in MODELS.values() for alias, (_, tier, _) in models.items() if tier}
-LICENSE_KINDS: dict[str, tuple[str, ...]] = {"claude": ("subscription", "api_key")}
+LANE_KINDS: dict[str, tuple[str, ...]] = {"claude": ("subscription", "api_key")}

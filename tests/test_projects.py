@@ -7,15 +7,15 @@ from unittest.mock import patch
 
 import hermetic  # noqa: F401
 from any_agent.readiness import Readiness
-from test_licenses import READY, LicenseFixtures, object_at
+from test_lanes import READY, LaneFixtures, object_at
 
-from delegate import lanes, licenses, projects, routing
+from delegate import lanes, projects, routes, routing
 from delegate.records import Record, Session
 from delegate.registry import Registry, Request
 from delegate.server import Server, run_request
 
 
-class ProjectFixtures(LicenseFixtures):
+class ProjectFixtures(LaneFixtures):
     def policy(self, roles: Record) -> None:
         object_at(self.projects, "projects")[str(self.base / "acme")] = {"roles": roles}
         self.write()
@@ -39,9 +39,9 @@ class ProjectParsing(ProjectFixtures):
         )
         bad_rules: tuple[object, ...] = (
             {"extra": self.secret},
-            {"set": "missing"},
-            {"set": ""},
-            {"set": list[object]()},
+            {"route": "missing"},
+            {"route": ""},
+            {"route": list[object]()},
             {"roles": list[object]()},
             {"roles": {"review": {"tier": ["sol"], "escalate": list[str]()}}},
             {"roles": {"think": {"tier": ["sol"]}}},
@@ -80,25 +80,25 @@ class ProjectParsing(ProjectFixtures):
         with self.assertRaisesRegex(ValueError, "configuration is unreadable"):
             projects.selection(str(self.base))
         with (
-            patch.object(licenses, "read_config", side_effect=ValueError("projects.json: configuration is unreadable")),
+            patch.object(lanes, "read_config", side_effect=ValueError("projects.json: configuration is unreadable")),
             self.assertRaisesRegex(ValueError, "unreadable"),
         ):
             projects.select(str(self.base), None)
 
-    def test_old_license_project_field_is_rejected_and_missing_rules_fail_closed(self):
+    def test_old_lane_project_field_is_rejected_and_missing_rules_fail_closed(self):
         value = copy.deepcopy(self.value)
         value["projects"] = Record()
         with self.assertRaisesRegex(ValueError, "invalid fields"):
-            licenses.parse(value)
+            lanes.parse(value)
         self.config.with_name("projects.json").unlink()
         with self.assertRaisesRegex(ValueError, "no project rule"):
             self.request()
         self.config.unlink()
         self.assertIsNone(projects.selection(str(self.base)))
 
-    def test_set_requires_license_config_even_outside_matching_project(self):
+    def test_route_requires_lane_config_even_outside_matching_project(self):
         self.config.unlink()
-        with self.assertRaisesRegex(ValueError, "unknown set"):
+        with self.assertRaisesRegex(ValueError, "unknown route"):
             projects.selection(str(self.base / "unmatched"))
 
     def test_policy_only_machine_keeps_native_routing_outside_rules(self):
@@ -118,15 +118,15 @@ class ProjectRouting(ProjectFixtures):
         self.assertEqual((request.harness, request.model), routing.CATALOG["astra"])
         self.assertEqual(request.fallback, (routing.CATALOG["sol"],))
         result = Session(identity={}, liveness={}, launch={}, usage={}, result={"outcome": {"reason": "rate_limited"}})
-        retry = lanes.retry(Registry(), request, result)
+        retry = routes.retry(Registry(), request, result)
         if retry is None:
             self.fail("expected the second tier model")
         self.assertEqual((retry.harness, retry.model), routing.CATALOG["sol"])
         projects.admit(retry)
         self.assertEqual(retry.fallback, ())
-        self.assertIsNone(lanes.retry(Registry(), retry, result))
+        self.assertIsNone(routes.retry(Registry(), retry, result))
         result["result"]["outcome"] = {"reason": "unavailable"}
-        self.assertIsNotNone(lanes.retry(Registry(), request, result))
+        self.assertIsNotNone(routes.retry(Registry(), request, result))
 
     def test_unready_tier_does_not_try_ready_escalation_or_machine_defaults(self):
         self.policy({"think": {"tier": ["astra", "sol"], "escalate": ["opus"]}})
@@ -162,7 +162,7 @@ class ProjectRouting(ProjectFixtures):
         self.assertEqual((scout.harness, scout.model), routing.CATALOG[routing.TIERS["low"][0]])
         self.assertEqual(self.request("scout", "opus").model, routing.CATALOG["opus"][1])
 
-    def test_local_only_rule_with_provider_cap_and_license_machine(self):
+    def test_local_only_rule_with_provider_cap_and_lane_machine(self):
         alias = "local-fixture"
         pair = (routing.CATALOG["qwen"][0], "fixture/local")
         self.policy({role: {"tier": [alias], "escalate": []} for role in routing.ROLES})
@@ -173,7 +173,7 @@ class ProjectRouting(ProjectFixtures):
         for role in routing.ROLES:
             request = self.request(role)
             self.assertEqual((request.harness, request.model), pair)
-            self.assertEqual((request.license_set, request.license_name, request.fallback), ("", "", ()))
+            self.assertEqual((request.route, request.lane_name, request.fallback), ("", "", ()))
             projects.admit(request)
             with self.assertRaisesRegex(ValueError, "refuses model"):
                 self.request(role, "opus")
@@ -189,39 +189,39 @@ class ProjectRouting(ProjectFixtures):
         self.assertEqual(self.request().model, routing.CATALOG["qwen"][1])
         self.assertEqual(self.request(model="opus").model, routing.CATALOG["opus"][1])
 
-    def test_nested_rule_replaces_parent_roles_and_license_set(self):
+    def test_nested_rule_replaces_parent_roles_and_route(self):
         nested = self.base / "acme" / "nested"
         object_at(self.projects, "projects")[str(nested)] = {"roles": {"think": {"tier": ["sol"], "escalate": []}}}
         self.write()
         with patch("delegate.harnesses.Adapter.ready", return_value=READY):
             request = run_request({"role": "think"}, str(nested / "child"))
             scout = run_request({"role": "scout"}, str(nested))
-        self.assertEqual((request.license_set, request.model), ("", routing.CATALOG["sol"][1]))
+        self.assertEqual((request.route, request.model), ("", routing.CATALOG["sol"][1]))
         self.assertEqual((scout.harness, scout.model), routing.CATALOG[routing.TIERS["low"][0]])
-        self.assertEqual(self.request("scout").license_set, "acme")
+        self.assertEqual(self.request("scout").route, "acme")
         with self.assertRaisesRegex(ValueError, "no project rule"):
             run_request({"role": "think"}, str(self.base / "acme-other"))
 
-    def test_license_boundary_still_applies_to_explicit_escalation(self):
+    def test_lane_boundary_still_applies_to_explicit_escalation(self):
         object_at(self.projects, "projects", str(self.base / "acme"))["roles"] = {"think": {"tier": ["sonnet"], "escalate": ["sol"]}}
         self.write()
-        self.assertEqual(self.request().license_name, "acme")
-        with self.assertRaisesRegex(ValueError, "license boundary"):
+        self.assertEqual(self.request().lane_name, "acme")
+        with self.assertRaisesRegex(ValueError, "lane boundary"):
             self.request(model="sol")
 
-    def test_license_steps_keep_project_order_and_never_choose_escalation(self):
+    def test_route_steps_keep_project_order_and_never_choose_escalation(self):
         rule = object_at(self.projects, "projects", str(self.base / "acme"))
         rule["roles"] = {"think": {"tier": ["sonnet", "haiku"], "escalate": ["opus"]}}
-        object_at(self.value, "sets", "acme")["steps"] = [
-            {"license": "acme", "until": {"window_exhausted": True}},
-            {"license": "personal"},
+        object_at(self.value, "routes", "acme")["steps"] = [
+            {"lane": "acme", "until": {"window_exhausted": True}},
+            {"lane": "personal"},
         ]
         self.write()
         request = self.request()
-        self.assertEqual((request.license_name, request.model), ("acme", routing.CATALOG["sonnet"][1]))
+        self.assertEqual((request.lane_name, request.model), ("acme", routing.CATALOG["sonnet"][1]))
         with patch("delegate.harnesses.Adapter.ready", return_value=READY):
-            next_step, _reason = lanes.choose(Registry(), request, after="acme")
-        self.assertEqual((next_step.license_name, next_step.model), ("personal", routing.CATALOG["sonnet"][1]))
+            next_step, _reason = routes.choose(Registry(), request, after="acme")
+        self.assertEqual((next_step.lane_name, next_step.model), ("personal", routing.CATALOG["sonnet"][1]))
         projects.admit(next_step)
         self.assertEqual(self.request(model="opus").model, routing.CATALOG["opus"][1])
 
@@ -251,7 +251,7 @@ class ProjectRouting(ProjectFixtures):
         ):
             self.assertEqual(server.resume({"session": directory.name}, [row]), ("resumed", "Resumed"))
         resumed = launch.call_args.args[0]
-        self.assertEqual((resumed.harness, resumed.model, resumed.license_name), (request.harness, request.model, ""))
+        self.assertEqual((resumed.harness, resumed.model, resumed.lane_name), (request.harness, request.model, ""))
         self.assertEqual((resumed.resume, resumed.fallback), (vendor_ref, ()))
         self.policy({"think": {"tier": ["sonnet"], "escalate": []}})
         with patch.object(server, "launch") as launch, self.assertRaisesRegex(ValueError, "role think refuses model opus"):
