@@ -91,6 +91,12 @@ Use provider concurrency one for approximately one-session overshoot. Ordered sp
 
 ## CLI and MCP
 
+`just live-smoke` launches this worktree through the plugin manifest over stdio, retaining the caller's real
+environment and logins while isolating Delegate records in a temporary data directory. It spends two tiny model
+calls (the catalog's cheapest Claude and Codex aliases), skipping unavailable harnesses with a reason; no runnable
+harness is a failure. It checks MCP tools, Tasks completion and Headline status. `dev/release.py` requires it immediately
+after `just release-check`, before release changes; working native CLI logins are required for the calls.
+
 `server.VERBS` owns the names, required arguments, parameter schemas and byte-stable descriptions.
 Each name selects its same-named `Server` handler; `Server.call` performs shared validation, execution and rendering.
 The CLI projects those schemas through shelf `verb-cli` 0.8.0, adding brief-file input, positional session IDs,
