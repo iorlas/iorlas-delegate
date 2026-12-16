@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import TypedDict, cast
+from typing import TypedDict, Unpack, cast
 
 from any_agent.command import CommandReason
 
@@ -114,17 +114,13 @@ def verification_record(raw: object) -> Verification | None:
     return cast(Verification, raw)
 
 
-class Session(TypedDict, total=False):
+class SessionIdentity(TypedDict, total=False):
+    """Registry-owned context fixed when the session is created."""
+
     session_id: str
-    attempt_id: str
     parent_id: str
     host: str
     host_session_id: str | None
-    state: str
-    delivered: bool
-    harness: str
-    model: str
-    effort: str
     cwd: str
     brief: str
     brief_preview: str
@@ -132,12 +128,29 @@ class Session(TypedDict, total=False):
     title: str
     owner: str
     role: str
+    session_dir: str
+
+
+class SessionLaunch(TypedDict, total=False):
+    """Registry-owned launch selection, replaced when fallback advances."""
+
+    harness: str
+    model: str
+    effort: str
     requested: str
     requested_model: str
     requested_effort: str
-    actual_model: str
-    actual_effort: str
-    vendor_ref: str | None
+    write: bool
+    sandbox: str
+    fallback: list[list[str]]
+
+
+class SessionLiveness(TypedDict, total=False):
+    """Registry lifecycle and process custody, persisted under the state lock."""
+
+    attempt_id: str
+    state: str
+    delivered: bool
     created_at: float
     started_at: float | None
     ended_at: float | None
@@ -153,14 +166,22 @@ class Session(TypedDict, total=False):
     stop_requested: bool
     launch_error: str
     resumed_by: str
-    session_dir: str
+    stop_report: Stopped
+    reason: str | None
+    phase: str
+
+
+class SessionResult(TypedDict, total=False):
+    """Worker-owned execution evidence, projected from attempts before publication."""
+
+    actual_model: str
+    actual_effort: str
+    vendor_ref: str | None
     answer_preview: str
     full_answer: str | None
     transcript: Transcript
     outcome: Outcome | None
     summary: SavedSummary
-    tokens: Tokens
-    usage_incomplete: bool | None
     attempts: list[Session]
     stops: list[StopReport]
     persistence_errors: list[str]
@@ -177,13 +198,41 @@ class Session(TypedDict, total=False):
     git_after: Mapping[str, object]
     git_violation: bool
     turns: object
-    stop_report: Stopped
-    reason: str | None
-    write: bool
-    sandbox: str
-    fallback: list[list[str]]
     verification: Verification | None
-    phase: str
+
+
+class SessionUsage(TypedDict, total=False):
+    """Invocation counters interpreted and aggregated by usage.py."""
+
+    tokens: Tokens
+    usage_incomplete: bool | None
+
+
+class Session(TypedDict, total=False):
+    identity: SessionIdentity
+    launch: SessionLaunch
+    liveness: SessionLiveness
+    result: SessionResult
+    usage: SessionUsage
+
+
+def wire_session(row: Session) -> Record:
+    """Project nested storage onto the public CLI/console session shape."""
+    flat: Record = {**row["identity"], **row["launch"], **row["liveness"], **row["result"], **row["usage"]}
+    if "attempts" in row["result"]:
+        flat["attempts"] = [wire_session(attempt) for attempt in row["result"]["attempts"]]
+    return flat
+
+
+def updated(row: Session, **parts: Unpack[Session]) -> Session:
+    """Copy a session, merging only the supplied fields within each part."""
+    return Session(
+        identity=row["identity"] | parts.get("identity", {}),
+        launch=row["launch"] | parts.get("launch", {}),
+        liveness=row["liveness"] | parts.get("liveness", {}),
+        result=row["result"] | parts.get("result", {}),
+        usage=row["usage"] | parts.get("usage", {}),
+    )
 
 
 class StoppedProcess(TypedDict):
@@ -396,7 +445,7 @@ class ConsoleRow(TypedDict, total=False):
     transcript: Transcript
     session_dir: str
     turns: list[Record]
-    attempts: list[Session]
+    attempts: list[Record]
 
 
 class Overview(TypedDict):

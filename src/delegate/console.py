@@ -18,14 +18,15 @@ from any_agent.activity import decode
 from . import evidence, harnesses, quota, verification
 from .jsonl import complete_records
 from .launcher import launcher_name
-from .records import ActivitySummary, ConsoleRow, Counts, CurrentActivity, HistoryPage, Overview, Spend, SpendGroup, SpendRow
-from .registry import Record, Registry, Session, owner_label, token_counts, usage
+from .records import ActivitySummary, ConsoleRow, Counts, CurrentActivity, HistoryPage, Overview, Spend, SpendGroup, SpendRow, wire_session
+from .registry import Record, Registry, Session, owner_label
 from .stuck import is_stuck
 from .task_status import output_tail
+from .usage import token_counts, usage
 
 ACTIVE = {"running", "launching", "queued", "verifying"}
 DAY = 86400
-FIELDS = (
+FIELDS = [
     "session_id",
     "parent_id",
     "title",
@@ -43,7 +44,7 @@ FIELDS = (
     "harness_version",
     "sandbox",
     "harness_update",
-)
+]
 
 
 def stamp(path: Path) -> tuple[int, int]:
@@ -97,11 +98,11 @@ def rollout(kind: str, path: Path, signature: tuple[int, int]) -> tuple[RolloutT
 
 
 def turns(row: Session) -> tuple[RolloutTurn, ...]:
-    path = row.get("transcript", {}).get("path")
-    if row.get("harness") not in harnesses.ADAPTERS or not path:
+    path = row["result"].get("transcript", {}).get("path")
+    if row["launch"].get("harness") not in harnesses.ADAPTERS or not path:
         return ()
     try:
-        return rollout(row["harness"], Path(path), stamp(Path(path)))
+        return rollout(row["launch"]["harness"], Path(path), stamp(Path(path)))
     except OSError:
         return ()
 
@@ -110,16 +111,16 @@ def speed(rows: list[Session], now: float) -> list[Record]:
     samples: dict[tuple[str, str], list[float]] = defaultdict(list)
     seen = set()
     for row in rows:
-        if (ended := row.get("ended_at")) is not None and ended < now - 7 * DAY:
+        if (ended := row["liveness"].get("ended_at")) is not None and ended < now - 7 * DAY:
             continue
-        path = row.get("transcript", {}).get("path")
+        path = row["result"].get("transcript", {}).get("path")
         if not path or path in seen:
             continue
         seen.add(path)  # resumed workers can refer to the same growing rollout
         for turn in turns(row):
             if now - 7 * DAY <= turn.at <= now and turn.duration and turn.usage.output is not None:
-                model = turn.model or row.get("actual_model") or row.get("model") or "default"
-                samples[(model, row["harness"])].append(turn.usage.output / turn.duration)
+                model = turn.model or row["result"].get("actual_model") or row["launch"].get("model") or "default"
+                samples[(model, row["launch"]["harness"])].append(turn.usage.output / turn.duration)
     return [
         {"model": model, "harness": harness, "tokens_per_s": median(values), "turns": len(values), "window_days": 7}
         for (model, harness), values in sorted(samples.items())
@@ -188,7 +189,7 @@ class Data:
         with self.mutex:
             now = time.monotonic()
             if now - self.refreshed >= 1:
-                self.cached = sorted(self.registry.list_all(), key=lambda row: row["created_at"], reverse=True)
+                self.cached = sorted(self.registry.list_all(), key=lambda row: row["liveness"]["created_at"], reverse=True)
                 self.refreshed = time.monotonic()
             return self.cached
 
@@ -203,24 +204,24 @@ class Data:
         unknown_sessions = set()
         session_volumes = []
         names = {}
-        ordered = sorted(self.sessions(), key=lambda r: (-r["created_at"], r.get("session_id", "")))
+        ordered = sorted(self.sessions(), key=lambda r: (-r["liveness"]["created_at"], r["identity"].get("session_id", "")))
         for session in ordered:
-            if session.get("owner", "").strip():
-                names.setdefault(session.get("parent_id") or "unscoped", owner_label(session))
+            if session["identity"].get("owner", "").strip():
+                names.setdefault(session["identity"].get("parent_id") or "unscoped", owner_label(session))
         for session in ordered:
-            day = datetime.fromtimestamp(session["created_at"]).date()
-            if not since <= day <= today or session["created_at"] > now:
+            day = datetime.fromtimestamp(session["liveness"]["created_at"]).date()
+            if not since <= day <= today or session["liveness"]["created_at"] > now:
                 continue
             sessions += 1
             seen = set()
             session_values = []
-            for attempt in session.get("attempts") or [session]:
+            for attempt in session["result"].get("attempts") or [session]:
                 key = (
                     day.isoformat(),
-                    session.get("role") or "unknown",
-                    attempt.get("actual_model") or attempt.get("model") or "default",
-                    attempt["harness"],
-                    session.get("parent_id") or "unscoped",
+                    session["identity"].get("role") or "unknown",
+                    attempt["result"].get("actual_model") or attempt["launch"].get("model") or "default",
+                    attempt["launch"]["harness"],
+                    session["identity"].get("parent_id") or "unscoped",
                 )
                 row = groups.setdefault(
                     key,
@@ -270,7 +271,7 @@ class Data:
         }
 
     def file(self, row: Session, name: str) -> Path:
-        return self.registry.safe(Path(row["session_dir"]) / name)
+        return self.registry.safe(Path(row["identity"]["session_dir"]) / name)
 
     def brief(self, row: Session, limit: int = 32000) -> str:
         try:
@@ -285,42 +286,43 @@ class Data:
 
     def row(self, raw: Session) -> ConsoleRow:
         summary = self.summary(raw)
-        tokens = raw.get("tokens") or {}
+        flat = wire_session(raw)
+        tokens = raw["usage"].get("tokens") or {}
         shown = {k: tokens.get(k) for k in ("in", "cached", "out", "reasoning") if k != "reasoning" or "reasoning" in tokens}
-        title = raw.get("title") or self.brief(raw, 60)
-        if raw.get("reason"):
-            title = raw["reason"] + " · " + title
+        title = raw["identity"].get("title") or self.brief(raw, 60)
+        if raw["liveness"].get("reason"):
+            title = raw["liveness"]["reason"] + " · " + title
         return {
-            **cast(ConsoleRow, {key: raw.get(key) for key in FIELDS}),
+            **cast(ConsoleRow, {key: flat.get(key) for key in FIELDS}),
             "owner_label": owner_label(raw),
-            "verification": raw.get("verification"),
+            "verification": raw["result"].get("verification"),
             "verification_text": evidence.verification_text(raw),
-            "owner": raw.get("owner") or None,
+            "owner": raw["identity"].get("owner") or None,
             "title": title,
-            "stop_requested": bool(raw.get("stop_requested")),
+            "stop_requested": bool(raw["liveness"].get("stop_requested")),
             "stuck": is_stuck(raw),
-            "answered": bool(raw.get("answer_preview")),
-            "delivered": bool(raw.get("delivered")),
-            "last_activity_at": summary["last_activity_at"] or raw.get("started_at") or raw["created_at"],
-            "usage_incomplete": raw.get("usage_incomplete"),
+            "answered": bool(raw["result"].get("answer_preview")),
+            "delivered": bool(raw["liveness"].get("delivered")),
+            "last_activity_at": summary["last_activity_at"] or raw["liveness"].get("started_at") or raw["liveness"]["created_at"],
+            "usage_incomplete": raw["usage"].get("usage_incomplete"),
             "tokens": shown if any(v is not None for v in tokens.values()) else None,
             "commands": summary["commands"],
             "problems": (
-                ([raw["reason"]] if raw.get("reason") else [])
-                + ([evidence.failure_text(raw["outcome"])] if raw.get("outcome") else [])
-                + (raw.get("problems") or summary["problems"])
+                ([raw["liveness"]["reason"]] if raw["liveness"].get("reason") else [])
+                + ([evidence.failure_text(raw["result"]["outcome"])] if raw["result"].get("outcome") else [])
+                + (raw["result"].get("problems") or summary["problems"])
             )[:5],
         }
 
     def rows(self, raw: list[Session]) -> list[ConsoleRow]:
-        launchers = {(r["host"], r["parent_id"]): r for r in raw}
+        launchers = {(r["identity"]["host"], r["identity"]["parent_id"]): r for r in raw}
         names = {key: launcher_name(row) for key, row in launchers.items()}
-        return [ConsoleRow(self.row(r), launcher_name=names[(r["host"], r["parent_id"])]) for r in raw]
+        return [ConsoleRow(self.row(r), launcher_name=names[(r["identity"]["host"], r["identity"]["parent_id"])]) for r in raw]
 
     def overview(self) -> Overview:
         now = time.time()
         raw, omitted = self.registry.recent()
-        selected = sorted(raw, key=lambda row: row["created_at"], reverse=True)
+        selected = sorted(raw, key=lambda row: row["liveness"]["created_at"], reverse=True)
         rows = self.rows(selected)
         limits = quota.snapshot() or None
         return {
@@ -335,7 +337,7 @@ class Data:
         }
 
     def history(self, offset: int = 0) -> HistoryPage:
-        rows = [r for r in self.sessions() if r["state"] not in ACTIVE]
+        rows = [r for r in self.sessions() if r["liveness"]["state"] not in ACTIVE]
         page = rows[offset : offset + 50]
         visible = self.rows(page)
         return {
@@ -349,23 +351,23 @@ class Data:
         scoped, directory = self.registry.locate(session)
         raw = verification.current(scoped.status(directory.name))
         path = scoped.file(directory, "result.json")
-        result = json.loads(path.read_text()) if path.exists() else {}
+        result = scoped.read(directory, "result.json")["result"] if path.exists() else {}
         items, next_line = activity(self.file(raw, "activity.jsonl"), after)
         return {
             **self.rows([raw])[0],
-            "host_session_id": raw.get("host_session_id"),
+            "host_session_id": raw["identity"].get("host_session_id"),
             "brief": self.brief(raw),
             "answer": result.get("summary", {}).get("text") or "",
             "activity": [activity_item(item) for item in items],
             "next": next_line,
             "capped": bool(result.get("activity_capped")),
-            "transcript": raw["transcript"],
-            "session_dir": raw["session_dir"],
+            "transcript": raw["result"]["transcript"],
+            "session_dir": raw["identity"]["session_dir"],
             "turns": [
                 {"at": t.at, **token_counts(t.usage), "model": t.model, "duration": t.duration, "usage_incomplete": t.incomplete}
                 for t in turns(raw)
             ],
-            "attempts": raw["attempts"],
+            "attempts": [wire_session(a) for a in raw["result"]["attempts"]],
         }
 
 

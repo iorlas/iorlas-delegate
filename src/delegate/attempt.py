@@ -8,7 +8,7 @@ from any_agent.classify import UnsupportedModel
 
 from . import policy
 from .records import Outcome, SavedSummary, Session
-from .registry import token_counts
+from .usage import token_counts
 
 
 def attempt_result(final: agent.AttemptResult, guard: policy.Filter, version: str) -> Session:
@@ -34,27 +34,30 @@ def attempt_result(final: agent.AttemptResult, guard: policy.Filter, version: st
             used.output is not None,
         )
     )
-    result: Session = {
-        "state": final.outcome.state,
-        "outcome": cast(Outcome, why._asdict())
-        if why
-        else ({"reason": final.outcome.reason, "detail": final.outcome.detail} if final.outcome.reason else None),
-        "tokens": token_counts(used),
-        "usage_incomplete": used.incomplete,
-        "actual_model": summary.model,
-        "actual_effort": summary.effort,
-        "harness_version": version,
-        "raw_rc": raw.rc if raw else None,
-        "stop": raw.stop if raw else None,
-        "timed_out": raw.timed_out if raw else False,
-        "vendor_ref": ref_value if isinstance(ref_value, str) else None,
-        "transcript": {"path": final.transcript.path, "unavailable": final.transcript.reason or None},
-        "problems": [f"post-processing failed: {p.error}" for p in final.problems],
-        "attempt_problems": [{"stage": p.stage, "type": type(p.error).__name__, "error": str(p.error)} for p in final.problems],
-    }
+    result = Session(
+        identity={},
+        launch={},
+        liveness={"state": final.outcome.state},
+        result={
+            "outcome": cast(Outcome, why._asdict())
+            if why
+            else ({"reason": final.outcome.reason, "detail": final.outcome.detail} if final.outcome.reason else None),
+            "actual_model": summary.model,
+            "actual_effort": summary.effort,
+            "harness_version": version,
+            "raw_rc": raw.rc if raw else None,
+            "stop": raw.stop if raw else None,
+            "timed_out": raw.timed_out if raw else False,
+            "vendor_ref": ref_value if isinstance(ref_value, str) else None,
+            "transcript": {"path": final.transcript.path, "unavailable": final.transcript.reason or None},
+            "problems": [f"post-processing failed: {p.error}" for p in final.problems],
+            "attempt_problems": [{"stage": p.stage, "type": type(p.error).__name__, "error": str(p.error)} for p in final.problems],
+        },
+        usage={"tokens": token_counts(used), "usage_incomplete": used.incomplete},
+    )
 
     if has_summary:
-        result["summary"] = cast(SavedSummary, asdict(summary))
+        result["result"]["summary"] = cast(SavedSummary, asdict(summary))
     return result
 
 

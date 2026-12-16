@@ -11,7 +11,7 @@ _seen: dict[tuple[str, str], tuple[float, str | None]] = {}
 
 
 def launcher_name(row: Session) -> str | None:
-    key = (row.get("host", "").lower(), row.get("parent_id", ""))
+    key = (row["identity"].get("host", "").lower(), row["identity"].get("parent_id", ""))
     if (hit := _seen.get(key)) and time.monotonic() - hit[0] < TTL:
         return hit[1]
     try:

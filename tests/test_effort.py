@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 import hermetic  # noqa: F401
+from sessions import session_record
 
 from delegate import policy, worker
 from delegate.registry import Request
@@ -39,7 +40,7 @@ class Effort(unittest.TestCase):
         ):
             with self.subTest(models=models):
                 cache.write_text(json.dumps({"models": models}))
-                spec = worker.launch_spec(harness, request, {"attempt_id": "fixture"}, dict(os.environ), "/fake/codex", "task")
+                spec = worker.launch_spec(harness, request, session_record(attempt_id="fixture"), dict(os.environ), "/fake/codex", "task")
                 self.assertIn(f'model_reasoning_effort="{expected}"', spec.argv)
                 self.assertEqual(request.effort, "high")
                 self.assertIn("developer_instructions=" + json.dumps(policy.brief_instruction(request.brief)), spec.argv)

@@ -15,7 +15,7 @@ from stream_proc import OwnedProcess, Result, observe_tree, run_registered, stop
 
 from . import candidate
 from .environment import worker_env
-from .records import Record, Session, Stopped, StoppedProcess, Verification
+from .records import Record, Session, Stopped, StoppedProcess, Verification, updated
 from .registry import _MUTEX, Registry, Request
 
 DECLARATION = ".config/delegate/verify.json"
@@ -167,8 +167,16 @@ def complete(receipt: Verification, result: Session, request: Request, registry:
             return reason(receipt, "base changed", "superseded")
         for condition, detail in (
             (request.role != "build", "verification requires build role"),
-            (result["state"] != "done" or result.get("git_violation") or result.get("persistence_errors"), "execution evidence uncertain"),
-            (any(s["error"] or s["survivors"] for a in result.get("attempts", []) for s in a.get("stops", [])), "worker custody uncertain"),
+            (
+                result["liveness"]["state"] != "done"
+                or result["result"].get("git_violation")
+                or result["result"].get("persistence_errors"),
+                "execution evidence uncertain",
+            ),
+            (
+                any(s["error"] or s["survivors"] for a in result["result"].get("attempts", []) for s in a["result"].get("stops", [])),
+                "worker custody uncertain",
+            ),
             (receipt["reason"] != "ready", receipt["reason"]),
         ):
             if condition:
@@ -189,7 +197,7 @@ def complete(receipt: Verification, result: Session, request: Request, registry:
             raise ValueError("candidate changed during verification")
         if not approved(receipt):
             raise ValueError("approval changed")
-        if registry.read(directory, "state.json").get("stop_requested"):
+        if registry.read(directory, "state.json")["liveness"].get("stop_requested"):
             raise ValueError("verification cancelled")
         return receipt
     except Exception as exc:
@@ -228,23 +236,23 @@ def cleanup(owned: OwnedProcess) -> bool:
 def cancelled_tree(registry: Registry, directory: Path) -> Stopped:
     """The stop flag is already durable; wait for the supervisor's registered-tree cleanup."""
     deadline = time.monotonic() + 8
-    pending = registry.read(directory, "state.json").get("verifier")
+    pending = registry.read(directory, "state.json")["liveness"].get("verifier")
     native = pending
     while pending and time.monotonic() < deadline:
         time.sleep(0.05)
-        pending = registry.read(directory, "state.json").get("verifier")
+        pending = registry.read(directory, "state.json")["liveness"].get("verifier")
     reports: list[StoppedProcess] = []
     if native:
         owned = OwnedProcess(native["pid"], native["pgid"], native["start"], native["boot"])
         reports.append({"kind": "verifier", "identity": native, "observation": observe_tree(owned), "survivors": []})
-    left = registry.read(directory, "state.json").get("verifier_survivors", [])
+    left = registry.read(directory, "state.json")["liveness"].get("verifier_survivors", [])
     return {"processes": reports, "survivors": left, "uncertain": bool(pending or left)}
 
 
 def watch_cancel(registry: Registry, directory: Path, cancelled: threading.Event, finished: threading.Event) -> None:
     while not finished.wait(0.05):
         try:
-            if not registry.read(directory, "state.json").get("stop_requested"):
+            if not registry.read(directory, "state.json")["liveness"].get("stop_requested"):
                 continue
         except (OSError, ValueError):
             pass
@@ -314,9 +322,9 @@ def run_gate(receipt: Verification, registry: Registry, directory: Path, env: di
         owned.append(process)
         with _MUTEX, registry.lock(directory):
             state = registry.read(directory, "state.json")
-            if state.get("stop_requested"):
+            if state["liveness"].get("stop_requested"):
                 raise ValueError("verification cancelled")
-            state.update(verifier=asdict(process), verification_started_at=time.time())
+            state.update({"liveness": {**state["liveness"], "verifier": asdict(process), "verification_started_at": time.time()}})
             registry.put(directory, "state.json", state)
 
     watcher = threading.Thread(target=watch_cancel, args=(registry, directory, cancelled, finished), daemon=True)
@@ -325,7 +333,7 @@ def run_gate(receipt: Verification, registry: Registry, directory: Path, env: di
         result = logged_gate(
             gate, str((receipt["base"] or {})["root"]), registry.file(directory, "verify.log"), registered, cancelled, check, env
         )
-        registry.update(directory, verifier_survivors=list(result.survivors))
+        registry.update(directory, liveness={"verifier_survivors": list(result.survivors)})
         custody = all(observe_tree(process) == "gone" for process in owned) and not result.survivors
         check.update(
             rc=result.returncode,
@@ -344,7 +352,7 @@ def run_gate(receipt: Verification, registry: Registry, directory: Path, env: di
         watcher.join(timeout=1)
         for process in owned:
             if cleanup(process) and not check.get("survivors"):
-                registry.update(directory, verifier=None)
+                registry.update(directory, liveness={"verifier": None})
             else:
                 receipt = reason(receipt, "verifier custody uncertain")
     return receipt
@@ -352,20 +360,20 @@ def run_gate(receipt: Verification, registry: Registry, directory: Path, env: di
 
 def current(row: Session) -> Session:
     """Revalidate only explicit inspection/acceptance consumers; historical lists never scan checkouts."""
-    receipt = row.get("verification")
+    receipt = row["result"].get("verification")
     if not receipt or receipt.get("v") != 1:
-        return Session(row, verification=None)
+        return updated(row, result={"verification": None})
     try:
         value, captured = receipt["base"], receipt["candidate"]
         if not value or not captured:
             return row
         now = candidate.base(str(value["root"]))
         if any(now[k] != value[k] for k in ("root", "git_dir", "commit", "tree", "branch")):
-            return Session(row, verification=reason(receipt, "base changed", "superseded"))
+            return updated(row, result={"verification": reason(receipt, "base changed", "superseded")})
         if candidate.capture(value)["tree"] != receipt.get("after_tree", captured["tree"]) or (
             receipt["contract"] and not approved(receipt)
         ):
-            return Session(row, verification=reason(receipt, "candidate or approval changed", "superseded"))
+            return updated(row, result={"verification": reason(receipt, "candidate or approval changed", "superseded")})
         return row
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return Session(row, verification=reason(receipt, "current identity unavailable"))
+        return updated(row, result={"verification": reason(receipt, "current identity unavailable")})

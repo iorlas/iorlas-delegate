@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 import hermetic  # noqa: F401
 from any_agent import ClaudeHarness, CodexHarness, QuotaReading, QuotaWindow
 from any_agent.events import CmdEnd, ToolEnd
+from sessions import session_record
 
 from delegate import console, policy, quota, worker
 from delegate.registry import Registry, Request
@@ -35,7 +36,7 @@ class ShelfBoundary(unittest.TestCase):
     def test_unavailable_quota_and_unsupported_console_turns(self):
         with patch.object(CodexHarness, "quota", side_effect=OSError("unreadable")):
             self.assertEqual(quota.snapshot(), {})
-        self.assertEqual(console.turns({"harness": "claude", "transcript": {"path": "/missing"}}), ())
+        self.assertEqual(console.turns(session_record(harness="claude", transcript={"path": "/missing"})), ())
 
     def test_completed_commands_and_file_paths_are_observations(self):
         guard = policy.Filter(read_only=True, after_fact=True)
@@ -65,4 +66,4 @@ class ShelfBoundary(unittest.TestCase):
                 registry = Registry()
                 self.assertEqual(registry.parent, "codex-parent")
                 self.assertEqual(registry.host, "Codex")
-                self.assertEqual(registry.read(registry.base / session, "state.json")["host"], "Codex")
+                self.assertEqual(registry.read(registry.base / session, "state.json")["identity"]["host"], "Codex")

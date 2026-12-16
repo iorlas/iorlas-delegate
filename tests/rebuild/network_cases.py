@@ -256,7 +256,7 @@ class LoopbackTests(unittest.TestCase):
         shared = json.loads((Registry().root / "web.json").read_text())["identity"]
         self.addCleanup(lambda: stop_pid(shared["pid"], shared["start"]))
         registry = Registry()
-        wait_for(lambda: registry.read(registry.path(session), "state.json").get("worker"))
+        wait_for(lambda: registry.read(registry.path(session), "state.json")["liveness"].get("worker"))
         return proc, call, session, result["_meta"]["delegate/url"]
 
     def test_real_stdio_run_scopes_and_stop(self):
@@ -276,7 +276,7 @@ class LoopbackTests(unittest.TestCase):
         proc, _call, session, url = self.start_stdio()
         scoped = Registry()
         directory = scoped.path(session)
-        owned = scoped.read(directory, "state.json")["worker"]
+        owned = scoped.read(directory, "state.json")["liveness"]["worker"]
         if sigterm:
             proc.send_signal(signal.SIGTERM)
         else:

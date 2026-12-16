@@ -18,6 +18,7 @@ from any_agent import events
 from any_agent.procs import Worker
 from any_agent.testing import FakeRun
 from hermetic import HANG_CAP, wait_for
+from sessions import session_record
 from stream_proc import ProcessObservation, inspect_process
 
 from delegate import git, policy
@@ -81,19 +82,19 @@ class Core(unittest.TestCase):
     def test_spawn_activity_result_and_missing_transcript(self):
         session, directory = self.launch()
         result = self.result(directory)
-        self.assertEqual(result["state"], "done")
-        self.assertEqual(result["summary"]["text"], "fake answer")
-        self.assertTrue(result["transcript"]["unavailable"])
-        self.assertIsNone(result["transcript"]["path"])
+        self.assertEqual(result["liveness"]["state"], "done")
+        self.assertEqual(result["result"]["summary"]["text"], "fake answer")
+        self.assertTrue(result["result"]["transcript"]["unavailable"])
+        self.assertIsNone(result["result"]["transcript"]["path"])
         state = self.registry.status(session)
-        self.assertEqual(state["state"], "done")
-        self.assertEqual(state["vendor_ref"], "fake-1")
-        self.assertEqual(state["requested_model"], "requested")
+        self.assertEqual(state["liveness"]["state"], "done")
+        self.assertEqual(state["result"]["vendor_ref"], "fake-1")
+        self.assertEqual(state["launch"]["requested_model"], "requested")
         lines = self.registry.activity(session)
         self.assertTrue(lines)
-        self.assertTrue(str(lines[0]["id"]).startswith(state["attempt_id"] + ":"))
+        self.assertTrue(str(lines[0]["id"]).startswith(state["liveness"]["attempt_id"] + ":"))
         self.assertEqual((directory / "brief.txt").read_text(), "Do the task.")
-        supervisor = state["supervisor"]
+        supervisor = state["liveness"]["supervisor"]
         if supervisor is None:
             self.fail("running session must have a supervisor")
         self.assertNotEqual(supervisor["pid"], os.getpid())
@@ -101,8 +102,8 @@ class Core(unittest.TestCase):
     def test_activity_cap_does_not_drop_result(self):
         session, directory = self.launch(replace(self.request, activity_cap=1))
         result = self.result(directory)
-        self.assertEqual(result["state"], "done")
-        self.assertTrue(result["activity_capped"])
+        self.assertEqual(result["liveness"]["state"], "done")
+        self.assertTrue(result["result"]["activity_capped"])
         self.assertLessEqual((directory / "activity.jsonl").stat().st_size, 1)
         self.assertEqual(self.registry.activity(session), [])
 
@@ -117,7 +118,7 @@ class Core(unittest.TestCase):
         ):
             _, directory = self.launch()
             self.assertFalse(set(names) & popen.call_args.kwargs["env"].keys())
-            self.assertEqual(self.result(directory)["state"], "done")
+            self.assertEqual(self.result(directory)["liveness"]["state"], "done")
 
     def test_entry_imports_clear_launcher_environment_before_other_children(self):
         for module in ("delegate.server", "delegate.worker"):
@@ -148,7 +149,7 @@ class Core(unittest.TestCase):
             execute(directory)
         self.assertNotIn("UV_PROJECT_ENVIRONMENT", launch.call_args.args[0].env)
         self.assertNotIn("VIRTUAL_ENV", launch.call_args.args[0].env)
-        self.assertEqual(self.result(directory)["state"], "done")
+        self.assertEqual(self.result(directory)["liveness"]["state"], "done")
 
     def test_mise_trust_reaches_fake_agent_only_at_selected_cwd(self):
         root = self.home / "selected"
@@ -165,7 +166,7 @@ class Core(unittest.TestCase):
         script.insert(1, f"import os; assert os.environ['MISE_TRUSTED_CONFIG_PATHS'] == {str(config.resolve())!r}")
         self.exe.write_text("\n".join(script) + "\n")
         _, directory = self.launch(replace(self.request, cwd=str(root)))
-        self.assertEqual(self.result(directory)["state"], "done")
+        self.assertEqual(self.result(directory)["liveness"]["state"], "done")
         self.assertNotIn("MISE_TRUSTED_CONFIG_PATHS", os.environ)
 
     def test_post_processing_failure_keeps_finished_answer(self):
@@ -192,11 +193,11 @@ class Core(unittest.TestCase):
                 ):
                     execute(directory)
                 result = self.result(directory)
-                self.assertEqual(result["state"], "done")
-                self.assertEqual(result["summary"]["text"], "fake answer")
-                self.assertIn("post-processing failed: vendor unavailable", result["problems"])
+                self.assertEqual(result["liveness"]["state"], "done")
+                self.assertEqual(result["result"]["summary"]["text"], "fake answer")
+                self.assertIn("post-processing failed: vendor unavailable", result["result"]["problems"])
                 self.assertEqual(
-                    result["attempt_problems"],
+                    result["result"]["attempt_problems"],
                     [
                         {
                             "stage": stage,
@@ -205,8 +206,8 @@ class Core(unittest.TestCase):
                         }
                     ],
                 )
-                self.assertNotEqual(result["transcript"]["unavailable"], "run did not finish")
-                self.assertEqual(self.registry.status(directory.name)["answer_preview"], "fake answer")
+                self.assertNotEqual(result["result"]["transcript"]["unavailable"], "run did not finish")
+                self.assertEqual(self.registry.status(directory.name)["result"]["answer_preview"], "fake answer")
 
     def test_summary_failure_without_final_answer_stays_failed(self):
         self.exe.write_text(f"#!{sys.executable}\nimport sys\nsys.stdin.read()\n")
@@ -218,17 +219,17 @@ class Core(unittest.TestCase):
         ):
             execute(directory)
         result = self.result(directory)
-        self.assertEqual(result["state"], "failed")
-        self.assertEqual(result["summary"]["rc"], 0)
-        self.assertIn("post-processing failed: vendor unavailable", result["problems"])
-        self.assertEqual(len(result["attempts"]), 1)
-        attempt = result["attempts"][0]
-        persisted = self.registry.read(directory, "attempt-" + attempt["attempt_id"] + ".json")
+        self.assertEqual(result["liveness"]["state"], "failed")
+        self.assertEqual(result["result"]["summary"]["rc"], 0)
+        self.assertIn("post-processing failed: vendor unavailable", result["result"]["problems"])
+        self.assertEqual(len(result["result"]["attempts"]), 1)
+        attempt = result["result"]["attempts"][0]
+        persisted = self.registry.read(directory, "attempt-" + attempt["liveness"]["attempt_id"] + ".json")
         for record in (result, attempt, persisted):
-            self.assertEqual(record["summary"]["rc"], 0)
-            self.assertEqual(record["summary"]["text"], "")
+            self.assertEqual(record["result"]["summary"]["rc"], 0)
+            self.assertEqual(record["result"]["summary"]["text"], "")
             self.assertEqual(
-                record["attempt_problems"],
+                record["result"]["attempt_problems"],
                 [
                     {
                         "stage": "summary",
@@ -254,9 +255,9 @@ class Core(unittest.TestCase):
                     problems=(agent.AttemptProblem(stage="summary", error=ImportError("vendor unavailable")),),
                 )
                 result = attempt_result(final, policy.Filter(read_only=False), "")
-                self.assertEqual("summary" in result, present)
-                self.assertEqual(result["state"], "failed")
-                self.assertEqual(result["attempt_problems"][0]["stage"], "summary")
+                self.assertEqual("summary" in result["result"], present)
+                self.assertEqual(result["liveness"]["state"], "failed")
+                self.assertEqual(result["result"]["attempt_problems"][0]["stage"], "summary")
 
     def test_parent_isolation_in_same_cwd(self):
         session, directory = self.launch()
@@ -285,8 +286,8 @@ class Core(unittest.TestCase):
 
     def test_missing_result_never_done(self):
         directory = self.registry.create(self.request)
-        self.registry.update(directory, state="done")
-        self.assertEqual(self.registry.status(directory.name)["state"], "unknown")
+        self.registry.update(directory, **session_record(state="done"))
+        self.assertEqual(self.registry.status(directory.name)["liveness"]["state"], "unknown")
 
     def test_outer_registration_failure_forbids_launch(self):
         directory = self.registry.create(self.request)
@@ -299,7 +300,7 @@ class Core(unittest.TestCase):
     def test_spawn_failure_is_unknown(self):
         with patch("delegate.worker.subprocess.Popen", side_effect=OSError("spawn refused")), self.assertRaises(OSError):
             spawn(self.request)
-        self.assertEqual(self.registry.list()[0]["state"], "unknown")
+        self.assertEqual(self.registry.list()[0]["liveness"]["state"], "unknown")
 
     def test_supervisor_crash_is_unknown_and_worker_can_be_stopped(self):
         self.cli("stall")
@@ -321,10 +322,10 @@ class Core(unittest.TestCase):
         self.assertEqual(proc.wait(timeout=HANG_CAP), 19)
         self.assertFalse((directory / "result.json").exists())
         state = self.registry.status(directory.name)
-        with patch("delegate.registry.time.time", return_value=state["dead_since"] + 2):
+        with patch("delegate.registry.time.time", return_value=state["liveness"]["dead_since"] + 2):
             state = self.registry.status(directory.name)
-        self.assertEqual(state["state"], "interrupted")
-        worker = state["worker"]
+        self.assertEqual(state["liveness"]["state"], "interrupted")
+        worker = state["liveness"]["worker"]
         if worker is None:
             self.fail("running session must have a worker")
         self.assertEqual(inspect_process(worker["pid"]).kind, "matching")
@@ -351,22 +352,22 @@ class Core(unittest.TestCase):
         (self.home / "go").touch()
         session = proc.stdout.strip()
         self.sessions.append(session)
-        self.assertEqual(self.result(self.registry.path(session))["state"], "done")
+        self.assertEqual(self.result(self.registry.path(session))["liveness"]["state"], "done")
 
     def test_stop_matching_identity_and_no_survivors(self):
         self.cli("stall")
         session, directory = self.launch()
-        wait_for(lambda: self.registry.read(directory, "state.json").get("worker"))
+        wait_for(lambda: self.registry.read(directory, "state.json")["liveness"].get("worker"))
         report = stop(session)
         self.assertEqual(report["survivors"], [])
         self.assertFalse(report["uncertain"])
-        self.assertEqual(self.result(directory)["state"], "stopped")
+        self.assertEqual(self.result(directory)["liveness"]["state"], "stopped")
 
     def test_stop_reused_or_unknown_identity_never_signals(self):
         for kind in ("different_process", "unknown", "gone"):
             with self.subTest(kind=kind):
                 directory = self.registry.create(self.request)
-                self.registry.update(directory, supervisor=identity(os.getpid()))
+                self.registry.update(directory, **session_record(supervisor=identity(os.getpid())))
                 with (
                     patch("delegate.worker.observe_owned", return_value=ProcessObservation(kind)),
                     patch("delegate.worker.stop_pid") as signal,
@@ -377,7 +378,7 @@ class Core(unittest.TestCase):
 
     def test_stop_reports_survivors(self):
         directory = self.registry.create(self.request)
-        self.registry.update(directory, supervisor=identity(os.getpid()))
+        self.registry.update(directory, **session_record(supervisor=identity(os.getpid())))
         with patch("delegate.worker.stop_pid", return_value=(12345,)):
             report = stop(directory.name)
         self.assertEqual(report["survivors"], [12345])
@@ -456,6 +457,6 @@ class Core(unittest.TestCase):
             execute(directory)
             cleanup.assert_called_once()
         result = self.result(directory)
-        self.assertEqual(result["actual_model"], "resolved")
-        self.assertEqual(result["actual_effort"], "low")
-        self.assertEqual(result["summary"]["res"].get("tokens"), None)
+        self.assertEqual(result["result"]["actual_model"], "resolved")
+        self.assertEqual(result["result"]["actual_effort"], "low")
+        self.assertEqual(result["result"]["summary"]["res"].get("tokens"), None)

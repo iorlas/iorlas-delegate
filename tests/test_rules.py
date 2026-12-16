@@ -110,6 +110,31 @@ def shrink_problems(actual: dict[str, int], known: dict[str, int], label: str) -
     return out
 
 
+def typed_dict_fields(tree: ast.AST) -> dict[str, int]:
+    """Count effective fields, including local inheritance and functional TypedDict declarations."""
+    fields: dict[str, set[str]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            bases = [base.id for base in node.bases if isinstance(base, ast.Name)]
+            if not any(base == "TypedDict" or base in fields for base in bases):
+                continue
+            own = {item.target.id for item in node.body if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name)}
+            fields[node.name] = own.union(*(fields.get(base, set()) for base in bases))
+        elif (
+            isinstance(node, ast.Assign)
+            and isinstance(node.value, ast.Call)
+            and isinstance(node.value.func, ast.Name)
+            and node.value.func.id == "TypedDict"
+            and len(node.value.args) >= 2
+            and isinstance(node.value.args[1], ast.Dict)
+        ):
+            keys = {key.value for key in node.value.args[1].keys if isinstance(key, ast.Constant) and isinstance(key.value, str)}
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    fields[target.id] = keys
+    return {name: len(keys) for name, keys in fields.items()}
+
+
 class Gate(unittest.TestCase):
     """The ratchets behind `just check`: the pyrefly baseline and the ruff ignores may only shrink; src/ gets no new baseline entry."""
 
@@ -136,6 +161,20 @@ class Gate(unittest.TestCase):
         table = tomllib.loads((ROOT / "ruff.toml").read_text(encoding="utf-8"))["lint"]["per-file-ignores"]
         actual = {f"{g}::{c}": 1 for g, codes in table.items() for c in codes}
         self.assertEqual(shrink_problems(actual, self.known["ruff_baseline"], "ruff baseline"), [])
+
+    def test_typed_dict_field_counts_may_only_shrink(self):
+        actual = {
+            f"{path.relative_to(ROOT)}:{name}": count
+            for path in code_files()
+            for name, count in typed_dict_fields(ast.parse(path.read_text(encoding="utf-8"))).items()
+        }
+        known = self.known["typed_dict_fields"]
+        self.assertEqual(shrink_problems(actual, known, "TypedDict fields"), [])
+        self.assertEqual(actual, known, "fields shrank: lower typed_dict_fields in tests/rules_ratchet.json")
+
+    def test_typed_dict_counts_include_functional_fields_and_inheritance(self):
+        tree = ast.parse('Base = TypedDict("Base", {"a": int, "b": str})\nclass Child(Base):\n    a: int\n    c: bool\n')
+        self.assertEqual(typed_dict_fields(tree), {"Base": 2, "Child": 3})
 
 
 class ConsoleBundle(unittest.TestCase):

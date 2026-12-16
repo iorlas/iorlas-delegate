@@ -28,13 +28,13 @@ def failure_text(outcome: Outcome | None) -> str:
 
 
 def problems_text(row: Session) -> str:
-    return "problems: " + "; ".join(row["problems"]) if row.get("problems") else ""
+    return "problems: " + "; ".join(row["result"]["problems"]) if row["result"].get("problems") else ""
 
 
 def result_text(row: Session) -> str:
     """Shared closing diagnostics for sessions and task completion."""
     parts: list[str] = []
-    outcome = row.get("outcome")
+    outcome = row["result"].get("outcome")
     if outcome:
         parts.append(outcome["reason"] + " · " + failure_text(outcome))
         if outcome["reason"] == "read_only":
@@ -45,8 +45,8 @@ def result_text(row: Session) -> str:
             )
     if diagnostic := problems_text(row):
         parts.append(diagnostic)
-    if row["state"] == "done" and row.get("full_answer"):
-        parts.append("full answer: " + row["full_answer"])
+    if row["liveness"]["state"] == "done" and row["result"].get("full_answer"):
+        parts.append("full answer: " + row["result"]["full_answer"])
     return " · ".join(parts)
 
 
@@ -118,9 +118,9 @@ def tokens_text(tokens: Tokens) -> str:
 
 
 def verification_text(row: Session, *, short: bool = False) -> str:
-    if row.get("role") != "build":
+    if row["identity"].get("role") != "build":
         return ""
-    receipt = row.get("verification")
+    receipt = row["result"].get("verification")
     if not receipt or receipt.get("v") != 1:
         return "? unverified · no verification receipt"
     verdict = receipt.get("disposition", "unverified")

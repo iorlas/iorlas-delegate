@@ -70,20 +70,21 @@ class Idle(unittest.TestCase):
                 with inactivity(limit, 1.5 if scenario == "gap" else 0.5, self.home / "go"):
                     worker.execute(directory)
                 result = registry.read(directory, "result.json")
-                self.assertEqual(result["state"], state)
+                self.assertEqual(result["liveness"]["state"], state)
                 if scenario == "gap":
-                    self.assertEqual(result["summary"]["text"], "fake answer")
-                    self.assertIsNone(result["outcome"])
-                    self.assertEqual(result["stops"], [])
+                    self.assertEqual(result["result"]["summary"]["text"], "fake answer")
+                    self.assertIsNone(result["result"]["outcome"])
+                    self.assertEqual(result["result"]["stops"], [])
                     continue
-                outcome = result["outcome"]
+                outcome = result["result"]["outcome"]
                 if outcome is None:
                     self.fail("missing hung outcome")
                 self.assertEqual(outcome["reason"], "hung")
                 message = "hung: " + outcome["detail"]
                 self.assertRegex(message, r"^hung: no activity for [\d.]+ s \(limit 0.5 s\)$")
-                self.assertEqual(result["attempts"][0]["outcome"], outcome)
-                self.assertEqual(registry.read(directory, "attempt-" + result["attempt_id"] + ".json")["outcome"], outcome)
+                self.assertEqual(result["result"]["attempts"][0]["result"]["outcome"], outcome)
+                attempt_file = "attempt-" + result["liveness"]["attempt_id"] + ".json"
+                self.assertEqual(registry.read(directory, attempt_file)["result"]["outcome"], outcome)
                 server = Server()
                 with patch.object(server.web, "start", return_value=""):
                     text = server.call("sessions", {})["content"][0]["text"]
@@ -161,7 +162,7 @@ with patch('delegate.worker.spawn', side_effect=launch), patch('delegate.web.Man
         self.assertFalse(launched["isError"], launched)
         session = launched["_meta"]["delegate/files"][0]["session"]
         result = Registry().read(Registry().path(session), "result.json")
-        self.assertEqual(result["state"], "failed")
+        self.assertEqual(result["liveness"]["state"], "failed")
         self.assertIn("hung: no activity for ", launched["content"][0]["text"])
         # A dependent status query starts only after run has answered; responses may arrive out of order.
         status = invoke(
@@ -175,7 +176,7 @@ with patch('delegate.worker.spawn', side_effect=launch), patch('delegate.web.Man
         )
         self.assertEqual(status.returncode, 0, status.stderr)
         self.assertIn("hung", json.loads(status.stdout)["result"]["content"][0]["text"])
-        outcome = result["outcome"]
+        outcome = result["result"]["outcome"]
         if outcome is None:
             self.fail("missing hung outcome")
-        print("MCP real check:", session, result["state"], "hung:", outcome["detail"])
+        print("MCP real check:", session, result["liveness"]["state"], "hung:", outcome["detail"])

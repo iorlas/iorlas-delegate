@@ -9,9 +9,9 @@ from typing import override
 from unittest.mock import patch
 
 import hermetic  # noqa: F401
+from sessions import session_record
 
 from delegate import launcher
-from delegate.records import Session
 
 ID = "12345678-1234-1234-1234-123456789abc"
 
@@ -33,7 +33,7 @@ class Launcher(unittest.TestCase):
         self.root = self.home / ".claude/projects/project"
         self.root.mkdir(parents=True)
         self.path = self.root / f"{ID}.jsonl"
-        self.row = Session(parent_id=ID, host="Claude")
+        self.row = session_record(parent_id=ID, host="Claude")
 
     def record(self, name: str) -> str:
         return json.dumps({"type": "custom-title", "customTitle": name, "sessionId": ID}) + "\n"
@@ -89,8 +89,8 @@ class Launcher(unittest.TestCase):
         self.path.symlink_to(outside)
         self.assertIsNone(launcher.launcher_name(self.row))
         for invalid in ("../outside", "*", "1234", ID + "/../x"):
-            self.assertIsNone(launcher.launcher_name(Session(parent_id=invalid, host="Claude")))
-        self.assertIsNone(launcher.launcher_name(Session(parent_id=ID, host="Unknown")))
+            self.assertIsNone(launcher.launcher_name(session_record(parent_id=invalid, host="Claude")))
+        self.assertIsNone(launcher.launcher_name(session_record(parent_id=ID, host="Unknown")))
 
     def test_missing_transcript_is_rediscovered_and_deleted_path_is_forgotten(self):
         self.assertIsNone(launcher.launcher_name(self.row))
@@ -107,12 +107,12 @@ class Launcher(unittest.TestCase):
         path = Path(os.environ["CODEX_HOME"]) / "session_index.jsonl"
         path.parent.mkdir()
         path.write_text(json.dumps({"id": ID, "thread_name": "Exact Codex name"}) + "\n")
-        self.assertEqual(launcher.launcher_name(Session(parent_id=ID, host="Codex")), "Exact Codex name")
+        self.assertEqual(launcher.launcher_name(session_record(parent_id=ID, host="Codex")), "Exact Codex name")
 
 
 class TitleCache(unittest.TestCase):
     def test_title_is_read_once_per_window(self):
-        row = Session(host="Claude", parent_id="cache-test")
+        row = session_record(host="Claude", parent_id="cache-test")
         launcher._seen.clear()
         with patch.object(launcher, "conversation", return_value=None) as read:
             self.assertIsNone(launcher.launcher_name(row))

@@ -63,7 +63,7 @@ class Profiles(unittest.TestCase):
                 saved = registry.request(first)
                 second = registry.create(replace(saved, resume="saved"))
                 worker.execute(second)
-            self.assertEqual(registry.read(second, "result.json")["state"], "done")
+            self.assertEqual(registry.read(second, "result.json")["liveness"]["state"], "done")
             self.assertEqual(roots[0], roots[1])
             self.assertEqual(seen[0].env["XDG_DATA_HOME"], seen[1].env["XDG_DATA_HOME"])
             self.assertEqual(exports[0]["XDG_DATA_HOME"], seen[0].env["XDG_DATA_HOME"])
