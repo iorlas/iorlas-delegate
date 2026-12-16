@@ -4,14 +4,32 @@ from dataclasses import asdict
 from typing import cast
 
 import any_agent as agent
+from any_agent.classify import Outcome as Classification
 from any_agent.classify import UnsupportedModel
 
 from . import licenses, policy, routing
-from .records import Outcome, SavedSummary, Session
+from .records import Outcome, Record, SavedSummary, Session
 from .usage import token_counts
 
 
-def attempt_result(final: agent.AttemptResult, guard: policy.Filter, version: str, license_name: str = "") -> Session:
+def outcome_record(why: Classification | UnsupportedModel, summary: agent.Summary, transition: str) -> Outcome:
+    outcome: Outcome = {"reason": why.reason, "detail": why.detail, "source": why.source}
+    evidence: Record = {}
+    if why.exhaustion != "none":
+        outcome["exhaustion"] = why.exhaustion
+        transition = why.exhaustion
+    if summary.rate_limits:
+        evidence["rate_limits"] = [asdict(limit) for limit in summary.rate_limits]
+    if transition:
+        evidence["transition"] = transition
+    if isinstance(why, UnsupportedModel):
+        evidence.update(harness=why.harness, upgrade=why.upgrade)
+    if evidence:
+        outcome["evidence"] = evidence
+    return outcome
+
+
+def attempt_result(final: agent.AttemptResult, guard: policy.Filter, version: str, license_name: str = "", transition: str = "") -> Session:
     summary, raw = final.summary, final.raw
     why = final.outcome.classification
     if why and why.reason == "secrets" and guard.hit:
@@ -41,9 +59,9 @@ def attempt_result(final: agent.AttemptResult, guard: policy.Filter, version: st
         launch={},
         liveness={"state": final.outcome.state},
         result={
-            "outcome": cast(Outcome, why._asdict())
+            "outcome": outcome_record(why, summary, transition)
             if why
-            else ({"reason": final.outcome.reason, "detail": final.outcome.detail} if final.outcome.reason else None),
+            else ({"reason": final.outcome.reason, "detail": final.outcome.detail} if final.outcome.reason or transition else None),
             "actual_model": summary.model,
             "actual_effort": summary.effort,
             "harness_version": version,
@@ -55,11 +73,23 @@ def attempt_result(final: agent.AttemptResult, guard: policy.Filter, version: st
             "problems": [f"post-processing failed: {p.error}" for p in final.problems],
             "attempt_problems": [{"stage": p.stage, "type": type(p.error).__name__, "error": str(p.error)} for p in final.problems],
         },
-        usage={"tokens": token_counts(used), "usage_incomplete": used.incomplete},
+        usage={
+            "tokens": token_counts(used),
+            "accounting": {
+                "usage_incomplete": used.incomplete,
+                "cost_usd": summary.cost,
+                "cost_source": "harness" if summary.cost is not None else "unknown",
+            },
+        },
     )
 
+    if transition and not why:
+        outcome = result["result"].get("outcome")
+        if outcome is not None:
+            outcome["evidence"] = {"transition": transition}
     if has_summary:
-        result["result"]["summary"] = cast(SavedSummary, asdict(summary))
+        # JSON reads arrays as lists; keep exact landed-write reconciliation stable.
+        result["result"]["summary"] = cast(SavedSummary, asdict(summary) | {"rate_limits": [asdict(item) for item in summary.rate_limits]})
     return licenses.safe(result)
 
 

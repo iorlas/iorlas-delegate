@@ -194,8 +194,8 @@ class Fallback(unittest.TestCase):
                 self.assertEqual(result["result"]["harness_version"], version)
                 self.assertEqual((result["result"]["harness_update"] or {})["latest"], "0.2.0")
                 self.assertEqual((result["result"]["outcome"] or {})["reason"], "model_unsupported")
-                self.assertEqual((result["result"]["outcome"] or {})["harness"], "codex")
-                self.assertEqual((result["result"]["outcome"] or {})["upgrade"], "codex update")
+                self.assertEqual((result["result"]["outcome"] or {})["evidence"]["harness"], "codex")
+                self.assertEqual((result["result"]["outcome"] or {})["evidence"]["upgrade"], "codex update")
                 self.assertIn(advice, (result["result"]["outcome"] or {})["detail"])
                 self.assertIn("model_not_found", (result["result"]["outcome"] or {})["detail"])
                 self.assertEqual(result["result"]["attempts"][0]["result"]["harness_version"], version)
@@ -216,7 +216,7 @@ class Fallback(unittest.TestCase):
                 [agent.Summary(rc=1, vendor="model_not_found")], readiness=lambda *args: (True, "", probe)
             )
         self.assertEqual(len(seen), 1, result)
-        self.assertEqual((result["result"]["outcome"] or {})["upgrade"], versions.upgrade)
+        self.assertEqual((result["result"]["outcome"] or {})["evidence"]["upgrade"], versions.upgrade)
         self.assertIn(f"pinned by any-agent {versions.pinned}; a newer pi fails readiness", (result["result"]["outcome"] or {})["detail"])
         for saved in (
             wire_session(result),
@@ -359,23 +359,23 @@ class Fallback(unittest.TestCase):
         result = self.registry.read(directory, "result.json")
         self.assertEqual(result["liveness"]["state"], "interrupted")
         self.assertEqual(result["usage"]["tokens"], {"in": 30, "cached": 10, "out": 5})
-        self.assertTrue(result["usage"]["usage_incomplete"])
+        self.assertTrue(result["usage"]["accounting"]["usage_incomplete"])
 
     def test_incomplete_usage_is_persisted_and_missing_attempt_poison_totals(self):
         first = agent.Summary(rc=1, vendor="rate limit exceeded", res={"tokens": {"in": 100, "out": 20}, "usage_incomplete": True})
         final = agent.Summary(rc=0, res={"tokens": {"in": 200, "cached": 80, "out": 30}, "usage_incomplete": False})
         directory, result, _ = self.execute([first, final])
         self.assertEqual(result["usage"]["tokens"], {"in": 300, "cached": None, "out": 50})
-        self.assertTrue(result["usage"]["usage_incomplete"])
+        self.assertTrue(result["usage"]["accounting"]["usage_incomplete"])
         rows = self.registry.status(directory.name)["result"]["attempts"]
-        self.assertEqual([a["usage"]["usage_incomplete"] for a in rows], [True, False])
+        self.assertEqual([a["usage"]["accounting"]["usage_incomplete"] for a in rows], [True, False])
         attempt_file = "attempt-" + result["result"]["attempts"][0]["liveness"]["attempt_id"] + ".json"
-        self.assertTrue(self.registry.read(directory, attempt_file)["usage"]["usage_incomplete"])
+        self.assertTrue(self.registry.read(directory, attempt_file)["usage"]["accounting"]["usage_incomplete"])
         _, missing, _ = self.execute([agent.Summary(rc=1, vendor="rate limit exceeded"), final])
         self.assertEqual(missing["usage"]["tokens"], {"in": None, "cached": None, "out": None})
-        self.assertTrue(missing["usage"]["usage_incomplete"])
+        self.assertTrue(missing["usage"]["accounting"]["usage_incomplete"])
         _, marker_only, _ = self.execute([agent.Summary(rc=0, res={"usage_incomplete": True})])
-        self.assertTrue(marker_only["usage"]["usage_incomplete"])
+        self.assertTrue(marker_only["usage"]["accounting"]["usage_incomplete"])
         self.assertEqual(marker_only["usage"]["tokens"], {"in": None, "cached": None, "out": None})
 
     def test_policy_findings_words_merge_across_attempts_before_summary_cap(self):

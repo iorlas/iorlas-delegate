@@ -324,7 +324,7 @@ def run_gate(receipt: Verification, registry: Registry, directory: Path, env: di
             state = registry.read(directory, "state.json")
             if state["liveness"].get("stop_requested"):
                 raise ValueError("verification cancelled")
-            state.update({"liveness": {**state["liveness"], "verifier": asdict(process), "verification_started_at": time.time()}})
+            state.update({"liveness": {**state["liveness"], "verifier": asdict(process), "updated_at": time.time()}})
             registry.put(directory, "state.json", state)
 
     watcher = threading.Thread(target=watch_cancel, args=(registry, directory, cancelled, finished), daemon=True)

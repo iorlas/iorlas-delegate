@@ -17,8 +17,8 @@ class Outcome(TypedDict, total=False):
     reason: str
     detail: str
     source: str
-    harness: str
-    upgrade: str
+    exhaustion: str
+    evidence: Record
 
 
 class Transcript(TypedDict, total=False):
@@ -154,7 +154,8 @@ class SessionLiveness(TypedDict, total=False):
     created_at: float
     started_at: float | None
     ended_at: float | None
-    interrupted_at: float
+    admitted_at: float
+    reserved_usd: float
     updated_at: float
     dead_since: float
     launcher: ProcessIdentity | None
@@ -162,7 +163,6 @@ class SessionLiveness(TypedDict, total=False):
     worker: ProcessIdentity | None
     verifier: ProcessIdentity | None
     verifier_survivors: list[int]
-    verification_started_at: float
     stop_requested: bool
     launch_error: str
     resumed_by: str
@@ -205,7 +205,7 @@ class SessionUsage(TypedDict, total=False):
     """Invocation counters interpreted and aggregated by usage.py."""
 
     tokens: Tokens
-    usage_incomplete: bool | None
+    accounting: Record
 
 
 class Session(TypedDict, total=False):
@@ -219,6 +219,8 @@ class Session(TypedDict, total=False):
 def wire_session(row: Session) -> Record:
     """Project nested storage onto the public CLI/console session shape."""
     flat: Record = {**row["identity"], **row["launch"], **row["liveness"], **row["result"], **row["usage"]}
+    flat.update(row["usage"].get("accounting", {}))
+    flat.pop("accounting", None)
     if "attempts" in row["result"]:
         flat["attempts"] = [wire_session(attempt) for attempt in row["result"]["attempts"]]
     return flat

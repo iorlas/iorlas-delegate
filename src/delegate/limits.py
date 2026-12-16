@@ -2,10 +2,11 @@
 
 import fcntl
 import time
+from dataclasses import asdict
 from pathlib import Path
 from typing import IO
 
-from . import routing
+from . import lanes, ledger, routing
 from .registry import _MUTEX, Registry, Request
 
 
@@ -15,6 +16,8 @@ class Slots:
         self.providers = routing.settings()[2]
         self.provider: tuple[str, int] | None = None
         self.stream: IO[bytes] | None = None
+        self.error = ""
+        self.request: Request | None = None
 
     @property
     def held(self) -> Path | None:
@@ -27,18 +30,34 @@ class Slots:
         self.provider = None
 
     def acquire(self, request: Request) -> bool:
-        provider = self.providers.get((request.harness, request.model))
-        if provider != self.provider:
-            self.close()
         queued = False
         while True:
-            with _MUTEX, self.registry.lock(self.directory):
+            with _MUTEX, ledger.locked(self.registry), self.registry.lock(self.directory):
                 state = self.registry.read(self.directory, "state.json")
                 if state["liveness"].get("stop_requested"):
                     return False
+                try:
+                    request = lanes.admission(self.registry, request, state)
+                except ValueError as exc:
+                    self.error = str(exc)
+                    self.close()
+                    return False
+                provider = self.providers.get((request.harness, request.model))
+                if provider != self.provider:
+                    self.close()
                 if provider is None or self.stream is not None or self.try_slots(*provider):
+                    try:
+                        ledger.admit(self.registry, request, state)
+                    except ValueError as exc:
+                        self.error = str(exc)
+                        state["liveness"].update(reason=self.error, updated_at=time.time())
+                        self.registry.put(self.directory, "state.json", state)
+                        self.close()
+                        return False
                     self.provider = provider
+                    self.request = request
                     state["liveness"].update(reason=None, started_at=state["liveness"].get("started_at") or time.time())
+                    self.registry.put(self.directory, "request.json", asdict(request))
                     self.registry.put(self.directory, "state.json", state)
                     return True
                 if not queued:

@@ -13,7 +13,13 @@ def session_record(base: Session | None = None, **fields: object) -> Session:
     types = get_type_hints(Session)
     source = cast(Mapping[str, Mapping[str, object]], base or {})
     parts = {part: dict(source.get(part, {})) for part in types}
+    if "accounting" in parts["usage"]:
+        parts["usage"]["accounting"] = dict(cast(Mapping[str, object], parts["usage"]["accounting"]))
     owners = {key: part for part, kind in types.items() for key in get_type_hints(kind)}
     for key, value in fields.items():
-        parts[owners[key]][key] = value
+        if key in ("usage_incomplete", "cost_usd", "cost_source"):
+            accounting = cast(dict[str, object], parts["usage"].setdefault("accounting", {}))
+            accounting[key] = value
+        else:
+            parts[owners[key]][key] = value
     return cast(Session, parts)

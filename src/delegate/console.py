@@ -304,7 +304,7 @@ class Data:
             "answered": bool(raw["result"].get("answer_preview")),
             "delivered": bool(raw["liveness"].get("delivered")),
             "last_activity_at": summary["last_activity_at"] or raw["liveness"].get("started_at") or raw["liveness"]["created_at"],
-            "usage_incomplete": raw["usage"].get("usage_incomplete"),
+            "usage_incomplete": cast(bool | None, raw["usage"].get("accounting", {}).get("usage_incomplete")),
             "tokens": shown if any(v is not None for v in tokens.values()) else None,
             "commands": summary["commands"],
             "problems": (

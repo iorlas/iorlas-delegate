@@ -12,7 +12,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal, Unpack, cast
+from typing import Unpack, cast
 
 from any_agent import Usage
 from app_dirs import data_dir
@@ -23,9 +23,8 @@ from stream_proc import OwnedProcess, inspect_process, observe_owned
 from . import harnesses, hosts, licenses
 from .jsonl import complete_records
 from .records import ProcessIdentity, Record, Session, SessionIdentity, SessionLaunch, updated, verification_record
-from .usage import token_counts, total_usage, usage
+from .usage import token_counts, total_cost, total_usage, usage
 
-State = Literal["launching", "running", "done", "failed", "stopped", "interrupted", "unknown"]
 TERMINAL = ("done", "failed", "stopped", "interrupted")  # nothing more will happen; `unknown` is neither terminal nor active
 ANSWER = 4000
 Activities = list[Record]
@@ -51,7 +50,7 @@ def attempt_rows(result: Session) -> Records:
             },
             liveness={"state": a["liveness"].get("state", ""), "reason": (a["result"].get("outcome") or {}).get("reason")},
             result={},
-            usage={"tokens": token_counts(usage(a) or Usage()), "usage_incomplete": (usage(a) or Usage()).incomplete},
+            usage={"tokens": token_counts(usage(a) or Usage()), "accounting": a["usage"].get("accounting", {})},
         )
         for a in result["result"].get("attempts", [])
     ]
@@ -222,14 +221,14 @@ class Registry:
             current,
             liveness={"attempt_id": uuid.uuid4().hex, "worker": None, "state": "launching"},
             result={"vendor_ref": None},
-            launch={
-                "harness": request.harness,
-                "model": request.model,
-                "effort": request.effort,
+            launch=cast(SessionLaunch, {key: value for key, value in asdict(request).items() if key in SessionLaunch.__annotations__})
+            | {
                 "sandbox": harnesses.ADAPTERS[request.harness].access(request.write, request.sandbox)[1],
                 "fallback": [list(pair) for pair in request.fallback],
             },
         )
+        state["liveness"].pop("admitted_at", None)
+        state["liveness"].pop("reserved_usd", None)
         self.put(directory, "request.json", asdict(request))
         self.put(directory, "state.json", state)
         return state
@@ -274,7 +273,7 @@ class Registry:
             },
             usage={
                 "tokens": result["usage"].get("tokens") or token_counts(total_usage(result)),
-                "usage_incomplete": result["usage"].get("usage_incomplete"),
+                "accounting": result["usage"].get("accounting", {}),
             },
         )
 
@@ -299,7 +298,7 @@ class Registry:
         dead = any(kind in ("gone", "different_process") for kind in seen)
         grace = 2 if seen[0] == "gone" else 60
         if seen[0] == "different_process" or (dead and now - state["liveness"].setdefault("dead_since", now) >= grace):
-            state["liveness"].update(state="interrupted", interrupted_at=now)
+            state["liveness"].update(state="interrupted")
         elif "unknown" in seen or state["liveness"]["state"] in ("done", "failed", "stopped"):
             state["liveness"]["state"] = "unknown"
         if not dead:
@@ -400,10 +399,14 @@ class Registry:
         return [item for _, item in records]
 
     def finish(self, directory: Path, result: Session) -> None:
-        used = total_usage(result)
-        result = updated(result, usage={"tokens": token_counts(used), "usage_incomplete": used.incomplete})
+        used, amount = total_usage(result), total_cost(result)
+        accounting = result["usage"].get("accounting", {}) | {"usage_incomplete": used.incomplete}
+        accounting.update(cost_usd=amount, cost_source="harness" if amount is not None else "unknown")
+        result = updated(result, usage={"tokens": token_counts(used), "accounting": accounting})
         with _MUTEX, self.lock(directory):
             state = self.read(directory, "state.json")
+            if "reserved_usd" in result["liveness"]:
+                state["liveness"]["reserved_usd"] = result["liveness"]["reserved_usd"]
             if state["liveness"].get("stop_requested") and (receipt := result["result"].get("verification")):
                 result["result"]["verification"] = receipt | {"disposition": "unverified", "reason": "verification cancelled"}
             state["liveness"].update(

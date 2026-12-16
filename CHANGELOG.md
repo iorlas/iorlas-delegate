@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.147.0 - 2026-12-16
+
+- Lanes stage 3: ordered license steps with spend and exhaustion stop conditions; pin any-agent 0.40.0
+- Lanes stage 2: spend ledger, locked admission with reserves, per-session cap
+
 ## 0.146.0 - 2026-12-16
 
 - Live smoke: real Claude and Codex scouts through the worktree's stdio server must pass before a release
