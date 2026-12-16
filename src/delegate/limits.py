@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 from typing import IO
 
-from . import routing
+from . import ledger, routing
 from .registry import _MUTEX, Registry, Request
 
 
@@ -15,6 +15,7 @@ class Slots:
         self.providers = routing.settings()[2]
         self.provider: tuple[str, int] | None = None
         self.stream: IO[bytes] | None = None
+        self.error = ""
 
     @property
     def held(self) -> Path | None:
@@ -32,11 +33,19 @@ class Slots:
             self.close()
         queued = False
         while True:
-            with _MUTEX, self.registry.lock(self.directory):
+            with _MUTEX, ledger.locked(self.registry), self.registry.lock(self.directory):
                 state = self.registry.read(self.directory, "state.json")
                 if state["liveness"].get("stop_requested"):
                     return False
                 if provider is None or self.stream is not None or self.try_slots(*provider):
+                    try:
+                        ledger.admit(self.registry, request, state)
+                    except ValueError as exc:
+                        self.error = str(exc)
+                        state["liveness"].update(reason=self.error, updated_at=time.time())
+                        self.registry.put(self.directory, "state.json", state)
+                        self.close()
+                        return False
                     self.provider = provider
                     state["liveness"].update(reason=None, started_at=state["liveness"].get("started_at") or time.time())
                     self.registry.put(self.directory, "state.json", state)

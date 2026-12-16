@@ -18,7 +18,7 @@ from any_agent.activity import Timeline
 from any_agent.procs import Worker
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
-from . import evidence, git, harnesses, hosts, licenses, limits, policy, policy_blocks, routing, verification
+from . import evidence, git, harnesses, hosts, ledger, licenses, limits, policy, policy_blocks, routing, verification
 from .activity import ActivitySink, redact
 from .attempt import attempt_result, model_effort
 from .environment import without_launcher_env, worker_env
@@ -68,6 +68,8 @@ def launch_spec(harness: agent.Harness, request: Request, state: Session, env: d
         raise ValueError(f"explicit model {request.requested} cannot launch as {request.harness}:{request.model}")
     extras = policy.inputs(request)
     pin = policy.brief_instruction(request.brief)
+    config = licenses.load()
+    budget = ledger.remaining(Registry(), request, config) if config else None
     return harness.launch_spec(
         agent.LaunchInputs(
             exe=exe,
@@ -79,6 +81,7 @@ def launch_spec(harness: agent.Harness, request: Request, state: Session, env: d
             env=licenses.launch_env(lane, env) if lane else env,
             auth=lane.kind if lane else "subscription",
             api_key_env=lane.env if lane else "",
+            budget_usd=float(budget) if budget is not None else None,
             session=state["liveness"]["attempt_id"],
             write=request.write,
             sandbox=request.sandbox,
@@ -122,17 +125,10 @@ def run_attempt(
     errors: list[str] = []
     hooks = agent.RunHooks(unattended=False)
     result = Session(
-        identity={"license_set": request.license_set},
+        identity={"license_set": request.license_set, "assignment": request.assignment},
         usage={},
-        liveness={"attempt_id": state["liveness"]["attempt_id"], "state": "failed"},
-        launch={
-            "harness": request.harness,
-            "model": request.model,
-            "effort": request.effort,
-            "sandbox": state["launch"].get("sandbox", ""),
-            "license_name": request.license_name,
-            "license_kind": request.license_kind,
-        },
+        liveness={**state["liveness"], "state": "failed"},
+        launch=state["launch"].copy(),
         result={"problems": [], "transcript": {"path": None, "unavailable": "run did not finish"}},
     )
 
@@ -148,7 +144,10 @@ def run_attempt(
     hooks.started, hooks.ref = started, ref
     guard = policy.Filter(read_only=not request.write, after_fact=harness.observation_only)
 
+    dispatched = False
+
     def execute() -> agent.RunOutcome:
+        nonlocal dispatched
         exe = request.exe or resolve_exe(request, env, result)
         spec = launch_spec(harness, request, state, env, exe, brief)
         if held:
@@ -156,6 +155,7 @@ def run_attempt(
         launch_env = dict(spec.env)
         env.clear()
         env.update(launch_env)
+        dispatched = True
         return agent.run(harness, spec, request.timeout, hooks, live=sink, policy=guard)
 
     def project(final: agent.AttemptResult) -> None:
@@ -177,7 +177,10 @@ def run_attempt(
 
     def persist(final: agent.AttemptResult) -> None:
         project(final)
-        registry.put(directory, "attempt-" + state["liveness"]["attempt_id"] + ".json", result)
+        if not dispatched:
+            result["liveness"].pop("admitted_at", None)
+            result["liveness"]["reserved_usd"] = 0
+        ledger.settle(registry, directory, result)
 
     final = finish(harness, execute, env, sink, guard, persist, pending)
     reconcile_attempt(registry, directory, result, final, project)
@@ -229,6 +232,26 @@ def finish(
         policy.sweep(env["DELEGATE_POLICY_ATTEMPT"])
 
 
+def handoff(result: Session) -> str:
+    """What the next fallback attempt is told: earlier work may exist, and why the previous candidate was unavailable."""
+    text = "\nPrevious unavailable or quota-limited attempt may have changed files; inspect existing work before continuing.\n"
+    outcome = result["result"].get("outcome")
+    if outcome and outcome.get("reason") == "unavailable":
+        text += redact(outcome.get("detail", ""))[:300] + "\n"
+    return text
+
+
+def refused(error: str) -> Session:
+    """The result of a session that never got a slot: stopped, or failed with the admission error."""
+    return Session(
+        identity={},
+        launch={},
+        usage={},
+        liveness={"state": "failed" if error else "stopped"},
+        result={"stops": [], "persistence_errors": [], "problems": [error] if error else []},
+    )
+
+
 def execute(directory: Path) -> None:
     registry = Registry()
     if directory != registry.path(directory.name):
@@ -250,14 +273,9 @@ def execute(directory: Path) -> None:
     with closing(limits.Slots(registry, directory)) as slots:
         while True:
             if not slots.acquire(request):
-                result = Session(
-                    identity={},
-                    launch={},
-                    usage={},
-                    liveness={"state": "stopped"},
-                    result={"stops": [], "persistence_errors": [], "problems": []},
-                )
+                result = refused(slots.error)
                 break
+            state = registry.read(directory, "state.json")
             if not request.harness_root:
                 request = replace(
                     request,
@@ -288,10 +306,7 @@ def execute(directory: Path) -> None:
                 state = registry.advance(directory, request, current)
             sink.timeline = Timeline(scope=state["liveness"]["attempt_id"] + ":", output_cap=1500)
             sink.final_text = ""
-            brief += "\nPrevious unavailable or quota-limited attempt may have changed files; inspect existing work before continuing.\n"
-            outcome = result["result"].get("outcome")
-            if outcome and outcome.get("reason") == "unavailable":
-                brief += redact(outcome.get("detail", ""))[:300] + "\n"
+            brief += handoff(result)
     publish(registry, directory, request, before, sink, attempts, result, receipt)
     if pending:
         raise pending[0]
@@ -313,7 +328,7 @@ def publish(
     problems = list(
         dict.fromkeys(
             p
-            for attempt in attempts
+            for attempt in attempts or [result]
             for p in attempt["result"].get("problems", [])
             if p not in evidence.policy_problems(attempt["result"].get("policy_findings", []))
         )

@@ -55,7 +55,14 @@ def attempt_result(final: agent.AttemptResult, guard: policy.Filter, version: st
             "problems": [f"post-processing failed: {p.error}" for p in final.problems],
             "attempt_problems": [{"stage": p.stage, "type": type(p.error).__name__, "error": str(p.error)} for p in final.problems],
         },
-        usage={"tokens": token_counts(used), "usage_incomplete": used.incomplete},
+        usage={
+            "tokens": token_counts(used),
+            "accounting": {
+                "usage_incomplete": used.incomplete,
+                "cost_usd": summary.cost,
+                "cost_source": "harness" if summary.cost is not None else "unknown",
+            },
+        },
     )
 
     if has_summary:

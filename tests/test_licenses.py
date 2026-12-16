@@ -273,7 +273,7 @@ class Launches(LicenseFixtures):
             sink.feed(Msg(text="synthetic activity " + self.secret, final=error is None))
             if error:
                 raise error
-            return agent.RunOutcome(rc=0, summary=summary or agent.Summary(rc=0, text="done", res={"ref": "saved"}))
+            return agent.RunOutcome(rc=0, summary=summary or agent.Summary(rc=0, text="done", cost=0, res={"ref": "saved"}))
 
         with (
             patch("delegate.harnesses.Adapter.ready", return_value=readiness),
@@ -327,6 +327,7 @@ class Launches(LicenseFixtures):
             self.assertEqual(self.registry.status(directory.name)["identity"]["license_set"], name)
             if name == "personal":
                 self.assertNotIn("ANTHROPIC_API_KEY", spec.env)
+                self.assertNotIn("--max-budget-usd", spec.argv)
             else:
                 self.assertEqual(spec.env["ANTHROPIC_API_KEY"], self.env[name.upper() + "_AUTH"])
             self.assertFalse(set(self.env) & {"ACME_AUTH", "BETA_AUTH", "GAMMA_AUTH"} & spec.env.keys())
@@ -385,7 +386,7 @@ class Launches(LicenseFixtures):
 
     def test_exhaustion_and_unavailability_never_launch_a_fallback(self):
         request = replace(self.request(), fallback=(routing.CATALOG["sol"], routing.CATALOG["sonnet"]))
-        _, result, specs = self.execute(request, agent.Summary(rc=1, vendor="Credit balance is too low"))
+        _, result, specs = self.execute(request, agent.Summary(rc=1, vendor="Credit balance is too low", cost=0))
         self.assertEqual(len(specs), 1)
         self.assertEqual(result["liveness"]["state"], "failed")
         self.assertEqual(len(result["result"]["attempts"]), 1)
@@ -410,9 +411,60 @@ class Launches(LicenseFixtures):
         self.assertNotIn("BETA_AUTH", inputs.env)
         self.assertEqual(spec.env["ANTHROPIC_API_KEY"], self.secret)
 
-    def test_synthetic_secret_scan_covers_activity_summaries_errors_and_artifacts(self):
+    def test_session_cap_carries_remaining_budget_across_attempts_and_resume(self):
+        object_at(self.value, "sets", "acme")["session_cap_usd"] = 5
+        self.write()
+        request = replace(self.request(), assignment="shared-session")
+        previous = self.registry.create(request)
+        row = session_record(
+            self.registry.read(previous, "state.json"),
+            admitted_at=1,
+            state="failed",
+            cost_usd=1.25,
+            cost_source="harness",
+            reserved_usd=0,
+        )
+        self.registry.put(previous, "attempt-" + row["liveness"]["attempt_id"] + ".json", row)
+        _, result, specs = self.execute(request, agent.Summary(rc=0, text="done", cost=3.75))
+        self.assertEqual(specs[0].argv[specs[0].argv.index("--max-budget-usd") + 1], "3.75")
+        self.assertEqual(result["usage"]["accounting"]["cost_usd"], 3.75)
+        self.assertEqual(result["liveness"]["state"], "failed")
+        self.assertIn("license acme session budget exhausted", json.dumps(result))
+        _, failed, specs = self.execute(request)
+        self.assertEqual(specs, [])
+        self.assertEqual(failed["liveness"]["state"], "failed")
+        self.assertIn("license acme session budget exhausted", json.dumps(failed))
+        self.assertNotIn(self.secret, json.dumps(failed))
+
+    def test_budget_failure_is_published_without_fallback_or_key_material(self):
+        object_at(self.value, "licenses", "acme")["budget_usd"] = 1
+        self.write()
         request = self.request()
-        summary = agent.Summary(rc=0, text="echo " + self.secret, vendor=self.secret, res={"nested": {"error": self.secret}})
+        _, _, specs = self.execute(request, agent.Summary(rc=0, text="done", cost=1))
+        self.assertEqual(len(specs), 1)
+        _, failed, specs = self.execute(request)
+        self.assertEqual(specs, [])
+        self.assertEqual(failed["liveness"]["state"], "failed")
+        self.assertIn("license acme budget exhausted", json.dumps(failed))
+        self.assertNotIn(self.secret, json.dumps(failed))
+
+    def test_prelaunch_failure_releases_reservation_but_executed_unknown_cost_blocks(self):
+        object_at(self.value, "licenses", "acme")["budget_usd"] = 1
+        self.write()
+        request = self.request()
+        _, _, specs = self.execute(request, readiness=(False, "offline", Readiness(state="not_ready")))
+        self.assertEqual(specs, [])
+        _, _, specs = self.execute(request, agent.Summary(rc=0, text="done", cost=None))
+        self.assertEqual(len(specs), 1)
+        _, failed, specs = self.execute(request)
+        self.assertEqual(specs, [])
+        self.assertIn("license acme cost unknown", json.dumps(failed))
+
+    def test_synthetic_secret_scan_covers_activity_summaries_errors_and_artifacts(self):
+        object_at(self.value, "licenses", "acme")["budget_usd"] = 10
+        self.write()
+        request = self.request()
+        summary = agent.Summary(rc=0, text="echo " + self.secret, vendor=self.secret, cost=0, res={"nested": {"error": self.secret}})
         directory, result, _ = self.execute(request, summary)
         self.assertNotIn(self.secret, json.dumps(result))
         for path in directory.rglob("*"):

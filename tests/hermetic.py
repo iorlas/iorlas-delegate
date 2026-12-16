@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from any_clock import Deadline, poll
+from any_clock.testing import FakeClock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))  # delegate.* in the plugin tree
 
@@ -76,6 +77,11 @@ if not getattr(sys, "_delegate_hermetic", False):
 
 
 HANG_CAP = 120  # Infrastructure guard only; behaviour is decided by events or injected timestamps.
+
+
+def frozen_time(now: float = 1000.0) -> FakeClock:
+    """A shelf clock for admission and period tests; advancing it never sleeps."""
+    return FakeClock(now)
 
 
 def wait_for[T](fn: Callable[[], T | None]) -> T:

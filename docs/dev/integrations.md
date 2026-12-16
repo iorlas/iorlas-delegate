@@ -70,8 +70,24 @@ and key presence with a placeholder, never the real key; it makes no authenticat
 selected source through `LaunchInputs.auth` and `api_key_env`. Missing keys fail with the variable name only.
 Session identity retains the set; launch retains license name and kind. The request retains the source name for binding checks.
 Resume and launch reject changed/removed bindings, including changed source names and project selection. Resolved values are
-redacted from Delegate records and activity. Budgets, periods, spending transitions, helper/keychain/directory credentials and
-isolated native profiles are deferred and rejected in this stage.
+redacted from Delegate records and activity. Spending transitions, helper/keychain/directory credentials and
+isolated native profiles remain deferred and rejected.
+
+### API spend admission (Stage 2)
+
+API licenses accept `budget_usd` and `period: {"monthly": DAY}` (UTC, days 1–31, clamped in shorter months) or
+`period: {"since": "2026-12-01T00:00:00Z"}`. Without a period, retained history counts. The root `reserve_usd` defaults to 2;
+sets accept `session_cap_usd`, passed as the remaining native invocation budget across attempts and resumes of the assignment.
+Dollar amounts must be finite and positive; subscriptions reject budgets, periods and session caps and are excluded from API accounting.
+Admission scans persisted `attempt-*.json` across every parent, deduplicates attempt IDs and sums harness costs with Decimal arithmetic
+by admission time, including failed and cancelled work. Session totals and embedded attempt copies never count again.
+Keep current-period accounting records: deleting them lowers derived spend. Corrupt evidence fails closed.
+One machine-wide admission lock, beside provider slots, protects checking settled spend plus outstanding reserves against the ceiling
+and persisting a new reservation. Queue waits hold neither that lock nor a reservation. Durable settlement replaces the reserve with
+reported cost; a measured zero remains zero. Missing costs after possible execution and uncertain/crashed attempts block API
+admission until their attempt evidence is reconciled; unresolved reserves survive period resets. Failures name the selected license,
+with no fallback. Flat reserves allow overshoot by concurrent sessions' costs above their reservations; this is not a hard billing cap.
+Use provider concurrency one for approximately one-session overshoot. Ordered spending steps and richer visibility come later.
 
 ## CLI and MCP
 
