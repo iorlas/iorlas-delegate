@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.144.0 - 2026-12-16
+
+- Split the Session record into identity, launch, liveness, result and usage parts; field-count ratchet
+
 ## 0.143.0 - 2026-12-16
 
 - Status line: activity emoji per verb; pin shelf any-agent 0.38.3

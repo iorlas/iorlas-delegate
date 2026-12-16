@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 import any_agent as agent
 from any_agent import events
+from sessions import session_record
 
 from delegate import console, evidence, policy, policy_blocks
 from delegate.process import invoke
@@ -192,15 +193,15 @@ class Evidence(unittest.TestCase):
         with patch("delegate.worker.identity", return_value=NATIVE.copy()), patch("delegate.worker.agent.run", side_effect=run):
             execute(self.directory)
         result = self.registry.read(self.directory, "result.json")
-        self.assertEqual(result["state"], "done")
-        self.assertEqual(result["problems"], ["1 of 2 commands failed", "sandbox denial"])
+        self.assertEqual(result["liveness"]["state"], "done")
+        self.assertEqual(result["result"]["problems"], ["1 of 2 commands failed", "sandbox denial"])
         row = self.registry.status(self.directory.name)
-        self.assertEqual(row["problems"], result["problems"])
-        self.assertEqual(row["tokens"], tokens)
-        self.assertEqual(row["turns"], 4)
+        self.assertEqual(row["result"]["problems"], result["result"]["problems"])
+        self.assertEqual(row["usage"]["tokens"], tokens)
+        self.assertEqual(row["result"]["turns"], 4)
         self.assertIn(" · 272k fresh + 3.1M cached in / 44k out", describe(row))
         self.assertIn(" · problems: 1 of 2 commands failed; sandbox denial", describe(row))
-        self.assertNotIn("problems:", describe(Session(row, state="running")))
+        self.assertNotIn("problems:", describe(session_record(row, state="running")))
 
     def test_unknown_and_zero_tokens(self):
         cases: list[tuple[dict[str, int | None], str]] = [
@@ -214,8 +215,8 @@ class Evidence(unittest.TestCase):
         ]
         for tokens, expected in cases:
             self.assertEqual(evidence.tokens_text(tokens), expected)
-        self.registry.finish(self.directory, {"state": "failed", "summary": {"res": {"tokens": None}}})
-        self.assertEqual(self.registry.status(self.directory.name)["tokens"], {"in": None, "cached": None, "out": None})
+        self.registry.finish(self.directory, session_record(state="failed", summary={"res": {"tokens": None}}))
+        self.assertEqual(self.registry.status(self.directory.name)["usage"]["tokens"], {"in": None, "cached": None, "out": None})
 
     def test_hook_receipts_reach_sessions_and_tasks_with_fake_agent(self):
         cases: list[tuple[bool, bool, bool, list[str]]] = [
@@ -266,7 +267,7 @@ class Evidence(unittest.TestCase):
                 with patch("delegate.worker.identity", return_value=NATIVE.copy()), patch("delegate.worker.agent.run", side_effect=run):
                     execute(directory)
                 row = self.registry.status(directory.name)
-                self.assertEqual(row["problems"], expected)
+                self.assertEqual(row["result"]["problems"], expected)
                 self.assertIn(evidence.problems_text(row), describe(row))
                 self.assertIn(evidence.problems_text(row), evidence.result_text(row))
                 receipts = directory / "policy-blocks.jsonl"
@@ -278,7 +279,7 @@ class Evidence(unittest.TestCase):
         detail = "output redirection or command substitution"
         for reason, label in evidence.STOP_LABELS.items():
             outcome: Outcome = {"reason": reason, "detail": detail, "source": "ours"}
-            self.registry.finish(self.directory, {"state": "failed", "outcome": outcome})
+            self.registry.finish(self.directory, session_record(state="failed", outcome=outcome))
             row = self.registry.status(self.directory.name)
             expected = f"{label}: {detail}"
             self.assertIn(expected, describe(row))
@@ -286,20 +287,20 @@ class Evidence(unittest.TestCase):
 
     def test_retention_boundary_order_cap_scope_and_metadata(self):
         now = 2000000
-        base: Session = {
-            "state": "done",
-            "delivered": True,
-            "harness": "claude",
-            "model": "m",
-            "parent_id": "parent",
-            "transcript": {},
-            "session_dir": "/fixture",
-            "title": "fixture",
-        }
-        rows = [Session(base, session_id=str(i), created_at=now - i) for i in range(45)]
-        boundary = Session(base, session_id="boundary", created_at=now - 7 * 86400)
-        old = Session(base, session_id="old", created_at=now - 7 * 86400 - 1)
-        other = Session(base, session_id="other", parent_id="other_parent", created_at=now + 1)
+        base: Session = session_record(
+            state="done",
+            delivered=True,
+            harness="claude",
+            model="m",
+            parent_id="parent",
+            transcript={},
+            session_dir="/fixture",
+            title="fixture",
+        )
+        rows = [session_record(base, session_id=str(i), created_at=now - i) for i in range(45)]
+        boundary = session_record(base, session_id="boundary", created_at=now - 7 * 86400)
+        old = session_record(base, session_id="old", created_at=now - 7 * 86400 - 1)
+        other = session_record(base, session_id="other", parent_id="other_parent", created_at=now + 1)
         with patch("delegate.task_status.time.time", return_value=now):
             self.assertEqual(recent([old, boundary]), ([boundary], 1))
             server = Server()
@@ -321,7 +322,7 @@ class Evidence(unittest.TestCase):
                 self.assertIn("No sessions\n+1 older; scope=all for more", server.sessions({}, [old])[1])
 
     def test_list_rows_keep_only_compact_diagnostics(self):
-        row = Session(
+        row = session_record(
             self.registry.status(self.directory.name),
             state="done",
             title="Check\n  output",
@@ -339,12 +340,12 @@ class Evidence(unittest.TestCase):
         )
         self.assertNotIn("/fixture", line)
         self.assertNotIn("second problem", line)
-        failed = Session(row, state="failed", outcome={"reason": "read_only", "detail": "long detail"})
+        failed = session_record(row, state="failed", outcome={"reason": "read_only", "detail": "long detail"})
         self.assertEqual(session_line(failed).split(" · ")[-1], "read_only")
         self.assertIn("Commands may already have executed", describe(failed))
 
     def test_repeated_failures_stay_terse_in_tool_results(self):
-        row = Session(
+        row = session_record(
             self.registry.status(self.directory.name),
             state="failed",
             title="Review changes",
@@ -355,7 +356,7 @@ class Evidence(unittest.TestCase):
             full_answer="/fixture/result.json",
             transcript={"path": "/fixture/transcript.jsonl"},
         )
-        rows = [Session(row, session_id=f"{i:032x}", created_at=row["created_at"] - i) for i in range(40)]
+        rows = [session_record(row, session_id=f"{i:032x}", created_at=row["liveness"]["created_at"] - i) for i in range(40)]
         server = Server()
         with (
             patch.object(server.web, "start"),
@@ -369,5 +370,5 @@ class Evidence(unittest.TestCase):
         self.assertEqual(len(text.splitlines()), 12)
         self.assertIn("+30 older; scope=all for more", text)
         self.assertLess(len(text), 1500)
-        for excluded in ("Commands may already have executed", "detail", "problem", "/fixture", rows[0]["session_id"]):
+        for excluded in ("Commands may already have executed", "detail", "problem", "/fixture", rows[0]["identity"]["session_id"]):
             self.assertNotIn(excluded, text)

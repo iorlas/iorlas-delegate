@@ -12,6 +12,7 @@ from unittest.mock import patch
 import hermetic  # noqa: F401
 from any_agent.command import CommandReason
 from any_agent.events import Cmd, CmdEnd
+from sessions import session_record
 
 from delegate import console, evidence, harnesses, policy, worker
 from delegate.activity import redact
@@ -84,7 +85,7 @@ class Hardening(unittest.TestCase):
 
     def test_claude_fresh_uuid_and_unchanged_resume_reference(self):
         attempt = uuid.uuid4().hex
-        state = {"attempt_id": attempt}
+        state = session_record(attempt_id=attempt)
         request = Request("claude", "", "", str(Path.home()), "/saved/brief.txt")
         for resume in (None, "original-vendor-reference"):
             harness = harnesses.ADAPTERS["claude"].make({})
@@ -99,14 +100,14 @@ class Hardening(unittest.TestCase):
             else:
                 value = spec.argv[spec.argv.index("--session-id") + 1]
                 self.assertEqual(value, str(uuid.UUID(attempt)))
-            self.assertEqual(state["attempt_id"], attempt)
+            self.assertEqual(state["liveness"]["attempt_id"], attempt)
 
     def test_codex_compaction_and_brief_pin_on_fresh_and_resume(self):
         request = Request("codex", "", "", str(Path.home()), "/saved original/brief.txt")
         for resume in (None, "saved-ref"):
             harness = harnesses.ADAPTERS["codex"].make({})
             self.addCleanup(harness.cleanup)
-            spec = worker.launch_spec(harness, replace(request, resume=resume), {"attempt_id": "a"}, {}, "codex", "task")
+            spec = worker.launch_spec(harness, replace(request, resume=resume), session_record(attempt_id="a"), {}, "codex", "task")
             setting = spec.argv.index("model_auto_compact_token_limit=250000")
             self.assertEqual(spec.argv[setting - 1], "-c")
             self.assertFalse(any("model_context_window" in arg for arg in spec.argv))

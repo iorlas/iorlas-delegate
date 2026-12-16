@@ -34,16 +34,16 @@ class Slots:
         while True:
             with _MUTEX, self.registry.lock(self.directory):
                 state = self.registry.read(self.directory, "state.json")
-                if state.get("stop_requested"):
+                if state["liveness"].get("stop_requested"):
                     return False
                 if provider is None or self.stream is not None or self.try_slots(*provider):
                     self.provider = provider
-                    state.update(reason=None, started_at=state.get("started_at") or time.time())
+                    state["liveness"].update(reason=None, started_at=state["liveness"].get("started_at") or time.time())
                     self.registry.put(self.directory, "state.json", state)
                     return True
                 if not queued:
                     name, count = provider
-                    state.update(reason=f"queued: provider {name} busy ({count} of {count})", updated_at=time.time())
+                    state["liveness"].update(reason=f"queued: provider {name} busy ({count} of {count})", updated_at=time.time())
                     self.registry.put(self.directory, "state.json", state)
                     queued = True
             time.sleep(0.1)

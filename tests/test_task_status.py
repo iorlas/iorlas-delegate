@@ -8,10 +8,11 @@ from unittest.mock import patch
 
 import hermetic  # noqa: F401
 from any_agent import events
+from sessions import session_record
 
 from delegate import console
 from delegate.activity import ActivitySink
-from delegate.records import ActivitySummary, Candidate, CurrentActivity, Record, Session, Verification
+from delegate.records import ActivitySummary, Candidate, CurrentActivity, Record, Session, Verification, updated
 from delegate.registry import Registry, Request
 from delegate.task_status import clean, duration, output_tail, task_message, verb
 
@@ -23,7 +24,7 @@ def candidate(count: int) -> Candidate:
 
 class TaskStatus(unittest.TestCase):
     def test_task_messages_cover_states_and_sanitize_titles(self):
-        row = Session(
+        row = session_record(
             session_id="abcdef0123456789",
             title="Poll cost: steps 1,3,4",
             role="think",
@@ -38,25 +39,25 @@ class TaskStatus(unittest.TestCase):
         summary = console.ActivitySummary(commands={"total": 3}, last_activity_at=110)
         prefix = "🧠 Poll cost: steps 1,3,4 · "
         cases: list[tuple[Session, str]] = [
-            ({"state": "launching"}, "launching · 2m"),
-            ({"state": "queued"}, "queued · 2m"),
-            ({"reason": "queued: provider PRIVATE busy (2 of 2)"}, "queued, provider busy 2/2 · 2m"),
+            (session_record(state="launching"), "launching · 2m"),
+            (session_record(state="queued"), "queued · 2m"),
+            (session_record(reason="queued: provider PRIVATE busy (2 of 2)"), "queued, provider busy 2/2 · 2m"),
             ({}, "💭 thinking · 2m"),
-            ({"phase": "verifying"}, "verifying · 2m"),
-            ({"state": "verifying"}, "verifying · 2m"),
-            ({"state": "unknown"}, "unknown · 2m"),
-            ({"stop_requested": True}, "stopping · 2m"),
-            ({"state": "queued", "stop_requested": True}, "stopping · 2m"),
-            ({"state": "done", "ended_at": 142}, "done · 42s"),
-            ({"state": "stopped", "ended_at": 142}, "cancelled · 42s"),
-            ({"state": "interrupted", "ended_at": 142}, "failed: worker error · 42s"),
-            ({"state": "failed", "ended_at": 142, "outcome": {"reason": "rate_limited"}}, "failed: rate limited · 42s"),
-            ({"state": "failed", "ended_at": 142, "outcome": {"reason": "/private/raw error"}}, "failed: worker error · 42s"),
+            (session_record(phase="verifying"), "verifying · 2m"),
+            (session_record(state="verifying"), "verifying · 2m"),
+            (session_record(state="unknown"), "unknown · 2m"),
+            (session_record(stop_requested=True), "stopping · 2m"),
+            (session_record(state="queued", stop_requested=True), "stopping · 2m"),
+            (session_record(state="done", ended_at=142), "done · 42s"),
+            (session_record(state="stopped", ended_at=142), "cancelled · 42s"),
+            (session_record(state="interrupted", ended_at=142), "failed: worker error · 42s"),
+            (session_record(state="failed", ended_at=142, outcome={"reason": "rate_limited"}), "failed: rate limited · 42s"),
+            (session_record(state="failed", ended_at=142, outcome={"reason": "/private/raw error"}), "failed: worker error · 42s"),
         ]
         for changes, expected in cases:
             with self.subTest(changes=changes), patch("delegate.task_status.is_stuck", return_value=False):
                 changed = row.copy()
-                changed.update(changes)
+                changed = updated(changed, **changes)
                 self.assertEqual(
                     task_message(changed, summary, 220),
                     ({"💭": "▶", "done": "✅", "cancelled": "⏹", "failed:": "❌", "stopping": "⏹"}.get(expected.split()[0], "⏳"))
@@ -74,14 +75,14 @@ class TaskStatus(unittest.TestCase):
             ("調査 🚀 café", "調査 🚀 café"),
             ("", "abcdef01"),
         ):
-            message = task_message(Session(row, title=title), summary, 220)
+            message = task_message(session_record(row, title=title), summary, 220)
             self.assertEqual(message, "▶ 🧠 " + expected + " · 💭 thinking · 2m · 3 cmds · sol")
-        self.assertTrue(task_message(Session(row, actual_model="gpt-6-luna"), summary, 220).endswith(" · luna"))
-        long = task_message(Session(row, title="x" * 200, model="custom-" * 20), summary, 220)
+        self.assertTrue(task_message(session_record(row, actual_model="gpt-6-luna"), summary, 220).endswith(" · luna"))
+        long = task_message(session_record(row, title="x" * 200, model="custom-" * 20), summary, 220)
         self.assertLessEqual(len(long), 120)
         self.assertIn("💭 thinking · 2m · 3 cmds · ", long)
         self.assertEqual(
-            task_message(Session(row, state="done", ended_at=142), summary, 9999), "✅ " + prefix + "done · 42s · 3 cmds · sol"
+            task_message(session_record(row, state="done", ended_at=142), summary, 9999), "✅ " + prefix + "done · 42s · 3 cmds · sol"
         )
 
     def fixture(self):
@@ -89,7 +90,7 @@ class TaskStatus(unittest.TestCase):
         brief.write_text("Fix \x1b[31mstatus\x1b[0m api_key=synthetic-secret\nsecond line")
         registry = Registry("status-test")
         directory = registry.create(Request("codex", "model", "high", str(Path.home()), str(brief), role="think"))
-        registry.update(directory, state="running", started_at=100)
+        registry.update(directory, **session_record(state="running", started_at=100))
         return registry, directory
 
     def test_events_supply_cached_command_and_latest_message_tail(self):
@@ -115,13 +116,13 @@ class TaskStatus(unittest.TestCase):
 
     def test_terminal_uses_result_tail_and_cancel_excludes_prose(self):
         registry, directory = self.fixture()
-        registry.finish(directory, {"state": "done", "summary": {"text": "head\nlast one\n\nlast two\nlast three"}})
+        registry.finish(directory, session_record(state="done", summary={"text": "head\nlast one\n\nlast two\nlast three"}))
         row = registry.status(directory.name)
         summary = console.ActivitySummary(output_tail=["stale activity"])
         self.assertEqual(task_message(row, summary, 220).split(" ┃ ")[-1], "→ head")
         for state, stop in (("stopped", False), ("running", True)):
             with self.subTest(state=state):
-                cancelled = Session(row, state=state, stop_requested=stop)
+                cancelled = session_record(row, state=state, stop_requested=stop)
                 message = task_message(cancelled, summary, 220)
                 self.assertNotIn("→", message)
                 self.assertNotIn("last one", message)
@@ -130,15 +131,15 @@ class TaskStatus(unittest.TestCase):
     def test_caps_cleaning_urls_and_legacy_rows(self):
         registry, directory = self.fixture()
         row = registry.status(directory.name)
-        row.update(title="T" * 200, model="M" * 200, brief_preview="B" * 200)
+        row = session_record(row, title="T" * 200, model="M" * 200, brief_preview="B" * 200)
         summary = ActivitySummary(
             current=CurrentActivity(kind="command", name="", text="/bin/pytest " + "a" * 200, at=100), output_tail=["x" * 200]
         )
         with patch("delegate.task_status.is_stuck", return_value=False):
             message = task_message(row, summary, 220)
             legacy = row.copy()
-            legacy.pop("brief_preview")
-            legacy.pop("answer_preview", None)
+            legacy["identity"].pop("brief_preview")
+            legacy["result"].pop("answer_preview", None)
             self.assertNotIn("┃", task_message(legacy, {}, 220))
         parts = message.split(" ┃ ")
         self.assertLessEqual(len(message), 300)
@@ -149,7 +150,7 @@ class TaskStatus(unittest.TestCase):
         self.assertEqual(output_tail("api_\x1b[31mkey=synthetic-secret"), ["api_key=[REDACTED]"])
 
     def test_open_activity_and_duration(self):
-        row = Session(
+        row = session_record(
             session_id="abc",
             title="Fix",
             role="build",
@@ -246,7 +247,7 @@ class TaskStatus(unittest.TestCase):
 
     def test_done_receipt_tokens_and_markdown_first_line(self):
         receipt = Verification(disposition="accepted", candidate=candidate(4))
-        row = Session(
+        row = session_record(
             session_id="abc",
             title="Fix login flake",
             role="build",
@@ -265,11 +266,11 @@ class TaskStatus(unittest.TestCase):
             task_message(row, summary, 9999),
             "✅ 🔨 Fix login flake · done · 9m · 31 cmds, 2 failed · gate accepted, 4 files · 1.2M in/18k out · sol ┃ → Root cause: race",
         )
-        row["verification"] = receipt | {"disposition": "rejected"}
+        row["result"]["verification"] = receipt | {"disposition": "rejected"}
         self.assertTrue(task_message(row, summary, 9999).startswith("⚠️"))
-        self.assertTrue(task_message(Session(row, role="think"), summary, 9999).startswith("✅ 🧠"))
-        self.assertNotIn("gate ", task_message(Session(row, role="think"), summary, 9999))
-        self.assertIn("failed: timed out", task_message(Session(row, state="failed", outcome={"reason": "hung"}), summary, 9999))
+        self.assertTrue(task_message(session_record(row, role="think"), summary, 9999).startswith("✅ 🧠"))
+        self.assertNotIn("gate ", task_message(session_record(row, role="think"), summary, 9999))
+        self.assertIn("failed: timed out", task_message(session_record(row, state="failed", outcome={"reason": "hung"}), summary, 9999))
 
     def test_latest_per_scoped_id_keeps_only_open_activity(self):
         _, directory = self.fixture()
@@ -304,7 +305,7 @@ class TaskStatus(unittest.TestCase):
             (False, True),
             (0, 40, 500),
         ):
-            row = Session(
+            row = session_record(
                 session_id="abc",
                 state=state,
                 role=role,

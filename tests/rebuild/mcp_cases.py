@@ -19,6 +19,7 @@ from uuid import UUID
 import any_agent as agent
 from any_agent.readiness import Readiness
 from hermetic import HANG_CAP, wait_for
+from sessions import session_record
 from stream_proc import ProcessObservation
 from verb_cli.testing import assert_help_tree
 
@@ -73,11 +74,11 @@ class MCP(unittest.TestCase):
     def create(self, parent: str = "parent_a", state: str = "done", title: str = "session"):
         registry = Registry(parent)
         directory = registry.create(Request("claude", "model", "high", str(self.home), str(self.brief), title=title, role="think"))
-        registry.update(directory, vendor_ref="vendor-1", launcher=None)
+        registry.update(directory, **session_record(vendor_ref="vendor-1", launcher=None))
         if state in ("done", "failed", "stopped"):
-            registry.finish(directory, {"state": state})
+            registry.finish(directory, session_record(state=state))
         else:
-            registry.update(directory, state=state)
+            registry.update(directory, **session_record(state=state))
         return registry, directory
 
     def spawn_fixture(self, request: Request) -> str:
@@ -183,7 +184,7 @@ class MCP(unittest.TestCase):
                 denied = response(self.server, {"method": method, "params": {"taskId": directory.name, "_meta": meta}})
                 needs = {"requiredCapabilities": {"extensions": {TASKS: NONE}}}
                 self.assertEqual(denied, {"error": {"code": -32021, "message": "Missing required client capability", "data": needs}})
-        self.assertEqual(self.registry.status(directory.name)["state"], "running")
+        self.assertEqual(self.registry.status(directory.name)["liveness"]["state"], "running")
 
     def test_task_terminal_results_survive_restart_and_owner_change(self):
         scoped, directory = self.create("parent_b", state="running")
@@ -196,16 +197,16 @@ class MCP(unittest.TestCase):
             ("interrupted", "completed"),
         ):
             if state in ("launching", "unknown"):
-                scoped.update(directory, state=state, reason="queued: provider busy")
+                scoped.update(directory, **session_record(state=state, reason="queued: provider busy"))
             else:
                 scoped.finish(
                     directory,
-                    {
-                        "state": state,
-                        "summary": {"text": "ANSWER " * 800},
-                        "outcome": {"reason": "hung", "detail": "failure text"},
-                        "transcript": {"path": "/x/t.jsonl"},
-                    },
+                    session_record(
+                        state=state,
+                        summary={"text": "ANSWER " * 800},
+                        outcome={"reason": "hung", "detail": "failure text"},
+                        transcript={"path": "/x/t.jsonl"},
+                    ),
                 )
             task = Server().handle({"method": "tasks/get", "params": {"taskId": directory.name, "_meta": TASK_META}})
             self.assertEqual(task["status"], status)
@@ -236,21 +237,21 @@ class MCP(unittest.TestCase):
         for state in ("done", "failed", "stopped", "interrupted"):
             with self.subTest(state=state):
                 scoped, directory = self.create(state="running")
-                scoped.finish(directory, {"state": state, "summary": {"text": "durable answer"}})
-                scoped.update(directory, created_at=1)
+                scoped.finish(directory, session_record(state=state, summary={"text": "durable answer"}))
+                scoped.update(directory, **session_record(created_at=1))
                 marker = (directory / "result.json").read_bytes()
                 restarted = Server()
                 with patch.object(restarted.web, "start", return_value=""):
                     listing = restarted.call("sessions", {})["content"][0]["text"]
                 self.assertIn(directory.name[:8], listing)
                 self.assertIn("outstanding", listing)
-                self.assertFalse(scoped.status(directory.name)["delivered"])
+                self.assertFalse(scoped.status(directory.name)["liveness"]["delivered"])
                 self.assertFalse(console.Data(scoped).row(scoped.status(directory.name))["delivered"])
                 self.assertNotIn("result", restarted.task(directory.name, creating=True))
-                self.assertFalse(scoped.status(directory.name)["delivered"])
+                self.assertFalse(scoped.status(directory.name)["liveness"]["delivered"])
                 request: Record = {"method": "tasks/get", "params": {"taskId": directory.name, "_meta": TASK_META}}
                 lost = restarted.handle(request)  # discard this response, then restart again
-                self.assertTrue(scoped.status(directory.name)["delivered"])
+                self.assertTrue(scoped.status(directory.name)["liveness"]["delivered"])
                 self.assertEqual(Server().handle(request), lost)
                 self.assertIn("durable answer", json.dumps(lost))
                 self.assertEqual((directory / "result.json").read_bytes(), marker)
@@ -260,26 +261,26 @@ class MCP(unittest.TestCase):
         scoped, directory = self.create(state="done")
         self.assertEqual(len(scoped.recent(0)[0]), 1)
         state = scoped.read(directory, "state.json")
-        state.pop("delivered")
+        state["liveness"].pop("delivered")
         scoped.put(directory, "state.json", state)
         row = scoped.status(directory.name)
-        self.assertTrue(row["delivered"])
+        self.assertTrue(row["liveness"]["delivered"])
         self.assertTrue(console.Data(scoped).row(row)["delivered"])
         self.assertEqual(scoped.recent(0), ([], 1))
         self.assertNotIn("delivered", scoped.read(directory, "state.json"))
 
     def test_only_terminal_single_session_read_acknowledges(self):
         scoped, directory = self.create(state="running")
-        self.assertIs(scoped.read(directory, "state.json")["delivered"], False)
+        self.assertIs(scoped.read(directory, "state.json")["liveness"]["delivered"], False)
         self.server.call("sessions", {"session": directory.name})
-        self.assertFalse(scoped.status(directory.name)["delivered"])
-        scoped.finish(directory, {"state": "done", "summary": {"text": "answer"}})
+        self.assertFalse(scoped.status(directory.name)["liveness"]["delivered"])
+        scoped.finish(directory, session_record(state="done", summary={"text": "answer"}))
         self.server.cancel(directory.name)
-        self.assertFalse(scoped.status(directory.name)["delivered"])
+        self.assertFalse(scoped.status(directory.name)["liveness"]["delivered"])
         first = self.server.call("sessions", {"session": directory.name})
         self.assertFalse(first["isError"])
         self.assertIn("answer", first["content"][0]["text"])
-        self.assertTrue(scoped.status(directory.name)["delivered"])
+        self.assertTrue(scoped.status(directory.name)["liveness"]["delivered"])
         self.assertEqual(self.server.call("sessions", {"session": directory.name}), first)
 
     def test_task_cancel_uses_stop_and_resume_creates_a_new_task(self):
@@ -288,7 +289,7 @@ class MCP(unittest.TestCase):
             cancelled = self.server.handle({"method": "tasks/cancel", "params": {"taskId": directory.name, "_meta": TASK_META}})
             stop.assert_called_once_with(directory.name)
         self.assertEqual(cancelled, {"resultType": "complete"})
-        self.registry.finish(directory, {"state": "done", "vendor_ref": "vendor-1"})
+        self.registry.finish(directory, session_record(state="done", vendor_ref="vendor-1"))
         with patch("delegate.worker.spawn", side_effect=self.spawn_fixture):
             task = self.server.handle(
                 {"method": "tools/call", "params": {"name": "resume", "arguments": {"session": directory.name}, "_meta": TASK_META}}
@@ -305,7 +306,7 @@ class MCP(unittest.TestCase):
                 {"resultType": "complete"},
             )
             stop.assert_not_called()
-        self.assertEqual(self.registry.status(directory.name)["state"], "done")
+        self.assertEqual(self.registry.status(directory.name)["liveness"]["state"], "done")
 
     def test_task_polls_reuse_activity_summary(self):
         _, directory = self.create(state="running")
@@ -323,7 +324,7 @@ class MCP(unittest.TestCase):
             with self.subTest(role=role):
                 registry = Registry("parent_a")
                 first = registry.create(Request("claude", "model", "high", str(self.home), str(self.brief), role=role))
-                registry.update(first, vendor_ref="vendor-1", launcher=None, state="interrupted")
+                registry.update(first, **session_record(vendor_ref="vendor-1", launcher=None, state="interrupted"))
                 ids, previous = [first.name], first
                 for _ in range(2):
                     with patch("delegate.worker.spawn", side_effect=self.spawn_fixture):
@@ -332,22 +333,21 @@ class MCP(unittest.TestCase):
                             {"method": "tools/call", "params": {"name": "resume", "arguments": arguments, "_meta": TASK_META}}
                         )
                     previous = registry.path(task["taskId"])
-                    registry.update(previous, state="interrupted", launcher=None)
+                    registry.update(previous, **session_record(state="interrupted", launcher=None))
                     ids.append(previous.name)
                     self.assertEqual(task["assignmentId"], first.name)
                 self.assertEqual(len(set(ids)), 3)
                 for name in ids:
-                    self.assertEqual(registry.status(name)["assignment"], first.name)
-                    self.assertEqual(registry.status(name)["vendor_ref"], "vendor-1")
+                    self.assertEqual(registry.status(name)["identity"]["assignment"], first.name)
+                    self.assertEqual(registry.status(name)["result"]["vendor_ref"], "vendor-1")
                     self.assertEqual(self.server.task(name)["assignmentId"], first.name)
 
     def test_owner_label_and_notice(self):
-        row = {"owner": "", "host": "Codex", "cwd": "/x/repo", "parent_id": "abcdef123"}
+        row = session_record(owner="", host="Codex", cwd="/x/repo", parent_id="abcdef123")
         self.assertEqual(owner_label(row), "Codex · repo · abcdef")
-        self.assertEqual(owner_label(Session(row, owner="My session")), "My session")
-        env = patch.dict("os.environ", {"DELEGATE_NOTIFY": "1"})
-        with patch("delegate.worker.invoke") as run, env, patch("sys.platform", "darwin"):
-            worker.notify(Session(row, state="done", session_id="s" * 32, title='a"b'))
+        self.assertEqual(owner_label(session_record(row, owner="My session")), "My session")
+        with patch("delegate.worker.invoke") as run, patch.dict("os.environ", {"DELEGATE_NOTIFY": "1"}), patch("sys.platform", "darwin"):
+            worker.notify(session_record(row, state="done", session_id="s" * 32, title='a"b'))
         self.assertIn("done · Codex · repo · abcdef", run.call_args.args[1][2])
 
     def test_read_only_recovery_is_identical_in_describe_and_task(self):
@@ -355,12 +355,12 @@ class MCP(unittest.TestCase):
         detail = "output redirection or command substitution"
         self.registry.finish(
             directory,
-            {
-                "state": "failed",
-                "outcome": {"reason": "read_only", "detail": detail},
-                "problems": ["partial work possible"],
-                "summary": {"text": "partial answer"},
-            },
+            session_record(
+                state="failed",
+                outcome={"reason": "read_only", "detail": detail},
+                problems=["partial work possible"],
+                summary={"text": "partial answer"},
+            ),
         )
         recovery = (
             f"Read-only policy stopped this run: {detail}. Commands may already have executed. "
@@ -376,7 +376,7 @@ class MCP(unittest.TestCase):
     def test_full_answer_path_is_only_shown_for_long_done_answers(self):
         _, directory = self.create()
         for state, length in (("done", 4000), ("done", 4001), ("failed", 4001)):
-            self.registry.finish(directory, {"state": state, "summary": {"text": "x" * length}})
+            self.registry.finish(directory, session_record(state=state, summary={"text": "x" * length}))
             self.assertEqual("full answer: " in describe(self.registry.status(directory.name)), state == "done" and length > 4000)
 
     def test_models_scope_lists_the_catalog_and_descriptions_stay_small(self):
@@ -435,7 +435,7 @@ class MCP(unittest.TestCase):
         self.assertFalse(result["isError"])
         signal.assert_not_called()
         scoped = Registry("parent_b")
-        self.assertTrue(scoped.read(b, "state.json")["stop_requested"])
+        self.assertTrue(scoped.read(b, "state.json")["liveness"]["stop_requested"])
 
     def test_run_explicit_inputs_and_temporary_brief(self):
         captured = []
@@ -484,7 +484,7 @@ class MCP(unittest.TestCase):
         for kind, refused in (("matching", True), ("unknown", True), ("gone", False)):
             with self.subTest(kind=kind):
                 registry, directory = self.create(state="done")
-                registry.update(directory, supervisor=NATIVE)
+                registry.update(directory, **session_record(supervisor=NATIVE))
                 with (
                     patch("delegate.worker.spawn", side_effect=self.spawn_fixture) as launch,
                     patch("delegate.server.observation", return_value=kind),
@@ -544,7 +544,7 @@ class MCP(unittest.TestCase):
     def test_resume_refuses_surviving_worker_after_supervisor_dies(self):
         registry, directory = self.create(state="running")
         survivor: ProcessIdentity = {**NATIVE, "pid": NATIVE["pid"] + 1}
-        registry.update(directory, supervisor=NATIVE, worker=survivor, dead_since=0)
+        registry.update(directory, **session_record(supervisor=NATIVE, worker=survivor, dead_since=0))
 
         def observe(raw: ProcessIdentity | None) -> str:
             return "matching" if raw == survivor else "gone"
@@ -554,7 +554,7 @@ class MCP(unittest.TestCase):
             patch("delegate.server.observation", side_effect=observe),
             patch.object(self.server, "launch") as launch,
         ):
-            self.assertEqual(registry.status(directory.name)["state"], "interrupted")
+            self.assertEqual(registry.status(directory.name)["liveness"]["state"], "interrupted")
             result = self.server.call("resume", {"session": directory.name})
         self.assertTrue(result["isError"])
         self.assertIn("worker still active or identity unknown", result["content"][0]["text"])
@@ -562,7 +562,7 @@ class MCP(unittest.TestCase):
 
     def test_resume_retains_reference_and_rejects_active_duplicate(self):
         scoped, directory = self.create("parent_b", "interrupted")
-        saved = scoped.read(directory, "request.json")
+        saved = json.loads(scoped.file(directory, "request.json").read_text())
         scoped.put(directory, "request.json", dict(saved, owner="Previous conversation", fallback=[["codex", "other-model"]]))
 
         def launch_fixture(request: Request, text: str) -> str:
@@ -598,13 +598,13 @@ class MCP(unittest.TestCase):
         self.assertTrue(second["isError"])
         self.assertEqual(launching.call_count, 1)
         new_id = first["_meta"]["delegate/files"][0]["session"]
-        self.assertEqual(self.registry.read(self.registry.path(new_id), "state.json")["vendor_ref"], "vendor-1")
+        self.assertEqual(self.registry.read(self.registry.path(new_id), "state.json")["result"]["vendor_ref"], "vendor-1")
 
     def test_resume_refuses_a_duplicate_created_after_the_snapshot(self):
         scoped, original = self.create(state="interrupted")
         rows = self.registry.list_all()
         _, active = self.create(state="running")
-        scoped.update(original, resumed_by=active.name)
+        scoped.update(original, **session_record(resumed_by=active.name))
         with patch.object(self.server, "launch") as launch:
             with self.assertRaisesRegex(ValueError, "previous resume is still active or unknown"):
                 self.server.resume({"session": original.name}, rows)
@@ -620,7 +620,7 @@ class MCP(unittest.TestCase):
         def spec(inputs: agent.LaunchInputs):
             seen.append(original(inputs))
             self.assertEqual(inputs.resume, "saved-vendor")
-            self.assertEqual(inputs.session, self.registry.read(directory, "state.json")["attempt_id"])
+            self.assertEqual(inputs.session, self.registry.read(directory, "state.json")["liveness"]["attempt_id"])
             self.assertIsInstance(inputs.access_policy, agent.ClaudeAccess)
             self.assertEqual(inputs.read_roots, (str(directory),))
             return seen[-1]
@@ -659,7 +659,7 @@ class MCP(unittest.TestCase):
         directory = self.registry.path(files[0]["session"])
         transcript = directory / "transcript.jsonl"
         transcript.write_text("vendor transcript")
-        self.registry.finish(directory, {"state": "done", "transcript": {"path": str(transcript), "unavailable": None}})
+        self.registry.finish(directory, session_record(state="done", transcript={"path": str(transcript), "unavailable": None}))
         result = self.server.call("sessions", {})
         self.assertNotIn(str(transcript), result["content"][0]["text"])
         self.assertEqual(result["_meta"]["delegate/files"][0]["transcript"]["path"], str(transcript))
@@ -828,17 +828,17 @@ with patch('delegate.registry.identity',return_value={NATIVE!r}), patch('delegat
                 ]
             )
             self.assertEqual((code, error), (0, ""))
-            selected = self.registry.list_all()[0]["session_id"]
+            selected = self.registry.list_all()[0]["identity"]["session_id"]
             self.assertIn(selected, output)
             self.assertIn(self.server.web.url + "#" + selected, output)
             self.assertEqual(Path(self.registry.request(self.registry.path(selected)).brief).read_text(), self.brief.read_text())
             self.assertEqual(routed.call_args.args[0]["owner"], "Denis")
             self.assertEqual(routed.call_args.args[0]["title"], "task")
             self.assertEqual(routed.call_args.args[0]["model"], "claude:model")
-            self.registry.finish(self.registry.path(selected), {"state": "done", "vendor_ref": "native", "launcher": None})
+            self.registry.finish(self.registry.path(selected), session_record(state="done", vendor_ref="native", launcher=None))
             code, resumed, error = self.cli(["resume", selected[:8], "--brief", "continue"])
             self.assertEqual((code, error), (0, ""))
-            new = self.registry.read(self.registry.path(selected), "state.json")["resumed_by"]
+            new = self.registry.read(self.registry.path(selected), "state.json")["liveness"]["resumed_by"]
             self.assertIn(self.server.web.url + "#" + new, resumed)
             self.assertEqual(self.registry.request(self.registry.path(new)).resume, "native")
 

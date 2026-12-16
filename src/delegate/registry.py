@@ -14,7 +14,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Unpack, cast
 
-from any_agent import Summary, Usage, sum_usage
+from any_agent import Usage
 from app_dirs import data_dir
 from atomic_io import atomic_write_json, atomic_write_text
 from process_lock import ProcessLock
@@ -22,7 +22,8 @@ from stream_proc import OwnedProcess, inspect_process, observe_owned
 
 from . import harnesses, hosts
 from .jsonl import complete_records
-from .records import ProcessIdentity, Record, Session, Tokens, verification_record
+from .records import ProcessIdentity, Record, Session, SessionIdentity, SessionLaunch, updated, verification_record
+from .usage import token_counts, total_usage, usage
 
 State = Literal["launching", "running", "done", "failed", "stopped", "interrupted", "unknown"]
 TERMINAL = ("done", "failed", "stopped", "interrupted")  # nothing more will happen; `unknown` is neither terminal nor active
@@ -35,39 +36,24 @@ COMPONENT = re.compile(r"[A-Za-z0-9_-]{1,160}")
 
 def owner_label(row: Session) -> str:
     """The owning session as a person reads it: the name the caller gave, else host, folder and short id."""
-    return row.get("owner") or f"{row.get('host') or 'Unknown'} · {Path(row.get('cwd') or '.').name} · {str(row['parent_id'])[:6]}"
-
-
-def usage(result: Session) -> Usage | None:
-    """Read persisted invocation counts; cumulative thread totals are never session usage."""
-    return Summary(
-        res={"tokens": result["tokens"], "usage_incomplete": result.get("usage_incomplete")}
-        if "tokens" in result
-        else result.get("summary", {}).get("res", {})
-    ).usage()
-
-
-def token_counts(used: Usage) -> Tokens:
-    counts = {"in": used.input, "cached": used.cached, "out": used.output}
-    return counts | {"reasoning": used.reasoning} if used.reasoning is not None else counts  # reasoning is part of out; absent = unreported
-
-
-def total_usage(result: Session) -> Usage:
-    return sum_usage(usage(attempt) for attempt in result.get("attempts") or [result])
+    info = row["identity"]
+    return info.get("owner") or f"{info.get('host') or 'Unknown'} · {Path(info.get('cwd') or '.').name} · {info['parent_id'][:6]}"
 
 
 def attempt_rows(result: Session) -> Records:
     return [
-        {
-            "harness": a.get("harness", ""),
-            "sandbox": a.get("sandbox", ""),
-            "model": a.get("actual_model") or a.get("model") or "default",
-            "state": a.get("state", ""),
-            "reason": (a.get("outcome") or {}).get("reason"),
-            "tokens": token_counts(usage(a) or Usage()),
-            "usage_incomplete": (usage(a) or Usage()).incomplete,
-        }
-        for a in result.get("attempts", [])
+        Session(
+            identity={},
+            launch={
+                "harness": a["launch"].get("harness", ""),
+                "sandbox": a["launch"].get("sandbox", ""),
+                "model": a["result"].get("actual_model") or a["launch"].get("model") or "default",
+            },
+            liveness={"state": a["liveness"].get("state", ""), "reason": (a["result"].get("outcome") or {}).get("reason")},
+            result={},
+            usage={"tokens": token_counts(usage(a) or Usage()), "usage_incomplete": (usage(a) or Usage()).incomplete},
+        )
+        for a in result["result"].get("attempts", [])
     ]
 
 
@@ -120,7 +106,10 @@ def observation(raw: ProcessIdentity | None) -> str:
 
 @lru_cache(maxsize=1024)
 def delivery_state(path: Path, signature: tuple[int, int]) -> bool:
-    return bool(json.loads(path.read_text()).get("delivered", True))
+    raw = json.loads(path.read_text())
+    if not isinstance(raw, dict) or not isinstance(raw.get("liveness"), dict):
+        raise ValueError("unsupported session format: expected nested parts")
+    return bool(raw["liveness"].get("delivered", True))
 
 
 class Registry:
@@ -147,7 +136,14 @@ class Registry:
         return self.safe(directory / name)
 
     def read(self, directory: Path, name: str) -> Session:
-        return cast(Session, json.loads(self.file(directory, name).read_text()))
+        raw = json.loads(self.file(directory, name).read_text())
+        if (
+            not isinstance(raw, dict)
+            or set(raw) != {"identity", "launch", "liveness", "result", "usage"}
+            or not all(isinstance(part, dict) for part in raw.values())
+        ):
+            raise ValueError("unsupported session format: expected nested parts")
+        return cast(Session, raw)
 
     def request(self, directory: Path) -> Request:
         return Request(**json.loads(self.file(directory, "request.json").read_text()))
@@ -171,40 +167,72 @@ class Registry:
         raw = asdict(request) | {"cwd": str(Path(request.cwd).resolve()), "brief": str(brief)}
         raw["assignment"] = request.assignment or directory.name
         self.put(directory, "request.json", raw)
-        self.put(
-            directory,
-            "state.json",
-            {
-                "brief_preview": text.splitlines()[0] if text else "",
+        state = Session(
+            identity=cast(SessionIdentity, {k: raw[k] for k in SessionIdentity.__annotations__ if k in raw})
+            | {
                 "session_id": directory.name,
-                "attempt_id": uuid.uuid4().hex,
                 "parent_id": self.parent,
-                "host_session_id": (host.host_session_id if (host := hosts.detect(os.environ)) else None),
                 "host": self.host,
+                "host_session_id": (host.host_session_id if (host := hosts.detect(os.environ)) else None),
+                "brief_preview": text.splitlines()[0] if text else "",
+            },
+            launch=cast(SessionLaunch, {k: raw[k] for k in SessionLaunch.__annotations__ if k in raw})
+            | {
+                "sandbox": harnesses.ADAPTERS[request.harness].access(request.write, request.sandbox)[1],
+                "requested_model": request.model,
+                "requested_effort": request.effort,
+            },
+            liveness={
+                "attempt_id": uuid.uuid4().hex,
                 "state": "launching",
                 "delivered": False,
-                "sandbox": harnesses.ADAPTERS[request.harness].access(request.write, request.sandbox)[1],
                 "created_at": time.time(),
                 "started_at": None,
                 "ended_at": None,
                 "updated_at": time.time(),
-                "requested_model": request.model,
-                "requested_effort": request.effort,
-                "actual_model": "",
-                "actual_effort": "",
-                "vendor_ref": request.resume,
                 "launcher": identity(os.getpid()),
             },
+            result={"actual_model": "", "actual_effort": "", "vendor_ref": request.resume},
+            usage={},
         )
+        self.put(directory, "state.json", state)
         return directory
 
     def update(self, directory: Path, **fields: Unpack[Session]) -> Session:
         with _MUTEX, self.lock(directory):
             state = self.read(directory, "state.json")
-            state.update(fields)
-            state["updated_at"] = time.time()
+            state = updated(state, **fields)
+            state["liveness"]["updated_at"] = time.time()
             self.put(directory, "state.json", state)
             return state
+
+    def register_worker(self, directory: Path, process: ProcessIdentity, ref: str | None) -> None:
+        with _MUTEX, self.lock(directory):
+            state = self.read(directory, "state.json")
+            if state["liveness"].get("stop_requested"):
+                raise RuntimeError("stop requested before registration")
+            state["liveness"].update(worker=process, state="running", updated_at=time.time())
+            state["result"]["vendor_ref"] = ref or state["result"]["vendor_ref"]
+            self.put(directory, "state.json", state)
+
+    def advance(self, directory: Path, request: Request, current: Session) -> Session:
+        state = updated(
+            current,
+            liveness={"attempt_id": uuid.uuid4().hex, "worker": None, "state": "launching"},
+            result={"vendor_ref": None},
+            launch={
+                "harness": request.harness,
+                "model": request.model,
+                "effort": request.effort,
+                "sandbox": harnesses.ADAPTERS[request.harness].access(request.write, request.sandbox)[1],
+                "requested_model": request.model,
+                "requested_effort": request.effort,
+                "fallback": [list(pair) for pair in request.fallback],
+            },
+        )
+        self.put(directory, "request.json", asdict(request))
+        self.put(directory, "state.json", state)
+        return state
 
     def status(self, session: str) -> Session:
         directory = self.path(session)
@@ -216,74 +244,79 @@ class Registry:
         if result is None:
             with _MUTEX, self.lock(directory):
                 state = self.read(directory, "state.json")
-                result = self.read(directory, "result.json") if result_path.exists() else {}
-                if not result:
+                result = self.read(directory, "result.json") if result_path.exists() else None
+                if result is None:
                     self.reconcile(directory, state)
         else:
             state = self.read(directory, "state.json")
         if result:
-            state["state"] = result["state"]
-        request = self.read(directory, "request.json")
-        return (
-            request
-            | state
+            state["liveness"]["state"] = result["liveness"]["state"]
+        result = result or Session(identity={}, launch={}, liveness={}, result={}, usage={})
+        return Session(
+            identity=state["identity"] | {"session_dir": str(directory)},
+            launch=state["launch"],
+            liveness=state["liveness"]
             | {
-                "session_dir": str(directory),
-                "delivered": bool(state.get("delivered", True)),
-                "transcript": result.get("transcript", {"path": None, "unavailable": "no result recorded"}),
-                "problems": result.get("problems", []),
-                "verification": verification_record(result.get("verification")),
-                "answer_preview": (result.get("summary", {}).get("text") or "")[:300],
-                "outcome": result.get("outcome"),
-                "harness_version": result.get("harness_version", ""),
-                "harness_update": result.get("harness_update"),
-                "full_answer": str(result_path) if len(result.get("summary", {}).get("text") or "") > ANSWER else None,
-                "tokens": result.get("tokens") or token_counts(total_usage(result)),
-                "usage_incomplete": result.get("usage_incomplete"),
+                "delivered": bool(state["liveness"].get("delivered", True)),
+            },
+            result=state["result"]
+            | {
+                "transcript": result["result"].get("transcript", {"path": None, "unavailable": "no result recorded"}),
+                "problems": result["result"].get("problems", []),
+                "verification": verification_record(result["result"].get("verification")),
+                "answer_preview": (result["result"].get("summary", {}).get("text") or "")[:300],
+                "outcome": result["result"].get("outcome"),
+                "harness_version": result["result"].get("harness_version", ""),
+                "harness_update": result["result"].get("harness_update"),
+                "full_answer": str(result_path) if len(result["result"].get("summary", {}).get("text") or "") > ANSWER else None,
                 "attempts": attempt_rows(result),
-                "turns": result.get("summary", {}).get("res", {}).get("turns"),
-            }
+                "turns": result["result"].get("summary", {}).get("res", {}).get("turns"),
+            },
+            usage={
+                "tokens": result["usage"].get("tokens") or token_counts(total_usage(result)),
+                "usage_incomplete": result["usage"].get("usage_incomplete"),
+            },
         )
 
     def acknowledge(self, directory: Path) -> None:
         """A terminal parent read is durable; result.json remains immutable and replayable."""
         with _MUTEX, self.lock(directory):
             state = self.read(directory, "state.json")
-            if not state.get("delivered"):
-                state["delivered"] = True
+            if not state["liveness"].get("delivered"):
+                state["liveness"]["delivered"] = True
                 self.put(directory, "state.json", state)
 
     def reconcile(self, directory: Path, state: Session) -> None:
         """Called under the state lock. Absence differs from an unreadable identity."""
-        if state["state"] == "interrupted":
+        if state["liveness"]["state"] == "interrupted":
             return
-        before = state.copy()
-        identities = [state.get("supervisor") or state.get("launcher")]
-        if state.get("verifier") or state.get("worker"):
-            identities.append(state.get("verifier") or state["worker"])
+        before = state["liveness"].copy()
+        identities = [state["liveness"].get("supervisor") or state["liveness"].get("launcher")]
+        if state["liveness"].get("verifier") or state["liveness"].get("worker"):
+            identities.append(state["liveness"].get("verifier") or state["liveness"]["worker"])
         seen = [observation(raw) for raw in identities]
         now = time.time()
         dead = any(kind in ("gone", "different_process") for kind in seen)
         grace = 2 if seen[0] == "gone" else 60
-        if seen[0] == "different_process" or (dead and now - state.setdefault("dead_since", now) >= grace):
-            state.update(state="interrupted", interrupted_at=now)
-        elif "unknown" in seen or state["state"] in ("done", "failed", "stopped"):
-            state["state"] = "unknown"
+        if seen[0] == "different_process" or (dead and now - state["liveness"].setdefault("dead_since", now) >= grace):
+            state["liveness"].update(state="interrupted", interrupted_at=now)
+        elif "unknown" in seen or state["liveness"]["state"] in ("done", "failed", "stopped"):
+            state["liveness"]["state"] = "unknown"
         if not dead:
-            state.pop("dead_since", None)
-        if state != before:
-            state["updated_at"] = now
+            state["liveness"].pop("dead_since", None)
+        if state["liveness"] != before:
+            state["liveness"]["updated_at"] = now
             self.put(directory, "state.json", state)
 
     def verification_phase(self, directory: Path) -> str:
         with _MUTEX, self.lock(directory):
             state = self.read(directory, "state.json")
-            if state.get("stop_requested"):
+            if state["liveness"].get("stop_requested"):
                 return "verification cancelled"
-            if state.get("worker") and observation(state["worker"]) not in ("gone", "different_process"):
+            if state["liveness"].get("worker") and observation(state["liveness"]["worker"]) not in ("gone", "different_process"):
                 return "worker custody uncertain"
-            state.update(worker=None, phase="verifying", state="running", updated_at=time.time())
-            state.pop("dead_since", None)
+            state["liveness"].update(worker=None, phase="verifying", state="running", updated_at=time.time())
+            state["liveness"].pop("dead_since", None)
             self.put(directory, "state.json", state)
             return ""
 
@@ -368,26 +401,29 @@ class Registry:
 
     def finish(self, directory: Path, result: Session) -> None:
         used = total_usage(result)
-        result = result | {"tokens": token_counts(used), "usage_incomplete": used.incomplete}
+        result = updated(result, usage={"tokens": token_counts(used), "usage_incomplete": used.incomplete})
         with _MUTEX, self.lock(directory):
             state = self.read(directory, "state.json")
-            if state.get("stop_requested") and (receipt := result.get("verification")):
-                result["verification"] = receipt | {"disposition": "unverified", "reason": "verification cancelled"}
-            state.update(
-                state=result["state"],
+            if state["liveness"].get("stop_requested") and (receipt := result["result"].get("verification")):
+                result["result"]["verification"] = receipt | {"disposition": "unverified", "reason": "verification cancelled"}
+            state["liveness"].update(
+                state=result["liveness"]["state"],
                 phase="",
                 reason=None,
                 ended_at=time.time(),
                 updated_at=time.time(),
-                actual_model=result.get("actual_model", ""),
-                actual_effort=result.get("actual_effort", ""),
-                vendor_ref=result.get("vendor_ref") or state["vendor_ref"],
+            )
+            state["result"].update(
+                actual_model=result["result"].get("actual_model", ""),
+                actual_effort=result["result"].get("actual_effort", ""),
+                vendor_ref=result["result"].get("vendor_ref") or state["result"]["vendor_ref"],
             )
             try:
                 self.publish_file(directory, "state.json", state)
                 self.publish_file(directory, "result.json", result)  # commit marker, always last
             except (OSError, ValueError) as exc:
-                state.update(state="unknown", persistence_errors=[f"publish: {exc}"])
+                state["liveness"]["state"] = "unknown"
+                state["result"]["persistence_errors"] = [f"publish: {exc}"]
                 self.put(directory, "state.json", state)
                 raise
 

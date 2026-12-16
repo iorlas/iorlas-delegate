@@ -6,15 +6,17 @@ import unittest
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from typing import override
+from typing import cast, override
 from unittest.mock import patch
 
 import hermetic  # noqa: F401
 from any_agent.readiness import Readiness
 from any_agent.version import harness_version
 from app_dirs import config_dir
+from sessions import session_record
 
 from delegate import console, evidence, harnesses, routing, worker
+from delegate.records import wire_session
 from delegate.registry import Record, Registry, Request
 from delegate.server import describe, run_request
 from delegate.task_status import session_line
@@ -94,14 +96,14 @@ class Fallback(unittest.TestCase):
             for spec, _kwargs in seen:
                 self.assertEqual(spec.argv[spec.argv.index("-s") + 1], "read-only")
                 self.assertIn('approval_policy="never"', spec.argv)
-            self.assertEqual(result["sandbox"], "read-only")
-            self.assertEqual(self.registry.read(directory, "state.json")["sandbox"], "read-only")
-            for attempt in result["attempts"]:
-                self.assertEqual(attempt["sandbox"], "read-only")
-                saved = self.registry.read(directory, "attempt-" + attempt["attempt_id"] + ".json")
-                self.assertEqual(saved["sandbox"], "read-only")
+            self.assertEqual(result["launch"]["sandbox"], "read-only")
+            self.assertEqual(self.registry.read(directory, "state.json")["launch"]["sandbox"], "read-only")
+            for attempt in result["result"]["attempts"]:
+                self.assertEqual(attempt["launch"]["sandbox"], "read-only")
+                saved = self.registry.read(directory, "attempt-" + attempt["liveness"]["attempt_id"] + ".json")
+                self.assertEqual(saved["launch"]["sandbox"], "read-only")
             row = self.registry.status(directory.name)
-            self.assertTrue(all(a["sandbox"] == "read-only" for a in row["attempts"]))
+            self.assertTrue(all(a["launch"]["sandbox"] == "read-only" for a in row["result"]["attempts"]))
             self.assertEqual(console.Data(self.registry).session(directory.name)["sandbox"], "read-only")
 
     def test_codex_build_modes_survive_fallback_receipts_and_resume(self):
@@ -118,14 +120,14 @@ class Fallback(unittest.TestCase):
                 for spec, _kwargs in seen:
                     self.assertEqual(spec.argv[spec.argv.index("-s") + 1], sandbox)
                     self.assertIn('approval_policy="never"', spec.argv)
-                self.assertEqual(result["sandbox"], sandbox)
-                self.assertEqual(self.registry.read(directory, "state.json")["sandbox"], sandbox)
-                for attempt in result["attempts"]:
-                    self.assertEqual(attempt["sandbox"], sandbox)
-                    saved = self.registry.read(directory, "attempt-" + attempt["attempt_id"] + ".json")
-                    self.assertEqual(saved["sandbox"], sandbox)
+                self.assertEqual(result["launch"]["sandbox"], sandbox)
+                self.assertEqual(self.registry.read(directory, "state.json")["launch"]["sandbox"], sandbox)
+                for attempt in result["result"]["attempts"]:
+                    self.assertEqual(attempt["launch"]["sandbox"], sandbox)
+                    saved = self.registry.read(directory, "attempt-" + attempt["liveness"]["attempt_id"] + ".json")
+                    self.assertEqual(saved["launch"]["sandbox"], sandbox)
                 row = self.registry.status(directory.name)
-                self.assertTrue(all(a["sandbox"] == sandbox for a in row["attempts"]))
+                self.assertTrue(all(a["launch"]["sandbox"] == sandbox for a in row["result"]["attempts"]))
                 self.assertEqual(console.Data(self.registry).session(directory.name)["sandbox"], sandbox)
                 self.assertIn("sandbox: " + sandbox, describe(row))
                 self.assertIn("sandbox: " + sandbox, session_line(row))
@@ -135,22 +137,22 @@ class Fallback(unittest.TestCase):
                 resumed = replace(saved_request, resume="saved", fallback=())
                 _, resumed_result, resumed_seen = self.execute([agent.Summary(rc=0, text="answer")], resumed)
                 self.assertIn(f'sandbox_mode="{sandbox}"', resumed_seen[0][0].argv)
-                self.assertEqual(resumed_result["sandbox"], sandbox)
+                self.assertEqual(resumed_result["launch"]["sandbox"], sandbox)
 
     def test_codex_resume_clamps_saved_open_request_and_launch_failure_stops(self):
         request = replace(self.request, role="scout", write=False, resume="saved", sandbox="danger-full-access")
         _directory, result, seen = self.execute([agent.Summary(rc=0, text="answer")], request)
         self.assertIn('sandbox_mode="read-only"', seen[0][0].argv)
-        raw = self.registry.read(_directory, "request.json")
+        raw = json.loads(self.registry.file(_directory, "request.json").read_text())
         raw["sandbox"] = "danger-full-access"
         self.registry.put(_directory, "request.json", raw)
         self.assertEqual(self.registry.request(_directory).sandbox, "read-only")
         with patch.object(agent.CodexHarness, "launch_spec", side_effect=ValueError("read-only unavailable")):
             _directory, result, seen = self.execute([], request)
         self.assertEqual(seen, [])
-        self.assertEqual(result["state"], "failed")
-        self.assertEqual(len(result["attempts"]), 1)
-        self.assertEqual(result["attempts"][0]["sandbox"], "read-only")
+        self.assertEqual(result["liveness"]["state"], "failed")
+        self.assertEqual(len(result["result"]["attempts"]), 1)
+        self.assertEqual(result["result"]["attempts"][0]["launch"]["sandbox"], "read-only")
 
     def test_codex_falls_back_to_claude_for_every_role(self):
         for role in routing.ROLES:
@@ -160,11 +162,11 @@ class Fallback(unittest.TestCase):
                     [agent.Summary(rc=1, vendor="rate_limit_exceeded"), agent.Summary(rc=0, text="answer")], request
                 )
                 self.assertEqual(len(seen), 2, result)
-                self.assertEqual(result["state"], "done")
-                self.assertEqual([a["harness"] for a in result["attempts"]], ["codex", "claude"])
-                self.assertEqual(result["sandbox"], "open")
-                self.assertEqual(self.registry.read(directory, "state.json")["sandbox"], "open")
-                self.assertNotIn("floor", self.registry.read(directory, "request.json"))
+                self.assertEqual(result["liveness"]["state"], "done")
+                self.assertEqual([a["launch"]["harness"] for a in result["result"]["attempts"]], ["codex", "claude"])
+                self.assertEqual(result["launch"]["sandbox"], "open")
+                self.assertEqual(self.registry.read(directory, "state.json")["launch"]["sandbox"], "open")
+                self.assertNotIn("floor", json.loads(self.registry.file(directory, "request.json").read_text()))
 
     def test_fallback_uses_current_sandbox_setting(self):
         path = config_dir("delegate") / "models.json"
@@ -173,7 +175,7 @@ class Fallback(unittest.TestCase):
         request = replace(routing.apply(self.request, routing.CATALOG["sol"]), fallback=(routing.CATALOG["astra"],))
         path.write_text(json.dumps({"sandbox": {"codex": "open"}}))
         _, result, seen = self.execute([agent.Summary(rc=1, vendor="rate_limit_exceeded"), agent.Summary(rc=0)], request)
-        self.assertEqual(result["state"], "done")
+        self.assertEqual(result["liveness"]["state"], "done")
         self.assertEqual([spec.argv[spec.argv.index("-s") + 1] for spec, _ in seen], ["workspace-write", "danger-full-access"])
 
     def test_unsupported_model_retains_version_and_complete_upgrade_advice(self):
@@ -188,17 +190,17 @@ class Fallback(unittest.TestCase):
                 version = reported or "0.1.0"
                 advice = f"model unsupported by codex {version}; upgrade: codex update; then retry"
                 self.assertEqual(len(seen), 1)
-                self.assertEqual(result["state"], "failed")
-                self.assertEqual(result["harness_version"], version)
-                self.assertEqual((result["harness_update"] or {})["latest"], "0.2.0")
-                self.assertEqual((result["outcome"] or {})["reason"], "model_unsupported")
-                self.assertEqual((result["outcome"] or {})["harness"], "codex")
-                self.assertEqual((result["outcome"] or {})["upgrade"], "codex update")
-                self.assertIn(advice, (result["outcome"] or {})["detail"])
-                self.assertIn("model_not_found", (result["outcome"] or {})["detail"])
-                self.assertEqual(result["attempts"][0]["harness_version"], version)
+                self.assertEqual(result["liveness"]["state"], "failed")
+                self.assertEqual(result["result"]["harness_version"], version)
+                self.assertEqual((result["result"]["harness_update"] or {})["latest"], "0.2.0")
+                self.assertEqual((result["result"]["outcome"] or {})["reason"], "model_unsupported")
+                self.assertEqual((result["result"]["outcome"] or {})["harness"], "codex")
+                self.assertEqual((result["result"]["outcome"] or {})["upgrade"], "codex update")
+                self.assertIn(advice, (result["result"]["outcome"] or {})["detail"])
+                self.assertIn("model_not_found", (result["result"]["outcome"] or {})["detail"])
+                self.assertEqual(result["result"]["attempts"][0]["result"]["harness_version"], version)
                 row = self.registry.status(directory.name)
-                self.assertEqual(row["harness_version"], version)
+                self.assertEqual(row["result"]["harness_version"], version)
                 self.assertIn(advice, evidence.result_text(row))
                 api = console.Data(self.registry).row(row)
                 self.assertEqual(api["harness_version"], version)
@@ -214,33 +216,38 @@ class Fallback(unittest.TestCase):
                 [agent.Summary(rc=1, vendor="model_not_found")], readiness=lambda *args: (True, "", probe)
             )
         self.assertEqual(len(seen), 1, result)
-        self.assertEqual((result["outcome"] or {})["upgrade"], versions.upgrade)
-        self.assertIn(f"pinned by any-agent {versions.pinned}; a newer pi fails readiness", (result["outcome"] or {})["detail"])
-        for saved in (result, result["attempts"][0], console.Data(self.registry).row(self.registry.status(directory.name))):
-            self.assertEqual((saved["harness_update"] or {})["pinned"], versions.pinned)
-            self.assertFalse((saved["harness_update"] or {})["behind"])
+        self.assertEqual((result["result"]["outcome"] or {})["upgrade"], versions.upgrade)
+        self.assertIn(f"pinned by any-agent {versions.pinned}; a newer pi fails readiness", (result["result"]["outcome"] or {})["detail"])
+        for saved in (
+            wire_session(result),
+            wire_session(result["result"]["attempts"][0]),
+            console.Data(self.registry).row(self.registry.status(directory.name)),
+        ):
+            update = cast("Record", saved["harness_update"] or {})
+            self.assertEqual(update["pinned"], versions.pinned)
+            self.assertFalse(update["behind"])
 
     def test_limits_with_partial_work_fall_back_and_preserve_attempts(self):
         first = agent.Summary(rc=1, vendor="rate limit exceeded", work=True, text="edited a file", res={"ref": "old-ref"})
         second = agent.Summary(rc=1, vendor="insufficient credits", res={"ref": "second-ref"})
         final = agent.Summary(rc=0, text="done", model="actual", res={"ref": "final-ref"})
         directory, result, seen = self.execute([first, second, final])
-        self.assertEqual(result["state"], "done")
-        self.assertEqual(result["parent_id"], "parent")
-        self.assertEqual([a["harness"] for a in result["attempts"]], ["codex", "codex", "claude"])
-        self.assertEqual([a["model"] for a in result["attempts"]], ["gpt-6.1-sol", "gpt-6.3-astra", "claude-opus-5-5"])
-        self.assertEqual(len({a["attempt_id"] for a in result["attempts"]}), 3)
+        self.assertEqual(result["liveness"]["state"], "done")
+        self.assertEqual(result["identity"]["parent_id"], "parent")
+        self.assertEqual([a["launch"]["harness"] for a in result["result"]["attempts"]], ["codex", "codex", "claude"])
+        self.assertEqual([a["launch"]["model"] for a in result["result"]["attempts"]], ["gpt-6.1-sol", "gpt-6.3-astra", "claude-opus-5-5"])
+        self.assertEqual(len({a["liveness"]["attempt_id"] for a in result["result"]["attempts"]}), 3)
         self.assertEqual(len(list(directory.glob("attempt-*.json"))), 3)
         self.assertIn("inspect existing work", seen[1][0].stdin)
         self.assertIn("edited a file", seen[1][0].stdin)
         self.assertIn("policy", seen[0][1])
-        request = self.registry.read(directory, "request.json")
+        request = json.loads(self.registry.file(directory, "request.json").read_text())
         self.assertEqual(request["harness"], "claude")
         self.assertEqual(request["model"], "claude-opus-5-5")
         self.assertEqual(request["requested"], "")
         self.assertEqual(request["fallback"], [])
-        self.assertEqual(self.registry.status(directory.name)["requested_model"], "claude-opus-5-5")
-        self.assertEqual(self.registry.status(directory.name)["vendor_ref"], "final-ref")
+        self.assertEqual(self.registry.status(directory.name)["launch"]["requested_model"], "claude-opus-5-5")
+        self.assertEqual(self.registry.status(directory.name)["result"]["vendor_ref"], "final-ref")
 
     def test_cancellation_finalizes_session_after_attempt_and_cleanup(self):
         for cleanup_error in (None, OSError("cleanup failed")):
@@ -260,12 +267,12 @@ class Fallback(unittest.TestCase):
             self.assertEqual(cleanup.call_count, 2)
             harness.cleanup()
             result = self.registry.read(directory, "result.json")
-            self.assertEqual(result["state"], "interrupted")
-            self.assertEqual(len(result["attempts"]), 1)
-            attempt = result["attempts"][0]
-            self.assertEqual(self.registry.read(directory, "attempt-" + attempt["attempt_id"] + ".json"), attempt)
-            self.assertEqual(len(attempt["attempt_problems"]), int(cleanup_error is not None))
-            self.assertEqual(result["tokens"], {"in": None, "cached": None, "out": None})
+            self.assertEqual(result["liveness"]["state"], "interrupted")
+            self.assertEqual(len(result["result"]["attempts"]), 1)
+            attempt = result["result"]["attempts"][0]
+            self.assertEqual(self.registry.read(directory, "attempt-" + attempt["liveness"]["attempt_id"] + ".json"), attempt)
+            self.assertEqual(len(attempt["result"]["attempt_problems"]), int(cleanup_error is not None))
+            self.assertEqual(result["usage"]["tokens"], {"in": None, "cached": None, "out": None})
 
     def test_uncertain_attempt_write_is_reconciled_before_fallback(self):
         original = Registry.put
@@ -283,9 +290,9 @@ class Fallback(unittest.TestCase):
             summaries = [agent.Summary(rc=1, vendor="rate limit exceeded"), agent.Summary(rc=0, text="answer")]
             with self.subTest(landed=landed), patch.object(Registry, "put", put):
                 _, result, seen = self.execute(summaries)
-            self.assertEqual(result["state"], "done" if landed else "unknown")
+            self.assertEqual(result["liveness"]["state"], "done" if landed else "unknown")
             self.assertEqual(len(seen), 2 if landed else 1)
-            self.assertEqual(result["attempts"][0]["attempt_problems"][0]["stage"], "persist")
+            self.assertEqual(result["result"]["attempts"][0]["result"]["attempt_problems"][0]["stage"], "persist")
             self.assertEqual(len(writes), 1)
 
     def test_two_attempt_usage_includes_failed_and_successful_work(self):
@@ -293,11 +300,11 @@ class Fallback(unittest.TestCase):
         final = agent.Summary(rc=0, res={"tokens": {"in": 200, "cached": 80, "out": 30}, "cumulative": {"in": 900}})
         directory, result, _ = self.execute([first, final])
         expected = {"in": 300, "cached": 140, "out": 50}
-        self.assertEqual(result["tokens"], expected)
+        self.assertEqual(result["usage"]["tokens"], expected)
         row = self.registry.status(directory.name)
-        self.assertEqual(row["tokens"], expected)
-        self.assertEqual([a["tokens"]["in"] for a in row["attempts"]], [100, 200])
-        self.assertEqual([a["state"] for a in row["attempts"]], ["failed", "done"])
+        self.assertEqual(row["usage"]["tokens"], expected)
+        self.assertEqual([a["usage"]["tokens"]["in"] for a in row["result"]["attempts"]], [100, 200])
+        self.assertEqual([a["liveness"]["state"] for a in row["result"]["attempts"]], ["failed", "done"])
 
     def test_fresh_and_two_resumes_count_only_each_invocation(self):
         rows = []
@@ -310,10 +317,10 @@ class Fallback(unittest.TestCase):
             )
             request = replace(self.request, fallback=(), resume="same-thread" if index else None)
             directory, result, seen = self.execute([summary], request)
-            self.assertEqual(result["tokens"], counts)
+            self.assertEqual(result["usage"]["tokens"], counts)
             row = self.registry.status(directory.name)
-            self.assertEqual(row["tokens"], counts)
-            self.assertEqual(row["attempts"][0]["tokens"], counts)
+            self.assertEqual(row["usage"]["tokens"], counts)
+            self.assertEqual(row["result"]["attempts"][0]["usage"]["tokens"], counts)
             self.assertEqual(console.Data(self.registry).row(row)["tokens"], counts)
             if index:
                 self.assertIn("same-thread", seen[0][0].argv)
@@ -327,7 +334,7 @@ class Fallback(unittest.TestCase):
     def test_unknown_invocation_does_not_use_cumulative_or_zero(self):
         summary = agent.Summary(rc=0, res={"cumulative": {"in": 1000, "cached": 500, "out": 50}})
         directory, result, _ = self.execute([summary], replace(self.request, resume="same-thread", fallback=()))
-        self.assertEqual(result["tokens"], {"in": None, "cached": None, "out": None})
+        self.assertEqual(result["usage"]["tokens"], {"in": None, "cached": None, "out": None})
         row = self.registry.status(directory.name)
         self.assertIsNone(console.Data(self.registry).row(row)["tokens"])
         data = console.Data(self.registry)
@@ -350,39 +357,40 @@ class Fallback(unittest.TestCase):
         ):
             worker.execute(directory)
         result = self.registry.read(directory, "result.json")
-        self.assertEqual(result["state"], "interrupted")
-        self.assertEqual(result["tokens"], {"in": 30, "cached": 10, "out": 5})
-        self.assertTrue(result["usage_incomplete"])
+        self.assertEqual(result["liveness"]["state"], "interrupted")
+        self.assertEqual(result["usage"]["tokens"], {"in": 30, "cached": 10, "out": 5})
+        self.assertTrue(result["usage"]["usage_incomplete"])
 
     def test_incomplete_usage_is_persisted_and_missing_attempt_poison_totals(self):
         first = agent.Summary(rc=1, vendor="rate limit exceeded", res={"tokens": {"in": 100, "out": 20}, "usage_incomplete": True})
         final = agent.Summary(rc=0, res={"tokens": {"in": 200, "cached": 80, "out": 30}, "usage_incomplete": False})
         directory, result, _ = self.execute([first, final])
-        self.assertEqual(result["tokens"], {"in": 300, "cached": None, "out": 50})
-        self.assertTrue(result["usage_incomplete"])
-        rows = self.registry.status(directory.name)["attempts"]
-        self.assertEqual([a["usage_incomplete"] for a in rows], [True, False])
-        self.assertTrue(self.registry.read(directory, "attempt-" + result["attempts"][0]["attempt_id"] + ".json")["usage_incomplete"])
+        self.assertEqual(result["usage"]["tokens"], {"in": 300, "cached": None, "out": 50})
+        self.assertTrue(result["usage"]["usage_incomplete"])
+        rows = self.registry.status(directory.name)["result"]["attempts"]
+        self.assertEqual([a["usage"]["usage_incomplete"] for a in rows], [True, False])
+        attempt_file = "attempt-" + result["result"]["attempts"][0]["liveness"]["attempt_id"] + ".json"
+        self.assertTrue(self.registry.read(directory, attempt_file)["usage"]["usage_incomplete"])
         _, missing, _ = self.execute([agent.Summary(rc=1, vendor="rate limit exceeded"), final])
-        self.assertEqual(missing["tokens"], {"in": None, "cached": None, "out": None})
-        self.assertTrue(missing["usage_incomplete"])
+        self.assertEqual(missing["usage"]["tokens"], {"in": None, "cached": None, "out": None})
+        self.assertTrue(missing["usage"]["usage_incomplete"])
         _, marker_only, _ = self.execute([agent.Summary(rc=0, res={"usage_incomplete": True})])
-        self.assertTrue(marker_only["usage_incomplete"])
-        self.assertEqual(marker_only["tokens"], {"in": None, "cached": None, "out": None})
+        self.assertTrue(marker_only["usage"]["usage_incomplete"])
+        self.assertEqual(marker_only["usage"]["tokens"], {"in": None, "cached": None, "out": None})
 
     def test_policy_findings_words_merge_across_attempts_before_summary_cap(self):
         request = replace(self.request, role="scout", write=False, fallback=(routing.CATALOG["astra"],))
         directory = self.registry.create(request)
         groups = [["awk", "python3", "node", "ruby", "perl", "lua"], ["python3", "go", "awk"]]
-        results: list[Record] = [
-            {
-                "state": "failed" if i == 0 else "done",
-                "stops": [],
-                "persistence_errors": [],
-                "outcome": {"reason": "rate_limited"} if i == 0 else None,
-                "policy_findings": words,
-                "problems": evidence.policy_problems(words),
-            }
+        results = [
+            session_record(
+                state="failed" if i == 0 else "done",
+                stops=[],
+                persistence_errors=[],
+                outcome={"reason": "rate_limited"} if i == 0 else None,
+                policy_findings=words,
+                problems=evidence.policy_problems(words),
+            )
             for i, words in enumerate(groups)
         ]
         with (
@@ -393,24 +401,27 @@ class Fallback(unittest.TestCase):
             worker.execute(directory)
         result = self.registry.read(directory, "result.json")
         self.assertEqual(
-            result["problems"],
+            result["result"]["problems"],
             [
                 "command policy findings: awk, python3, node, ruby, perl +2 more",
             ],
         )
-        self.assertEqual([attempt["policy_findings"] for attempt in result["attempts"]], groups)
-        self.assertEqual((result["attempts"][0]["outcome"] or {})["reason"], "rate_limited")
+        self.assertEqual([attempt["result"]["policy_findings"] for attempt in result["result"]["attempts"]], groups)
+        self.assertEqual((result["result"]["attempts"][0]["result"]["outcome"] or {})["reason"], "rate_limited")
 
     def test_candidates_becoming_unavailable_are_recorded_and_skipped(self):
         def ready(harness: harnesses.Adapter, model: str, env: dict[str, str]):
             return model == "claude-opus-5-5", "login expired", Readiness(state="ready", executable="/fake/cli")
 
         directory, result, seen = self.execute([agent.Summary(rc=0, res={"ref": "last-ref"})], readiness=ready)
-        self.assertEqual(result["state"], "done")
+        self.assertEqual(result["liveness"]["state"], "done")
         self.assertEqual(len(seen), 1)
-        self.assertEqual([(a["outcome"] or {})["reason"] for a in result["attempts"][:-1]], ["unavailable", "unavailable"])
+        self.assertEqual(
+            [(a["result"]["outcome"] or {})["reason"] for a in result["result"]["attempts"][:-1]],
+            ["unavailable", "unavailable"],
+        )
         self.assertIn("login expired", seen[0][0].stdin)
-        self.assertEqual(self.registry.status(directory.name)["vendor_ref"], "last-ref")
+        self.assertEqual(self.registry.status(directory.name)["result"]["vendor_ref"], "last-ref")
 
     def test_explicit_quota_failure_never_falls_back(self):
         for vendor, reason in (("rate limit exceeded", "rate_limited"), ("insufficient credits", "credit_exhausted")):
@@ -421,9 +432,9 @@ class Fallback(unittest.TestCase):
                 # Even a malformed persisted queue must not override an explicit request.
                 request = replace(request, brief=str(self.brief), fallback=(routing.CATALOG["sol"],))
                 directory, result, seen = self.execute([agent.Summary(rc=1, vendor=vendor)], request)
-                self.assertEqual(result["state"], "failed")
-                self.assertEqual((result["outcome"] or {})["reason"], reason)
-                self.assertEqual([a["model"] for a in result["attempts"]], [routing.CATALOG["opus"][1]])
+                self.assertEqual(result["liveness"]["state"], "failed")
+                self.assertEqual((result["result"]["outcome"] or {})["reason"], reason)
+                self.assertEqual([a["launch"]["model"] for a in result["result"]["attempts"]], [routing.CATALOG["opus"][1]])
                 self.assertEqual(len(seen), 1)
                 self.assertEqual(self.registry.request(directory).requested, "opus")
 
@@ -433,29 +444,29 @@ class Fallback(unittest.TestCase):
                 request = replace(self.request, requested="sol", harness=harness, model=model)
                 _, result, seen = self.execute([], request)
                 self.assertEqual(seen, [])
-                self.assertEqual(result["state"], "failed")
-                self.assertEqual(len(result["attempts"]), 1)
-                self.assertIn("explicit model sol cannot launch as", str(result["attempt_problems"]))
+                self.assertEqual(result["liveness"]["state"], "failed")
+                self.assertEqual(len(result["result"]["attempts"]), 1)
+                self.assertIn("explicit model sol cannot launch as", str(result["result"]["attempt_problems"]))
 
     def test_explicit_model_becoming_unready_does_not_fall_back(self):
         request = replace(self.request, requested="sol")
         _, result, seen = self.execute([], request, readiness=lambda *args: (False, "login expired", Readiness(state="not_ready")))
         self.assertEqual(seen, [])
-        self.assertEqual(result["state"], "failed")
-        self.assertEqual(len(result["attempts"]), 1)
-        self.assertEqual((result["outcome"] or {})["detail"], "login expired")
+        self.assertEqual(result["liveness"]["state"], "failed")
+        self.assertEqual(len(result["result"]["attempts"]), 1)
+        self.assertEqual((result["result"]["outcome"] or {})["detail"], "login expired")
 
     def test_requested_and_actual_model_evidence_is_preserved(self):
         request = replace(self.request, requested="SoL", fallback=())
         directory, result, _ = self.execute([agent.Summary(rc=0, text="done", model=request.model)], request)
         row = self.registry.status(directory.name)
-        for saved in (result, row, console.Data(self.registry).session(directory.name)):
+        for saved in (wire_session(result), wire_session(row), console.Data(self.registry).session(directory.name)):
             self.assertEqual(saved["actual_model"], request.model)
-        self.assertEqual(row["requested"], "SoL")
-        self.assertEqual(row["requested_model"], request.model)
+        self.assertEqual(row["launch"]["requested"], "SoL")
+        self.assertEqual(row["launch"]["requested_model"], request.model)
         self.assertIn(f"{request.model} (asked SoL)", describe(row))
         # Display vendor evidence if it differs; never relabel it as the requested model.
-        self.assertIn("codex/vendor-reported (asked SoL)", describe(row | {"actual_model": "vendor-reported"}))
+        self.assertIn("codex/vendor-reported (asked SoL)", describe(session_record(row, actual_model="vendor-reported")))
 
     def test_other_failures_and_model_prose_do_not_trigger_fallback(self):
         for summary, expected in [
@@ -464,19 +475,19 @@ class Fallback(unittest.TestCase):
         ]:
             with self.subTest(summary=summary):
                 _, result, seen = self.execute([summary])
-                self.assertEqual(result["state"], expected)
+                self.assertEqual(result["liveness"]["state"], expected)
                 self.assertEqual(len(seen), 1)
 
     def test_resumed_request_stays_pinned_on_limit(self):
         request = replace(self.request, role="", fallback=(), resume="saved-ref")
         _, result, seen = self.execute([agent.Summary(rc=1, vendor="rate limit exceeded")], request)
         self.assertEqual(len(seen), 1)
-        self.assertEqual((result["outcome"] or {})["reason"], "rate_limited")
+        self.assertEqual((result["result"]["outcome"] or {})["reason"], "rate_limited")
 
     def test_empty_model_uses_native_default(self):
         request = replace(self.request, harness="opencode", model="", effort="", role="", fallback=())
         _, result, seen = self.execute([agent.Summary(rc=0)], request)
-        self.assertEqual(result["state"], "done")
+        self.assertEqual(result["liveness"]["state"], "done")
         self.assertNotIn("-m", seen[0][0].argv)
         self.assertNotIn("--model", seen[0][0].argv)
         self.assertNotIn("--effort", seen[0][0].argv)

@@ -130,14 +130,14 @@ class ProviderLimits(unittest.TestCase):
 
     def queued(self, run: Run):
         registry, directory, _proc = run
-        return wait_for(lambda: registry.status(directory.name).get("reason"))
+        return wait_for(lambda: registry.status(directory.name)["liveness"].get("reason"))
 
     def done(self, run: Run):
         registry, directory, proc = run
         self.assertEqual(proc.wait(timeout=HANG_CAP), 0, registry.file(directory, "stderr.log").read_text())
         result = registry.read(directory, "result.json")
-        self.assertEqual(result["state"], "done", result)
-        self.assertIsNone(registry.status(directory.name).get("reason"))
+        self.assertEqual(result["liveness"]["state"], "done", result)
+        self.assertIsNone(registry.status(directory.name)["liveness"].get("reason"))
 
     def test_one_provider_serializes_across_owners_and_queue_is_visible_without_watchdog(self):
         first = self.start("first")
@@ -147,8 +147,8 @@ class ProviderLimits(unittest.TestCase):
         self.assertEqual(reason, "queued: provider local busy (1 of 1)")
         registry, directory, _proc = second
         row = registry.status(directory.name)
-        self.assertEqual(row["state"], "launching")
-        self.assertIsNone(row["started_at"])
+        self.assertEqual(row["liveness"]["state"], "launching")
+        self.assertIsNone(row["liveness"]["started_at"])
         self.assertIn(reason, describe(row))
         self.assertIn(reason, sessions_text([row]))
         console_row = console.Data(registry).row(row)
@@ -169,16 +169,16 @@ class ProviderLimits(unittest.TestCase):
         registry, directory, _proc = second
         row = registry.status(directory.name)
         self.assertIn("queued: provider local busy", reason)
-        self.assertEqual(row["requested"], "HAIKU")
-        self.assertEqual(row["requested_model"], routing.CATALOG["haiku"][1])
+        self.assertEqual(row["launch"]["requested"], "HAIKU")
+        self.assertEqual(row["launch"]["requested_model"], routing.CATALOG["haiku"][1])
         self.assertFalse(self.event("second", "start").exists())
         self.release("second")
         self.release("first")
         self.done(first)
         self.done(second)
         result = registry.read(directory, "result.json")
-        self.assertEqual(len(result["attempts"]), 1)
-        self.assertEqual(result["model"], routing.CATALOG["haiku"][1])
+        self.assertEqual(len(result["result"]["attempts"]), 1)
+        self.assertEqual(result["launch"]["model"], routing.CATALOG["haiku"][1])
         self.assertEqual(self.event("second", "model").read_text(), routing.CATALOG["haiku"][1])
         self.assertEqual(registry.request(directory).requested, "HAIKU")
 
@@ -205,7 +205,7 @@ class ProviderLimits(unittest.TestCase):
         self.queued(second)
         self.assertEqual(worker.stop(second[1].name), {"processes": [], "survivors": [], "uncertain": False})
         self.assertEqual(second[2].wait(timeout=HANG_CAP), 0)
-        self.assertEqual(second[0].read(second[1], "result.json")["state"], "stopped")
+        self.assertEqual(second[0].read(second[1], "result.json")["liveness"]["state"], "stopped")
         self.assertFalse(self.event("second", "start").exists())
         self.release("first")
         self.done(first)

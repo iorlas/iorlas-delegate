@@ -21,7 +21,7 @@ from any_agent.version import HarnessVersion, harness_version
 from delegate import harnesses, routing, upgrade, verification, worker
 from delegate.console import activity_summary, stamp
 from delegate.evidence import result_text, tokens_text, verification_text
-from delegate.records import FileInfo, Reply, ToolResult
+from delegate.records import FileInfo, Reply, ToolResult, updated, wire_session
 from delegate.registry import _MUTEX, ANSWER, TERMINAL, Record, Registry, Request, Session, observation, owner_label
 from delegate.stdio import TASKS, VERSIONS, MissingCapability, UnsupportedVersion, serve
 from delegate.stuck import is_stuck
@@ -119,21 +119,22 @@ def models_text() -> str:
 
 
 def describe(row: Session) -> str:
-    row = row | {"state": "stuck" if is_stuck(row) else row["state"]}
-    asked = f" (asked {row['requested']})" if row.get("requested") else ""
-    model = row.get("actual_model") or row["model"]
-    text = f"{row['session_id']} {row['state']} {row['harness']}/{model}{asked} · {owner_label(row)}"
-    text += " · " + row["reason"] if row.get("reason") else ""
-    text += " · verification scheduled" if row.get("role") == "build" and row["state"] not in TERMINAL else ""
-    done = row["state"] in TERMINAL
-    text += tokens_text(row.get("tokens", {}))
-    text += f" · sandbox: {row['sandbox']}" if row.get("sandbox") else ""
+    row = updated(row, liveness={"state": "stuck" if is_stuck(row) else row["liveness"]["state"]})
+    asked = f" (asked {row['launch']['requested']})" if row["launch"].get("requested") else ""
+    model = row["result"].get("actual_model") or row["launch"]["model"]
+    text = f"{row['identity']['session_id']} {row['liveness']['state']} {row['launch']['harness']}/{model}{asked} · {owner_label(row)}"
+    text += " · " + row["liveness"]["reason"] if row["liveness"].get("reason") else ""
+    text += " · verification scheduled" if row["identity"].get("role") == "build" and row["liveness"]["state"] not in TERMINAL else ""
+    done = row["liveness"]["state"] in TERMINAL
+    text += tokens_text(row["usage"].get("tokens", {}))
+    text += f" · sandbox: {row['launch']['sandbox']}" if row["launch"].get("sandbox") else ""
     if verdict := verification_text(row) if done else "":
         text += "\n" + verdict
     if done and (closing := result_text(row)):
         text += " · " + closing
-    text += f" · receipt: {row['session_dir']}/result.json" if done and row.get("role") == "build" else ""
-    return text + (f" · transcript: {row['transcript'].get('path') or row['transcript'].get('unavailable')}" if done else "")
+    text += f" · receipt: {row['identity']['session_dir']}/result.json" if done and row["identity"].get("role") == "build" else ""
+    transcript = row["result"].get("transcript", {})
+    return text + (f" · transcript: {transcript.get('path') or transcript.get('unavailable')}" if done else "")
 
 
 class Server:
@@ -150,12 +151,12 @@ class Server:
 
     def resume(self, args: dict[str, str], rows: list[Session]) -> tuple[str, str]:
         scoped, directory = self.registry.locate(args["session"])
-        row = next((r for r in rows if r["session_id"] == directory.name), None)
+        row = next((r for r in rows if r["identity"]["session_id"] == directory.name), None)
         if row is None:
             raise ValueError("session absent from snapshot; retry")
-        if row["state"] not in TERMINAL:
+        if row["liveness"]["state"] not in TERMINAL:
             raise ValueError("session still active or identity unknown; inspect or stop first")
-        if not row.get("vendor_ref"):
+        if not row["result"].get("vendor_ref"):
             raise ValueError("no vendor session reference available for resume")
         request = scoped.request(directory)
         brief = args.get("brief")
@@ -165,22 +166,23 @@ class Server:
             brief = scoped.safe(Path(request.brief)).read_text()
         with _MUTEX, scoped.lock(directory):
             current = scoped.read(directory, "state.json")
-            supervisor = current.get("supervisor") or current.get("launcher")
+            supervisor = current["liveness"].get("supervisor") or current["liveness"].get("launcher")
             if supervisor and observation(supervisor) not in ("gone", "different_process"):
                 raise ValueError("supervisor still finalizing or identity unknown; wait before resume")
-            if current.get("verifier_survivors") or any(
-                current.get(k) and observation(current[k]) not in ("gone", "different_process") for k in ("worker", "verifier")
+            if current["liveness"].get("verifier_survivors") or any(
+                current["liveness"].get(k) and observation(current["liveness"][k]) not in ("gone", "different_process")
+                for k in ("worker", "verifier")
             ):
                 raise ValueError("worker still active or identity unknown; inspect or stop first")
-            if current.get("resumed_by"):
-                previous = next((r for r in rows if r["session_id"] == current["resumed_by"]), None)
-                if previous is None or previous["state"] not in TERMINAL:
+            if current["liveness"].get("resumed_by"):
+                previous = next((r for r in rows if r["identity"]["session_id"] == current["liveness"]["resumed_by"]), None)
+                if previous is None or previous["liveness"]["state"] not in TERMINAL:
                     raise ValueError("a previous resume is still active or unknown")
-            owner = request.owner if row["parent_id"] == self.registry.parent else ""
+            owner = request.owner if row["identity"]["parent_id"] == self.registry.parent else ""
             selected = self.launch(
-                replace(request, owner=owner, resume=row["vendor_ref"], fallback=(), previous_session=directory.name), brief
+                replace(request, owner=owner, resume=row["result"]["vendor_ref"], fallback=(), previous_session=directory.name), brief
             )
-            current["resumed_by"] = selected
+            current["liveness"]["resumed_by"] = selected
             scoped.put(directory, "state.json", current)
         return selected, "Resumed"
 
@@ -206,7 +208,7 @@ class Server:
             raise ValueError("scope must be this, all or models")
         if args.get("scope") == "models":
             return None, models_text()
-        rows = [r for r in rows if args.get("scope") == "all" or r["parent_id"] == self.registry.parent]
+        rows = [r for r in rows if args.get("scope") == "all" or r["identity"]["parent_id"] == self.registry.parent]
         return None, sessions_text(rows, args.get("scope") == "all", self.registry.corrupt)
 
     def call(self, name: object, args: object, *, machine: bool = False) -> ToolResult:
@@ -216,14 +218,14 @@ class Server:
         try:
             name, args = validate(name, args)
             selected, message = getattr(self, name)(args, rows)
-            row = next((r for r in rows if r["session_id"] == selected), None)
+            row = next((r for r in rows if r["identity"]["session_id"] == selected), None)
             if selected and row is None:
                 scoped, directory = self.registry.locate(selected)
                 row = scoped.status(directory.name)
                 rows = [*rows, row]
             if row:
                 row = verification.current(row)
-                if name == "sessions" and row["state"] in TERMINAL:
+                if name == "sessions" and row["liveness"]["state"] in TERMINAL:
                     scoped, directory = self.registry.locate(selected)
                     message += " " + self.terminal_text(scoped, directory, row)
                     scoped.acknowledge(directory)
@@ -232,16 +234,20 @@ class Server:
         except (OSError, ValueError, RuntimeError, TypeError) as exc:
             error, message = True, "Delegate failed: " + str(exc)
         if name == "sessions" and scope != "models" and selected is None:
-            rows, _ = recent([r for r in rows if scope == "all" or r["parent_id"] == self.registry.parent], all_rows=scope == "all")
+            rows, _ = recent(
+                [r for r in rows if scope == "all" or r["identity"]["parent_id"] == self.registry.parent],
+                all_rows=scope == "all",
+            )
         files: list[FileInfo] = [
             {
-                "session": r["session_id"],
-                "parent_id": r["parent_id"],
-                "transcript": r["transcript"],
-                "activity": r["session_dir"] + "/activity.jsonl",
+                "session": r["identity"]["session_id"],
+                "parent_id": r["identity"]["parent_id"],
+                "transcript": r["result"]["transcript"],
+                "activity": r["identity"]["session_dir"] + "/activity.jsonl",
             }
             for r in rows
-            if r["session_id"] == selected or (selected is None and (scope == "all" or r["parent_id"] == self.registry.parent))
+            if r["identity"]["session_id"] == selected
+            or (selected is None and (scope == "all" or r["identity"]["parent_id"] == self.registry.parent))
         ]
         while len(json.dumps(files).encode()) > 12000:
             files.pop()
@@ -259,7 +265,7 @@ class Server:
         if name in ("run", "resume") and selected and not error:
             text += ". Call sessions for status."
         if machine and not error:
-            text = json.dumps(row if selected else rows if scope != "models" else message)
+            text = json.dumps(wire_session(row) if selected and row else [wire_session(r) for r in rows] if scope != "models" else message)
         return {
             "content": [{"type": "text", "text": text}],
             "isError": error,
@@ -278,11 +284,11 @@ class Server:
     def terminal_text(self, scoped: Registry, directory: Path, row: Session) -> str:
         lines = [describe(row)]
         if scoped.file(directory, "result.json").exists():
-            answer = scoped.read(directory, "result.json").get("summary", {}).get("text") or ""
+            answer = scoped.read(directory, "result.json")["result"].get("summary", {}).get("text") or ""
             if answer:
                 lines.append(answer[:ANSWER] + (f"\n[cut at {ANSWER} characters]" if len(answer) > ANSWER else ""))
-        path = row["transcript"].get("path")
-        lines.append(f"full record: {path}" if path else f"no transcript: {row['transcript'].get('unavailable')}")
+        path = row["result"]["transcript"].get("path")
+        lines.append(f"full record: {path}" if path else f"no transcript: {row['result']['transcript'].get('unavailable')}")
         return "\n".join(lines)
 
     def task(self, session: str, *, creating: bool = False) -> Reply:
@@ -290,17 +296,17 @@ class Server:
         row = verification.current(scoped.status(session))
         activity = scoped.file(directory, "activity.jsonl")
         summary = activity_summary(activity, stamp(activity))
-        state = row["state"]
+        state = row["liveness"]["state"]
         status = {"done": "completed", "failed": "completed", "interrupted": "completed", "stopped": "cancelled"}.get(state, "working")
         task: Reply = {
             "resultType": "task" if creating else "complete",
             "taskId": session,
-            "assignmentId": row.get("assignment", session),
+            "assignmentId": row["identity"].get("assignment", session),
             "status": status,
             "statusMessage": task_message(row, summary, time.time()),
-            "createdAt": datetime.fromtimestamp(row["created_at"], UTC).isoformat(),
+            "createdAt": datetime.fromtimestamp(row["liveness"]["created_at"], UTC).isoformat(),
             "lastUpdatedAt": datetime.fromtimestamp(
-                row.get("ended_at") or max(row["updated_at"], summary.get("last_activity_at") or 0), UTC
+                row["liveness"].get("ended_at") or max(row["liveness"]["updated_at"], summary.get("last_activity_at") or 0), UTC
             ).isoformat(),
             "ttlMs": None,
             "pollIntervalMs": 2000,
@@ -313,7 +319,7 @@ class Server:
 
     def cancel(self, session: str) -> Reply:
         scoped, _ = self.task_directory(session)
-        if scoped.status(session)["state"] not in TERMINAL:
+        if scoped.status(session)["liveness"]["state"] not in TERMINAL:
             self.stop({"session": session}, [])
         return {"resultType": "complete"}
 

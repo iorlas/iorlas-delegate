@@ -10,7 +10,7 @@ from any_printable import one_line, strip_ansi
 from .activity import redact
 from .catalog import CATALOG
 from .evidence import compact, verification_text
-from .records import ActivitySummary, CurrentActivity, Session
+from .records import ActivitySummary, CurrentActivity, Session, updated
 from .registry import TERMINAL
 from .stuck import is_stuck
 
@@ -93,9 +93,13 @@ def current_command(current: CurrentActivity) -> str:
 
 
 def terminal_detail(row: Session) -> tuple[str, str]:
-    state = row["state"]
+    state = row["liveness"]["state"]
     glyph = {"done": "✅", "stopped": "⏹"}.get(state, "❌")
-    if state == "done" and row.get("role") == "build" and (row.get("verification") or {}).get("disposition") == "rejected":
+    if (
+        state == "done"
+        and row["identity"].get("role") == "build"
+        and (row["result"].get("verification") or {}).get("disposition") == "rejected"
+    ):
         glyph = "⚠️"
     detail = {"stopped": "cancelled", "interrupted": "failed"}.get(state, state)
     if detail == "failed":
@@ -106,27 +110,27 @@ def terminal_detail(row: Session) -> tuple[str, str]:
             "read_only": "policy stop",
             "secrets": "policy stop",
             "policy": "policy stop",
-        }.get((row.get("outcome") or {}).get("reason", ""), "worker error")
+        }.get((row["result"].get("outcome") or {}).get("reason", ""), "worker error")
         detail += ": " + label
     return glyph, detail
 
 
 def live_detail(row: Session, summary: ActivitySummary, now: float) -> tuple[str, str]:
-    state = row["state"]
+    state = row["liveness"]["state"]
     glyph = "⏳"
     current = summary.get("current")
-    reason = row.get("reason") or ""
+    reason = row["liveness"].get("reason") or ""
     queue = re.fullmatch(r"queued: provider .+ busy \((\d+) of (\d+)\)", reason)
-    if row.get("stop_requested"):
+    if row["liveness"].get("stop_requested"):
         glyph = "⏹"
         detail = "stopping"
     elif is_stuck(row, now):
         glyph = "⚠️"
-        last = summary.get("last_activity_at") or row.get("started_at") or row["created_at"]
+        last = summary.get("last_activity_at") or row["liveness"].get("started_at") or row["liveness"]["created_at"]
         detail = f"quiet {max(0, int(now - last)) // 60}m" + (" in: " + current_command(current) if current else "")
     elif state == "queued" or queue:
         detail = "queued" + (f", provider busy {queue[1]}/{queue[2]}" if queue else "")
-    elif row.get("phase") == "verifying" or state == "verifying":
+    elif row["liveness"].get("phase") == "verifying" or state == "verifying":
         detail = "verifying"
     elif state == "running":
         glyph = "▶"
@@ -140,13 +144,17 @@ def live_detail(row: Session, summary: ActivitySummary, now: float) -> tuple[str
 
 
 def task_message(row: Session, summary: ActivitySummary, now: float) -> str:
-    model = row.get("actual_model") or row["model"]
-    model = next((alias for alias, pair in CATALOG.items() if pair == (row["harness"], model)), model)
-    title = clean(row.get("title") or "", 40) or clean(row.get("brief_preview") or "", 40) or row["session_id"][:8]
-    role, state = row.get("role") or "", row["state"]
-    end = row.get("ended_at") or row["updated_at"] if state in TERMINAL else now
-    elapsed = duration(end - (row.get("started_at") or row["created_at"]))
-    receipt = row.get("verification") if role == "build" else None
+    model = row["result"].get("actual_model") or row["launch"]["model"]
+    model = next((alias for alias, pair in CATALOG.items() if pair == (row["launch"]["harness"], model)), model)
+    title = (
+        clean(row["identity"].get("title") or "", 40)
+        or clean(row["identity"].get("brief_preview") or "", 40)
+        or row["identity"]["session_id"][:8]
+    )
+    role, state = row["identity"].get("role") or "", row["liveness"]["state"]
+    end = row["liveness"].get("ended_at") or row["liveness"]["updated_at"] if state in TERMINAL else now
+    elapsed = duration(end - (row["liveness"].get("started_at") or row["liveness"]["created_at"]))
+    receipt = row["result"].get("verification") if role == "build" else None
     glyph, detail = terminal_detail(row) if state in TERMINAL else live_detail(row, summary, now)
     parts = [f"{glyph} {ROLES.get(role, '')}{title}", clean(detail, 50), elapsed]
     commands = summary.get("commands", {})
@@ -154,13 +162,13 @@ def task_message(row: Session, summary: ActivitySummary, now: float) -> str:
         parts.append(f"{commands['total']} cmds" + (f", {commands['failed']} failed" if commands.get("failed") else ""))
     if state in TERMINAL and receipt:
         parts.append(f"gate {receipt['disposition']}, {len((receipt.get('candidate') or {}).get('changes', []))} files")
-    if state in TERMINAL and (tokens := row.get("tokens")) and any(tokens.get(k) is not None for k in ("in", "out")):
+    if state in TERMINAL and (tokens := row["usage"].get("tokens")) and any(tokens.get(k) is not None for k in ("in", "out")):
         parts.append(f"{compact(tokens.get('in'))} in/{compact(tokens.get('out'))} out")
     parts.append(clean(model.rsplit("/", 1)[-1], 16))
     message = " · ".join(parts)
-    if state != "stopped" and not row.get("stop_requested"):
+    if state != "stopped" and not row["liveness"].get("stop_requested"):
         if state in TERMINAL:
-            say = next((line for line in sanitized(row.get("answer_preview") or "").splitlines() if line.strip()), "")
+            say = next((line for line in sanitized(row["result"].get("answer_preview") or "").splitlines() if line.strip()), "")
             say = say.lstrip("# *->`\t")
         else:
             say = next(iter(reversed(summary.get("output_tail", []))), "")
@@ -171,26 +179,30 @@ def task_message(row: Session, summary: ActivitySummary, now: float) -> str:
 
 def recent(rows: list[Session], all_rows: bool = False) -> tuple[list[Session], int]:
     cutoff = time.time() - 7 * 86400
-    ordered = sorted(rows, key=lambda r: r["created_at"], reverse=True)
-    shown = ordered if all_rows else [r for r in ordered if r["created_at"] >= cutoff][:10]
-    shown = ordered if all_rows else [r for r in ordered if r in shown or (r["state"] in TERMINAL and not r.get("delivered"))]
+    ordered = sorted(rows, key=lambda r: r["liveness"]["created_at"], reverse=True)
+    shown = ordered if all_rows else [r for r in ordered if r["liveness"]["created_at"] >= cutoff][:10]
+    shown = (
+        ordered
+        if all_rows
+        else [r for r in ordered if r in shown or (r["liveness"]["state"] in TERMINAL and not r["liveness"].get("delivered"))]
+    )
     return shown, len(rows) - len(shown)
 
 
 def session_line(row: Session) -> str:
-    row = row | {"state": "stuck" if is_stuck(row) else row["state"]}
-    model = row.get("actual_model") or row["model"] or "default"
-    title = " ".join((row.get("title") or "untitled").split())[:80]
-    tokens = row.get("tokens") or {}
+    row = updated(row, liveness={"state": "stuck" if is_stuck(row) else row["liveness"]["state"]})
+    model = row["result"].get("actual_model") or row["launch"]["model"] or "default"
+    title = " ".join((row["identity"].get("title") or "untitled").split())[:80]
+    tokens = row["usage"].get("tokens") or {}
     usage = f"{compact(tokens.get('in'))} in / {compact(tokens.get('out'))} out"
-    outcome = row.get("outcome")
+    outcome = row["result"].get("outcome")
     reason = outcome.get("reason", "") if outcome else ""
-    problem = reason or next(iter(row.get("problems") or []), "")
-    problem = row.get("reason") or " ".join(problem.split())[:60]
-    text = f"{row['session_id'][:8]} {row['state']} {model} · {title} · {usage}"
-    text += f" · sandbox: {row['sandbox']}" if row.get("sandbox") else ""
-    text += " · " + verification_text(row, short=True) if row.get("role") == "build" else ""
-    text += " · outstanding" if row["state"] in TERMINAL and not row.get("delivered") else ""
+    problem = reason or next(iter(row["result"].get("problems") or []), "")
+    problem = row["liveness"].get("reason") or " ".join(problem.split())[:60]
+    text = f"{row['identity']['session_id'][:8]} {row['liveness']['state']} {model} · {title} · {usage}"
+    text += f" · sandbox: {row['launch']['sandbox']}" if row["launch"].get("sandbox") else ""
+    text += " · " + verification_text(row, short=True) if row["identity"].get("role") == "build" else ""
+    text += " · outstanding" if row["liveness"]["state"] in TERMINAL and not row["liveness"].get("delivered") else ""
     return text + (" · " + problem if problem else "")
 
 

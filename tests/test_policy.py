@@ -19,11 +19,13 @@ from any_agent.readiness import Readiness
 from any_agent.supervisor import LiveSink
 from any_shell_policy import git_write
 from hermetic import HANG_CAP
+from sessions import session_record
 
 from delegate import harnesses, policy, routing, worker
 from delegate.policy import secret_hit
 from delegate.process import invoke
-from delegate.registry import Record, Request
+from delegate.records import Session
+from delegate.registry import Request
 
 
 def call(tool: str, inputs: dict[str, object]):
@@ -71,7 +73,7 @@ class Policy(unittest.TestCase):
         request = Request("codex", "gpt-6-luna", "low", str(Path(__file__).parent), "brief")
         harness = harnesses.ADAPTERS["codex"].make({})
         self.addCleanup(harness.cleanup)
-        spec = worker.launch_spec(harness, request, {"attempt_id": "a"}, {}, "codex", "brief")
+        spec = worker.launch_spec(harness, request, session_record(attempt_id="a"), {}, "codex", "brief")
         self.assertIn("--skip-git-repo-check", spec.argv)
 
     def test_codex_fixed_access_and_claude_hook(self):
@@ -110,7 +112,14 @@ class Policy(unittest.TestCase):
                 request = Request("claude", "", "", ".", "/sessions/s1/brief.txt", write=write, resume=resume)
                 harness = harnesses.ADAPTERS["claude"].make({})
                 self.addCleanup(harness.cleanup)
-                spec = worker.launch_spec(harness, request, {"attempt_id": "12345678123456781234567812345678"}, {}, "claude", "brief")
+                spec = worker.launch_spec(
+                    harness,
+                    request,
+                    session_record(attempt_id="12345678123456781234567812345678"),
+                    {},
+                    "claude",
+                    "brief",
+                )
                 settings = json.loads(spec.argv[spec.argv.index("--settings") + 1])
                 hook = settings["hooks"]["PreToolUse"][0]["hooks"][0]
                 self.assertIn(policy.__file__, hook["command"])
@@ -125,7 +134,14 @@ class Policy(unittest.TestCase):
                     for resume in (None, "saved-ref"):
                         harness = harnesses.ADAPTERS["codex"].make({})
                         self.addCleanup(harness.cleanup)
-                        spec = worker.launch_spec(harness, replace(request, resume=resume), {"attempt_id": "a"}, {}, "codex", "brief")
+                        spec = worker.launch_spec(
+                            harness,
+                            replace(request, resume=resume),
+                            session_record(attempt_id="a"),
+                            {},
+                            "codex",
+                            "brief",
+                        )
                         self.assertEqual(request.write, role == "build")
                         sandbox = build_sandbox if request.write else "read-only"
                         if resume:
@@ -227,9 +243,9 @@ class Policy(unittest.TestCase):
                 return supervisor.out
 
             with patch("delegate.worker.agent.run", side_effect=run):
-                result = worker.run_attempt(registry, directory, request, {"attempt_id": "a"}, sink, "brief")
-            self.assertEqual(result["state"], "failed")
-            self.assertEqual(result["outcome"], {"reason": reason, "detail": detail, "source": "ours"})
+                result = worker.run_attempt(registry, directory, request, session_record(attempt_id="a"), sink, "brief")
+            self.assertEqual(result["liveness"]["state"], "failed")
+            self.assertEqual(result["result"]["outcome"], {"reason": reason, "detail": detail, "source": "ours"})
 
     def test_open_codex_stream_only_stops_for_hard_evidence(self):
         brief = Path.home() / "brief"
@@ -267,7 +283,7 @@ class Policy(unittest.TestCase):
                 patch("delegate.worker.agent.run", side_effect=run),
                 patch("delegate.harnesses.Adapter.ready", return_value=(True, "", Readiness(state="ready", executable="/fake"))),
             ):
-                worker.run_attempt(registry, directory, request, {"attempt_id": "a"}, sink, "brief")
+                worker.run_attempt(registry, directory, request, session_record(attempt_id="a"), sink, "brief")
             self.assertEqual(checked, [False, False, False, True])
 
     def test_non_write_git_violation_becomes_a_problem(self):
@@ -278,7 +294,7 @@ class Policy(unittest.TestCase):
             registry = worker.Registry()
             with patch("delegate.registry.identity", return_value={}):
                 directory = registry.create(request)
-            result: Record = {"state": "done", "stops": [], "persistence_errors": []}
+            result = session_record(state="done", stops=[], persistence_errors=[])
             before = {"head": "a", "branch": "main", "unavailable": None if available else "OSError"}
             after = dict(before, head="b" if changed else "a")
             with (
@@ -291,8 +307,8 @@ class Policy(unittest.TestCase):
             saved = registry.read(directory, "result.json")
             observed = "files changed in the working tree during a read-only run; may not come from this worker"
             expected = [observed] if not write and changed and available else []
-            self.assertEqual(saved["problems"], expected)
-            self.assertEqual(saved["git_violation"], changed and available)
+            self.assertEqual(saved["result"]["problems"], expected)
+            self.assertEqual(saved["result"]["git_violation"], changed and available)
 
     def test_worker_cannot_stop_other_workers(self):
         for command in ("kill 123", "pkill server", "killall python", "FOO=1 kill 123"):
@@ -422,9 +438,9 @@ class Policy(unittest.TestCase):
             with patch("delegate.registry.identity", return_value={}):
                 directory = registry.create(request)
 
-            def run(*args: object, path: Path = path) -> Record:
+            def run(*args: object, path: Path = path) -> Session:
                 path.write_text("changed during run")
-                return {"state": "done", "outcome": None, "stops": [], "persistence_errors": []}
+                return session_record(state="done", outcome=None, stops=[], persistence_errors=[])
 
             with (
                 patch("delegate.worker.run_attempt", side_effect=run),
@@ -433,10 +449,10 @@ class Policy(unittest.TestCase):
             ):
                 worker.execute(directory)
             saved = registry.read(directory, "result.json")
-            self.assertEqual(saved["state"], "done")
-            self.assertIsNone(saved["outcome"])
+            self.assertEqual(saved["liveness"]["state"], "done")
+            self.assertIsNone(saved["result"]["outcome"])
             self.assertEqual(
-                saved["problems"],
+                saved["result"]["problems"],
                 []
                 if write
                 else [
@@ -466,7 +482,7 @@ class Policy(unittest.TestCase):
                 current = replace(request, role="", resume="saved") if resumed else request
                 harness = harnesses.ADAPTERS["codex"].make({})
                 self.addCleanup(harness.cleanup)
-                spec = worker.launch_spec(harness, current, {"attempt_id": "a"}, {}, "codex", "write a report")
+                spec = worker.launch_spec(harness, current, session_record(attempt_id="a"), {}, "codex", "write a report")
                 if not (isinstance(spec.stdin, str)):
                     raise AssertionError
                 self.assertEqual(spec.stdin.count(contract), 0 if role == "build" else 1)
@@ -509,7 +525,7 @@ class Policy(unittest.TestCase):
         ):
             worker.execute(directory)
         result = registry.read(directory, "result.json")
-        self.assertEqual(result["state"], "done")
+        self.assertEqual(result["liveness"]["state"], "done")
         findings = [
             "`python3` is not a reading command",
             "`node` is not a reading command",
@@ -517,9 +533,9 @@ class Policy(unittest.TestCase):
             "`tee` is not a reading command",
             "git push",
         ]
-        self.assertEqual(result["problems"], ["command policy findings: " + ", ".join(findings)])
-        self.assertEqual(result["attempts"][0]["policy_findings"], findings)
-        self.assertEqual(result["attempts"][0]["problems"], result["problems"])
+        self.assertEqual(result["result"]["problems"], ["command policy findings: " + ", ".join(findings)])
+        self.assertEqual(result["result"]["attempts"][0]["result"]["policy_findings"], findings)
+        self.assertEqual(result["result"]["attempts"][0]["result"]["problems"], result["result"]["problems"])
 
     def test_stream_findings_never_stop_and_prechecks_stay_strict(self):
         for command in ("python3 -c 'print(42)'", "node -e 'console.log(42)'"):

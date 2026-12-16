@@ -12,6 +12,7 @@ import hermetic  # noqa: F401
 from any_agent.readiness import Readiness
 from any_agent.version import PI_PIN
 from app_dirs import config_dir
+from sessions import session_record
 
 from delegate import harnesses, routing, worker
 from delegate import policy as worker_policy
@@ -142,7 +143,7 @@ class Pi(unittest.TestCase):
                 spec = worker.launch_spec(
                     harnesses.ADAPTERS["pi"].make(env),
                     replace(request, resume=resume),
-                    {"attempt_id": "attempt"},
+                    session_record(attempt_id="attempt"),
                     env,
                     str(exe),
                     "the task",
@@ -199,10 +200,10 @@ class Pi(unittest.TestCase):
                 return agent.RunOutcome(rc=0, summary=agent.Summary(rc=0))
 
             with patch.dict(os.environ, env), patch("delegate.worker.agent.run", side_effect=run):
-                result = worker.run_attempt(registry, directory, request, {"attempt_id": "attempt"}, sink, "inspect")
+                result = worker.run_attempt(registry, directory, request, session_record(attempt_id="attempt"), sink, "inspect")
             self.assertNotIn("error", result)
             if role != "build":
-                self.assertTrue(result["policy_findings"])
+                self.assertTrue(result["result"]["policy_findings"])
 
     def test_missing_provider_credentials_surface_in_attempt_outcome(self):
         harness = harnesses.ADAPTERS["pi"].make({})

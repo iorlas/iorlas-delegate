@@ -15,10 +15,11 @@ from unittest.mock import patch
 import hermetic
 from app_dirs import config_dir
 from hermetic import HANG_CAP, wait_for
+from sessions import session_record
 from stream_proc import OwnedProcess, Result, observe_tree, runner, table
 
 from delegate import candidate, console, evidence, verification, worker
-from delegate.records import Candidate, Record, Session, Verification, verification_record
+from delegate.records import Candidate, Record, Verification, verification_record
 from delegate.registry import Registry, Request
 from delegate.server import Server
 from delegate.task_status import session_line
@@ -55,7 +56,7 @@ class ReceiptFixture(unittest.TestCase):
 
     def finish(self, receipt: Verification | None = None):
         return verification.complete(
-            receipt or self.frozen(), Session(state="done", attempts=[]), self.request, self.registry, self.directory
+            receipt or self.frozen(), session_record(state="done", attempts=[]), self.request, self.registry, self.directory
         )
 
 
@@ -76,9 +77,9 @@ class Receipts(ReceiptFixture):
         with patch.dict(os.environ, FAKE_CHANGES=json.dumps(changes)):
             worker.execute(self.directory)
         result = self.registry.read(self.directory, "result.json")
-        self.assertEqual(result["state"], "done", result.get("outcome"))
-        self.assertIn("all tests passed", result["summary"]["text"])
-        receipt = cast(Verification, result["verification"])
+        self.assertEqual(result["liveness"]["state"], "done", result["result"].get("outcome"))
+        self.assertIn("all tests passed", result["result"]["summary"]["text"])
+        receipt = cast(Verification, result["result"]["verification"])
         self.assertEqual(receipt["disposition"], "unverified")
         self.assertEqual(receipt["reason"], "no declaration")
         self.assertEqual(receipt["checks"], [])
@@ -113,11 +114,11 @@ class Receipts(ReceiptFixture):
         target = self.repo / "code.py"
         target.write_text("old")
         receipt = self.finish()
-        row = Session(role="build", verification=receipt)
+        row = session_record(role="build", verification=receipt)
         stamp = target.stat()
         target.write_text("new")
         os.utime(target, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
-        self.assertEqual(cast(Verification, verification.current(row)["verification"])["disposition"], "superseded")
+        self.assertEqual(cast(Verification, verification.current(row)["result"]["verification"])["disposition"], "superseded")
         self.assertEqual(receipt["disposition"], "unverified")
 
     def test_concurrent_mutation_during_capture_is_not_accepted(self):
@@ -201,24 +202,24 @@ class Receipts(ReceiptFixture):
 
     def test_capture_phase_does_not_reconcile_against_a_finished_worker(self):
         native = {"pid": 123456789, "pgid": 123456789, "start": "fixture", "boot": "fixture"}
-        self.registry.update(self.directory, worker=native, dead_since=1)
+        self.registry.update(self.directory, **session_record(worker=native, dead_since=1))
         with patch("delegate.registry.observation", return_value="gone"):
             self.assertEqual(self.registry.verification_phase(self.directory), "")
         state = self.registry.read(self.directory, "state.json")
-        self.assertEqual(state["phase"], "verifying")
-        self.assertIsNone(state["worker"])
+        self.assertEqual(state["liveness"]["phase"], "verifying")
+        self.assertIsNone(state["liveness"]["worker"])
         self.assertNotIn("dead_since", state)
         with patch("delegate.registry.observation", return_value="matching"), patch("delegate.registry.time.time", return_value=100):
-            self.assertEqual(self.registry.status(self.directory.name)["state"], "running")
-        self.registry.update(self.directory, worker=native)
+            self.assertEqual(self.registry.status(self.directory.name)["liveness"]["state"], "running")
+        self.registry.update(self.directory, **session_record(worker=native))
         with patch("delegate.registry.observation", return_value="unknown"):
             self.assertEqual(self.registry.verification_phase(self.directory), "worker custody uncertain")
 
     def test_stop_and_uncertain_worker_evidence_prevent_acceptance(self):
-        self.registry.update(self.directory, stop_requested=True)
+        self.registry.update(self.directory, **session_record(stop_requested=True))
         self.assertEqual(self.finish()["reason"], "verification cancelled")
-        self.registry.update(self.directory, stop_requested=False)
-        result = Session(state="unknown")
+        self.registry.update(self.directory, **session_record(stop_requested=False))
+        result = session_record(state="unknown")
         self.assertEqual(
             verification.complete(self.frozen(), result, self.request, self.registry, self.directory)["reason"],
             "execution evidence uncertain",
@@ -287,9 +288,9 @@ class Gates(ReceiptFixture):
 
     def test_success_prose_and_fabricated_receipt_cannot_hide_failing_gate(self):
         result = self.fake_build({"src/code.py": "fail", "src/receipt.json": '{"disposition":"accepted"}'})
-        receipt = cast(Verification, result["verification"])
-        self.assertEqual(result["state"], "done")
-        self.assertIn("all tests passed", result["summary"]["text"])
+        receipt = cast(Verification, result["result"]["verification"])
+        self.assertEqual(result["liveness"]["state"], "done")
+        self.assertIn("all tests passed", result["result"]["summary"]["text"])
         self.assertEqual(receipt["disposition"], "rejected", receipt)
         self.assertEqual(receipt["checks"][0]["rc"], 1)
         self.assertEqual(receipt["checks"][0]["outcome"], "failed")
@@ -312,7 +313,7 @@ class Gates(ReceiptFixture):
 
     def test_positive_gate_approval_and_same_size_edit_supersedes_next_task(self):
         result = self.fake_build({"src/code.py": "good"})
-        receipt = cast(Verification, result["verification"])
+        receipt = cast(Verification, result["result"]["verification"])
         self.assertEqual(receipt["disposition"], "accepted", receipt)
         self.assertEqual(receipt["isolation"], "none")
         self.assertEqual(receipt["verifier"], "same-user supervisor child")
@@ -321,7 +322,10 @@ class Gates(ReceiptFixture):
         self.source.write_text("evil")
         os.utime(self.source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
         self.assertIn("superseded", Server().task(self.directory.name)["result"]["content"][0]["text"])
-        self.assertEqual(cast(Verification, self.registry.read(self.directory, "result.json")["verification"])["disposition"], "accepted")
+        self.assertEqual(
+            cast(Verification, self.registry.read(self.directory, "result.json")["result"]["verification"])["disposition"],
+            "accepted",
+        )
 
     def test_invalid_acceptance_never_renders_green(self):
         good = self.finish()
@@ -336,10 +340,10 @@ class Gates(ReceiptFixture):
         }
         for name, receipt in broken.items():
             with self.subTest(name):
-                self.registry.finish(self.directory, Session(state="done", verification=receipt))
+                self.registry.finish(self.directory, session_record(state="done", verification=receipt))
                 row = self.registry.status(self.directory.name)
-                self.assertEqual(cast(Verification, row["verification"])["disposition"], "unverified")
-                listed = next(r for r in self.registry.list() if r["session_id"] == self.directory.name)
+                self.assertEqual(cast(Verification, row["result"]["verification"])["disposition"], "unverified")
+                listed = next(r for r in self.registry.list() if r["identity"]["session_id"] == self.directory.name)
                 texts = [
                     session_line(listed),
                     evidence.verification_text(row),
@@ -364,7 +368,8 @@ class Gates(ReceiptFixture):
         self.assertEqual(receipt["reason"], "candidate changed during verification", receipt)
         self.assertEqual(receipt["disposition"], "unverified")
         self.assertEqual(
-            cast(Verification, verification.current(Session(verification=receipt))["verification"])["reason"], receipt["reason"]
+            cast(Verification, verification.current(session_record(verification=receipt))["result"]["verification"])["reason"],
+            receipt["reason"],
         )
 
     def test_log_is_private_bounded_and_digest_covers_the_full_stream(self):
@@ -434,8 +439,8 @@ class Gates(ReceiptFixture):
         thread = threading.Thread(target=execute)
         thread.start()
         self.addCleanup(thread.join, HANG_CAP)
-        wait_for(lambda: pidfile.exists() and self.registry.read(self.directory, "state.json").get("verifier"))
-        native = self.registry.read(self.directory, "state.json")["verifier"]
+        wait_for(lambda: pidfile.exists() and self.registry.read(self.directory, "state.json")["liveness"].get("verifier"))
+        native = self.registry.read(self.directory, "state.json")["liveness"]["verifier"]
         if native is None:
             self.fail("missing verifier registration")
         report = worker.stop(self.directory.name)
@@ -446,26 +451,26 @@ class Gates(ReceiptFixture):
         self.assertFalse(report["uncertain"])
         self.assertEqual(observe_tree(OwnedProcess(native["pid"], native["pgid"], native["start"], native["boot"])), "gone")
         result = self.registry.read(self.directory, "result.json")
-        self.assertIn("all tests passed", result["summary"]["text"])
-        receipt = cast(Verification, result["verification"])
+        self.assertIn("all tests passed", result["result"]["summary"]["text"])
+        receipt = cast(Verification, result["result"]["verification"])
         self.assertEqual(receipt["reason"], "verification cancelled")
         self.assertEqual(receipt["disposition"], "unverified")
         self.assertFalse(self.child_alive(pidfile))
 
     def test_stop_racing_with_publication_cannot_publish_acceptance(self):
         result = self.fake_build({})
-        self.assertEqual(cast(Verification, result["verification"])["disposition"], "accepted")
-        self.registry.update(self.directory, stop_requested=True)
+        self.assertEqual(cast(Verification, result["result"]["verification"])["disposition"], "accepted")
+        self.registry.update(self.directory, **session_record(stop_requested=True))
         self.registry.finish(self.directory, result)
-        receipt = cast(Verification, self.registry.read(self.directory, "result.json")["verification"])
+        receipt = cast(Verification, self.registry.read(self.directory, "result.json")["result"]["verification"])
         self.assertEqual(receipt["disposition"], "unverified")
         self.assertEqual(receipt["reason"], "verification cancelled")
-        self.assertEqual(self.registry.read(self.directory, "result.json")["state"], "done")
+        self.assertEqual(self.registry.read(self.directory, "result.json")["liveness"]["state"], "done")
 
     def test_explicit_stop_includes_a_retained_verifier_identity(self):
         native = {"pid": 123456789, "pgid": 123456789, "start": "fixture", "boot": "fixture"}
         for phase in ("", "verifying"):
-            self.registry.update(self.directory, state="done", phase=phase, verifier=native)
+            self.registry.update(self.directory, **session_record(state="done", phase=phase, verifier=native))
             observed = type("Observation", (), {"kind": "matching"})()
             with (
                 patch("delegate.worker.observe_owned", return_value=observed),
