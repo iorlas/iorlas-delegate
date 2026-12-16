@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.145.0 - 2026-12-16
+
+- Lanes stage 1: licenses.json, project rules, pinned license sets with env-var keys; pin any-agent 0.39.0
+
 ## 0.144.0 - 2026-12-16
 
 - Split the Session record into identity, launch, liveness, result and usage parts; field-count ratchet
