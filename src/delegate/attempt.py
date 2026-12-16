@@ -6,16 +6,18 @@ from typing import cast
 import any_agent as agent
 from any_agent.classify import UnsupportedModel
 
-from . import policy
+from . import licenses, policy, routing
 from .records import Outcome, SavedSummary, Session
 from .usage import token_counts
 
 
-def attempt_result(final: agent.AttemptResult, guard: policy.Filter, version: str) -> Session:
+def attempt_result(final: agent.AttemptResult, guard: policy.Filter, version: str, license_name: str = "") -> Session:
     summary, raw = final.summary, final.raw
     why = final.outcome.classification
     if why and why.reason == "secrets" and guard.hit:
         why = why._replace(reason=guard.hit.reason)
+    if why and license_name and why.reason in routing.LIMITS:
+        why = why._replace(detail="license exhausted: " + license_name)
     version = summary.harness_version or version
     if isinstance(why, UnsupportedModel):
         why = why._replace(
@@ -58,7 +60,7 @@ def attempt_result(final: agent.AttemptResult, guard: policy.Filter, version: st
 
     if has_summary:
         result["result"]["summary"] = cast(SavedSummary, asdict(summary))
-    return result
+    return licenses.safe(result)
 
 
 def model_effort(harness: agent.Harness, model: str, effort: str) -> str:

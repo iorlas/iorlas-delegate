@@ -4,6 +4,7 @@ import math
 import os
 
 from .harnesses import ADAPTERS
+from .licenses import stripped
 from .records import Reading, Window
 
 DAYS = 3
@@ -11,9 +12,10 @@ DAYS = 3
 
 def snapshot() -> dict[str, Reading]:
     found: dict[str, Reading] = {}
+    env = stripped(os.environ)
     for adapter in ADAPTERS.values():
         try:
-            readings = adapter.make(os.environ).quota(os.environ, DAYS)
+            readings = adapter.make(env).quota(env, DAYS)
         except OSError:
             continue
         for reading in readings:

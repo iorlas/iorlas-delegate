@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 import sys
@@ -19,8 +18,8 @@ from any_agent.activity import Timeline
 from any_agent.procs import Worker
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
-from . import evidence, git, harnesses, hosts, limits, policy, policy_blocks, routing, verification
-from .activity import ActivitySink
+from . import evidence, git, harnesses, hosts, licenses, limits, policy, policy_blocks, routing, verification
+from .activity import ActivitySink, redact
 from .attempt import attempt_result, model_effort
 from .environment import without_launcher_env, worker_env
 from .process import invoke
@@ -29,6 +28,7 @@ from .registry import _MUTEX, Registry, Request, Session, identity, observation,
 
 
 def spawn(request: Request) -> str:
+    licenses.check(request)
     registry = Registry()
     directory = registry.create(request)
     env = without_launcher_env(dict(os.environ))
@@ -63,6 +63,7 @@ def spawn(request: Request) -> str:
 
 
 def launch_spec(harness: agent.Harness, request: Request, state: Session, env: dict[str, str], exe: str, brief: str) -> agent.LaunchSpec:
+    lane = licenses.check(request)
     if request.requested and (request.harness, request.model) != routing.resolve(request.requested):
         raise ValueError(f"explicit model {request.requested} cannot launch as {request.harness}:{request.model}")
     extras = policy.inputs(request)
@@ -75,7 +76,9 @@ def launch_spec(harness: agent.Harness, request: Request, state: Session, env: d
             effort=model_effort(harness, request.model, request.effort),
             prompt=policy.RULES + policy.instructions(request.cwd, request.write) + "\n" + brief,
             system=pin,
-            env=env,
+            env=licenses.launch_env(lane, env) if lane else env,
+            auth=lane.kind if lane else "subscription",
+            api_key_env=lane.env if lane else "",
             session=state["liveness"]["attempt_id"],
             write=request.write,
             sandbox=request.sandbox,
@@ -87,7 +90,11 @@ def launch_spec(harness: agent.Harness, request: Request, state: Session, env: d
 
 
 def resolve_exe(request: Request, env: dict[str, str], result: Session) -> str:
-    ready, detail, probe = harnesses.ADAPTERS[request.harness].ready(request.model, env)
+    lane = licenses.check(request)
+    probe_env = dict(env)
+    if lane and lane.env and os.environ.get(lane.env):
+        probe_env[lane.env] = licenses.PRESENCE
+    ready, detail, probe = routing.ready_model((request.harness, request.model), probe_env, lane)
     result["result"]["harness_version"] = probe.version or ""
     result["result"]["harness_update"] = asdict(probe.harness_version) if probe.harness_version else None
     if not ready:
@@ -115,7 +122,7 @@ def run_attempt(
     errors: list[str] = []
     hooks = agent.RunHooks(unattended=False)
     result = Session(
-        identity={},
+        identity={"license_set": request.license_set},
         usage={},
         liveness={"attempt_id": state["liveness"]["attempt_id"], "state": "failed"},
         launch={
@@ -123,6 +130,8 @@ def run_attempt(
             "model": request.model,
             "effort": request.effort,
             "sandbox": state["launch"].get("sandbox", ""),
+            "license_name": request.license_name,
+            "license_kind": request.license_kind,
         },
         result={"problems": [], "transcript": {"path": None, "unavailable": "run did not finish"}},
     )
@@ -151,7 +160,7 @@ def run_attempt(
 
     def project(final: agent.AttemptResult) -> None:
         unavailable = result["result"].get("outcome")
-        projected = attempt_result(final, guard, result["result"].get("harness_version", ""))
+        projected = attempt_result(final, guard, result["result"].get("harness_version", ""), request.license_name)
         result["liveness"].update(projected["liveness"])
         result["result"].update(projected["result"])
         result["usage"].update(projected["usage"])
@@ -270,6 +279,7 @@ def execute(directory: Path) -> None:
                     break
                 if (
                     request.requested
+                    or request.license_name
                     or not request.fallback
                     or (result["result"].get("outcome") or {}).get("reason") not in routing.LIMITS | {"unavailable"}
                 ):
@@ -278,10 +288,10 @@ def execute(directory: Path) -> None:
                 state = registry.advance(directory, request, current)
             sink.timeline = Timeline(scope=state["liveness"]["attempt_id"] + ":", output_cap=1500)
             sink.final_text = ""
-            brief += (
-                "\nPrevious unavailable or quota-limited attempt (may have changed files): inspect existing work before continuing.\n"
-                + json.dumps(result)
-            )
+            brief += "\nPrevious unavailable or quota-limited attempt may have changed files; inspect existing work before continuing.\n"
+            outcome = result["result"].get("outcome")
+            if outcome and outcome.get("reason") == "unavailable":
+                brief += redact(outcome.get("detail", ""))[:300] + "\n"
     publish(registry, directory, request, before, sink, attempts, result, receipt)
     if pending:
         raise pending[0]
@@ -339,7 +349,7 @@ def notify(row: Session) -> None:
     title = (row["identity"].get("title") or row["identity"]["session_id"][:8]).replace("\\", "").replace('"', "'")
     try:
         script = f'display notification "{text}" with title "Delegate: {title}"'
-        invoke(subprocess.run, ["osascript", "-e", script], capture_output=True, timeout=5)
+        invoke(subprocess.run, ["osascript", "-e", script], env=licenses.stripped(os.environ), capture_output=True, timeout=5)
     except (OSError, subprocess.SubprocessError):
         pass
 

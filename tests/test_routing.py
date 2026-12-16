@@ -220,7 +220,7 @@ class Routing(unittest.TestCase):
     def test_real_stdio_fixture_passes_readiness_and_still_runs_its_scenario(self):
         home = Path.home()
         binary = install_fake_claude(home)
-        env = dict(os.environ, PATH=str(binary.parent), PYTHONPATH=str(ROOT / "src"))
+        env = {"HOME": str(home), "PATH": str(binary.parent), "PYTHONPATH": str(ROOT / "src")}  # no ambient routing variables
         ready, why, exe = harnesses.ADAPTERS["claude"].ready("fixture", env)
         self.assertTrue(ready, why)
         self.assertEqual(exe.executable, str(binary))

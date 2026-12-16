@@ -9,8 +9,10 @@ from typing import TYPE_CHECKING, TypedDict
 
 import any_agent as agent
 from any_agent.readiness import Readiness, readiness
+from child_env import scrub
 
 from .discovery import modules
+from .licenses import PRESENCE, stripped
 
 if TYPE_CHECKING:
     from .registry import Request
@@ -57,8 +59,16 @@ class Adapter:
     def make(self, env: Mapping[str, str], root: Path | None = None) -> agent.Harness:
         return self.factory(env, root)
 
-    def ready(self, model: str, env: dict[str, str]) -> tuple[bool, str, Readiness]:
-        evidence = readiness(self.make(env), env, model=model)
+    def ready(self, model: str, env: dict[str, str], *, auth: str = "", api_key_env: str = "") -> tuple[bool, str, Readiness]:
+        env = stripped(env)
+        if auth:
+            env = scrub(env)
+            # Shelf's API readiness checks presence only. Never give version/login probes a real key.
+            if auth == "api_key":
+                env[api_key_env] = PRESENCE
+            evidence = readiness(self.make(env), env, model=model, auth=auth, api_key_env=api_key_env)
+        else:
+            evidence = readiness(self.make(env), env, model=model)
         if evidence.state == "ready":
             return True, "", evidence
         if self.unverified and evidence.state == "unverified":

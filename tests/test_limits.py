@@ -170,7 +170,7 @@ class ProviderLimits(unittest.TestCase):
         row = registry.status(directory.name)
         self.assertIn("queued: provider local busy", reason)
         self.assertEqual(row["launch"]["requested"], "HAIKU")
-        self.assertEqual(row["launch"]["requested_model"], routing.CATALOG["haiku"][1])
+        self.assertEqual(row["launch"]["model"], routing.CATALOG["haiku"][1])
         self.assertFalse(self.event("second", "start").exists())
         self.release("second")
         self.release("first")

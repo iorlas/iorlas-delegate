@@ -89,7 +89,7 @@ class Core(unittest.TestCase):
         state = self.registry.status(session)
         self.assertEqual(state["liveness"]["state"], "done")
         self.assertEqual(state["result"]["vendor_ref"], "fake-1")
-        self.assertEqual(state["launch"]["requested_model"], "requested")
+        self.assertEqual(state["launch"]["model"], "requested")
         lines = self.registry.activity(session)
         self.assertTrue(lines)
         self.assertTrue(str(lines[0]["id"]).startswith(state["liveness"]["attempt_id"] + ":"))

@@ -131,14 +131,13 @@ class TaskStatus(unittest.TestCase):
     def test_caps_cleaning_urls_and_legacy_rows(self):
         registry, directory = self.fixture()
         row = registry.status(directory.name)
-        row = session_record(row, title="T" * 200, model="M" * 200, brief_preview="B" * 200)
+        row = session_record(row, title="T" * 200, model="M" * 200)
         summary = ActivitySummary(
             current=CurrentActivity(kind="command", name="", text="/bin/pytest " + "a" * 200, at=100), output_tail=["x" * 200]
         )
         with patch("delegate.task_status.is_stuck", return_value=False):
             message = task_message(row, summary, 220)
             legacy = row.copy()
-            legacy["identity"].pop("brief_preview")
             legacy["result"].pop("answer_preview", None)
             self.assertNotIn("┃", task_message(legacy, {}, 220))
         parts = message.split(" ┃ ")
@@ -310,7 +309,6 @@ class TaskStatus(unittest.TestCase):
                 state=state,
                 role=role,
                 title="T" * length,
-                brief_preview="B" * 500,
                 model="provider/" + "M" * 500,
                 harness="codex",
                 created_at=100,

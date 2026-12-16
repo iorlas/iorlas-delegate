@@ -24,6 +24,7 @@ from process_lock import LockHeldError, ProcessLock
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
 from . import console, upgrade, worker
+from .licenses import stripped
 from .process import invoke
 from .records import ProcessIdentity, SavedWeb
 from .registry import Registry, identity
@@ -293,7 +294,7 @@ class Manage:
             replace_server(record["identity"])
             live = False
         if not live:
-            env = dict(os.environ, DELEGATE_DATA_DIR=str(self.registry.root), PYTHONPATH=str(Path(__file__).resolve().parents[1]))
+            env = dict(stripped(os.environ), DELEGATE_DATA_DIR=str(self.registry.root), PYTHONPATH=str(Path(__file__).resolve().parents[1]))
             with tempfile.TemporaryFile() as diagnostics:
                 child = invoke(
                     subprocess.Popen,
