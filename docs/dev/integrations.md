@@ -46,7 +46,7 @@ Any-agent's `run` uses `harness.limits` from `Limits.for_harness`; results, task
 
 ## Project licenses (Stage 1)
 
-Optional machine-local `app_dirs.config_dir("delegate")/licenses.json` selects one exclusive Claude license per project:
+Optional machine-local `app_dirs.config_dir("delegate")/licenses.json` defines exclusive Claude licenses and sets:
 ```json
 {
   "licenses": {
@@ -56,12 +56,17 @@ Optional machine-local `app_dirs.config_dir("delegate")/licenses.json` selects o
   "sets": {
     "acme": {"pinned": true, "steps": [{"license": "acme-api"}]},
     "personal": {"pinned": true, "steps": [{"license": "personal-sub"}]}
-  },
-  "projects": {"/work/acme": "acme", "/work/personal": "personal"}
+  }
 }
 ```
+Project selection lives only in the adjacent `projects.json`:
+```json
+{"projects": {"/work/acme": {"set": "acme"}, "/work/personal": {"set": "personal"}}}
+```
 Canonical cwd selects the longest directory-component prefix after resolving symlinks. Configured machines reject unmatched
-projects, duplicate canonical paths and unknown fields; without this file native routing continues. Every set is exclusive even with
+projects (also if `projects.json` is absent), duplicate canonical paths and unknown fields. A rule without `set` uses native routing;
+without either file native routing continues. Per-role tiers and explicit escalation live in
+[project policy](../../README.md#project-policy). Every set is exclusive even with
 `pinned: false`; tier order is retained within Claude and explicit models obey the same boundary. Single-step sets fail visibly on
 exhaustion or unavailable launch. Ordered sets follow the advance rules below. Subscription uses the native login.
 API credentials reference only an uppercase environment variable name. Supervisors retain their private environment;
@@ -107,10 +112,10 @@ For example, add a monthly API license and a personal set to the same configurat
         {"license": "personal-sub", "until": {"window_exhausted": true}}
       ]
     }
-  },
-  "projects": {"/work/personal": "personal"}
+  }
 }
 ```
+Select it with `{"projects": {"/work/personal": {"set": "personal"}}}` in `projects.json`.
 Admission evaluates steps in order, again under the machine-wide admission lock before reserving. `spent_usd` advances when that
 license's current-period settled spend plus outstanding reserves reaches the threshold. The license's own `budget_usd` remains an
 absolute ceiling in every set. Monthly/manual period resets return new requests to the first eligible step. Non-last steps require

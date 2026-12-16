@@ -18,7 +18,7 @@ from hermetic import HANG_CAP, frozen_time
 from sessions import session_record
 from test_licenses import READY, LicenseFixtures, object_at
 
-from delegate import lanes, ledger, licenses, limits, routing, worker
+from delegate import lanes, ledger, licenses, limits, projects, routing, worker
 from delegate.process import invoke
 from delegate.records import Record, Session
 from delegate.registry import Registry, Request
@@ -253,7 +253,7 @@ class StepAdmission(StepFixtures):
     def test_binding_check_keeps_every_step_exclusive(self):
         request = self.request()
         with self.assertRaisesRegex(ValueError, "binding changed"):
-            licenses.check(replace(request, license_name="beta", api_key_env="BETA_AUTH"))
+            projects.admit(replace(request, license_name="beta", api_key_env="BETA_AUTH"))
         config = licenses.load()
         if config is None:
             self.fail("missing license configuration")

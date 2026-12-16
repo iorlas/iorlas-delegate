@@ -18,7 +18,7 @@ if __package__ in (None, ""):
 
 from any_agent.version import HarnessVersion, harness_version
 
-from delegate import harnesses, lanes, licenses, routing, upgrade, verification, worker
+from delegate import harnesses, lanes, projects, routing, upgrade, verification, worker
 from delegate.console import activity_summary, stamp
 from delegate.evidence import result_text, tokens_text, verification_text
 from delegate.records import FileInfo, Reply, ToolResult, updated, wire_session
@@ -60,7 +60,7 @@ VERBS: dict[str, tuple[list[str], dict[str, dict[str, str | int | list[str]]], s
 
 def run_request(args: dict[str, str], cwd: str) -> Request:
     request = Request("", "", "", cwd, "", title=args.get("title", ""), owner=args.get("owner", ""), role=args["role"])
-    binding = licenses.selection(cwd)
+    binding = projects.selection(cwd)
     if binding:
         name, lane = binding
         request = replace(
@@ -69,7 +69,7 @@ def run_request(args: dict[str, str], cwd: str) -> Request:
     selector = args.get("model", "").strip()
     if binding:
         return lanes.choose(Registry(), replace(request, requested=selector))[0]
-    candidates = routing.select(request.role, selector=selector, lane=binding[1] if binding else None)
+    candidates = routing.select(request.role, selector=selector, cwd=cwd)
     return replace(routing.apply(request, candidates[0]), fallback=candidates[1:], requested=selector)
 
 
@@ -167,7 +167,7 @@ class Server:
         if not row["result"].get("vendor_ref"):
             raise ValueError("no vendor session reference available for resume")
         request = scoped.request(directory)
-        licenses.check(request)
+        projects.admit(replace(request, resume=row["result"]["vendor_ref"]))
         brief = args.get("brief")
         if brief is not None:
             brief = f"Original brief: {request.brief}\n" + brief

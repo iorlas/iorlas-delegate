@@ -6,7 +6,7 @@ import time
 from dataclasses import replace
 from typing import cast
 
-from . import ledger, licenses, routing
+from . import ledger, licenses, projects, routing
 from .records import Record, Session
 from .registry import Registry, Request
 
@@ -54,9 +54,10 @@ def stopped(registry: Registry, config: licenses.Config, step: licenses.Step, no
 
 def choose(registry: Registry, request: Request, session: str = "", after: str = "") -> tuple[Request, str]:
     config = licenses.load()
-    if config is None:
+    rule = projects.select(request.cwd, config)
+    if config is None or rule is None or not rule.set:
         return request, ""
-    name, _first = config.select(request.cwd)
+    name = rule.set
     steps = config.sets[name]
     start = next((i + 1 for i, step in enumerate(steps) if step.license == after), 0)
     try:
@@ -72,7 +73,7 @@ def choose(registry: Registry, request: Request, session: str = "", after: str =
             lane = config.licenses[step.license]
             if lane.name == request.license_name and request.model:
                 return request, reason  # This bound model is checked again immediately before launch.
-            candidates = routing.select(request.role, selector=request.requested, lane=lane)
+            candidates = routing.select(request.role, selector=request.requested, lane=lane, cwd=request.cwd)
         except ValueError as exc:
             raise failure(config, name, str(exc)) from None
         bound = replace(
@@ -91,7 +92,7 @@ def admission(registry: Registry, request: Request, state: Session) -> Request:
     """Called inside the admission lock; resumes retain their original binding."""
     if not request.license_name or "admitted_at" in state["liveness"]:
         return request
-    licenses.check(request)
+    projects.admit(request)
     if request.resume:
         config = licenses.load()
         if config is None:
@@ -129,7 +130,7 @@ def retry(registry: Registry, request: Request, result: Session) -> Request | No
     if request.license_name:
         if outcome.get("exhaustion") not in ("window_exhausted", "credit_exhausted"):
             return None
-        licenses.check(request)
+        projects.admit(request)
         return choose(registry, request, result["identity"]["session_id"], request.license_name)[0]
     if request.fallback and outcome.get("reason") in routing.LIMITS | {"unavailable"}:
         return replace(routing.apply(request, request.fallback[0]), fallback=request.fallback[1:])

@@ -18,7 +18,7 @@ from any_agent.activity import Timeline
 from any_agent.procs import Worker
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
-from . import evidence, git, harnesses, hosts, lanes, ledger, licenses, limits, policy, policy_blocks, routing, verification
+from . import evidence, git, harnesses, hosts, lanes, ledger, licenses, limits, policy, policy_blocks, projects, routing, verification
 from .activity import ActivitySink, redact
 from .attempt import attempt_result, model_effort
 from .environment import without_launcher_env, worker_env
@@ -28,7 +28,7 @@ from .registry import _MUTEX, Registry, Request, Session, identity, observation,
 
 
 def spawn(request: Request) -> str:
-    licenses.check(request)
+    projects.admit(request)
     registry = Registry()
     directory = registry.create(request)
     env = without_launcher_env(dict(os.environ))
@@ -63,7 +63,7 @@ def spawn(request: Request) -> str:
 
 
 def launch_spec(harness: agent.Harness, request: Request, state: Session, env: dict[str, str], exe: str, brief: str) -> agent.LaunchSpec:
-    lane = licenses.check(request)
+    lane = projects.admit(request)
     if request.requested and (request.harness, request.model) != routing.resolve(request.requested):
         raise ValueError(f"explicit model {request.requested} cannot launch as {request.harness}:{request.model}")
     extras = policy.inputs(request)
@@ -93,7 +93,7 @@ def launch_spec(harness: agent.Harness, request: Request, state: Session, env: d
 
 
 def resolve_exe(request: Request, env: dict[str, str], result: Session) -> str:
-    lane = licenses.check(request)
+    lane = projects.admit(request)
     probe_env = dict(env)
     if lane and lane.env and os.environ.get(lane.env):
         probe_env[lane.env] = licenses.PRESENCE
