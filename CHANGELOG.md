@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.146.0 - 2026-12-16
+
+- Live smoke: real Claude and Codex scouts through the worktree's stdio server must pass before a release
+
 ## 0.145.1 - 2026-12-16
 
 - Readiness uses the launch's own env scrub: ambient routing variables no longer fail every Claude launch

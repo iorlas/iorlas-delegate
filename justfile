@@ -10,6 +10,10 @@ check-all: check
 
 release-check: check-all
 
+# Real logins and model calls; deliberately separate from hermetic checks.
+live-smoke:
+    uv run --script dev/live_smoke.py
+
 [script]
 lint:
     uv tool run "ruff@$(just pin ruff)" check
