@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.149.0 - 2026-12-16
+
+- Rename license to lane and license set to route (lanes.json, routes.py)
+
 ## 0.148.0 - 2026-12-16
 
 - Project policy: projects.json with per-role tiers and separate escalation lists
