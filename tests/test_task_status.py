@@ -41,7 +41,7 @@ class TaskStatus(unittest.TestCase):
             ({"state": "launching"}, "launching · 2m"),
             ({"state": "queued"}, "queued · 2m"),
             ({"reason": "queued: provider PRIVATE busy (2 of 2)"}, "queued, provider busy 2/2 · 2m"),
-            ({}, "thinking · 2m"),
+            ({}, "💭 thinking · 2m"),
             ({"phase": "verifying"}, "verifying · 2m"),
             ({"state": "verifying"}, "verifying · 2m"),
             ({"state": "unknown"}, "unknown · 2m"),
@@ -59,7 +59,7 @@ class TaskStatus(unittest.TestCase):
                 changed.update(changes)
                 self.assertEqual(
                     task_message(changed, summary, 220),
-                    ({"thinking": "▶", "done": "✅", "cancelled": "⏹", "failed:": "❌", "stopping": "⏹"}.get(expected.split()[0], "⏳"))
+                    ({"💭": "▶", "done": "✅", "cancelled": "⏹", "failed:": "❌", "stopping": "⏹"}.get(expected.split()[0], "⏳"))
                     + " "
                     + prefix
                     + expected
@@ -74,11 +74,12 @@ class TaskStatus(unittest.TestCase):
             ("調査 🚀 café", "調査 🚀 café"),
             ("", "abcdef01"),
         ):
-            self.assertEqual(task_message(Session(row, title=title), summary, 220), "▶ 🧠 " + expected + " · thinking · 2m · 3 cmds · sol")
+            message = task_message(Session(row, title=title), summary, 220)
+            self.assertEqual(message, "▶ 🧠 " + expected + " · 💭 thinking · 2m · 3 cmds · sol")
         self.assertTrue(task_message(Session(row, actual_model="gpt-6-luna"), summary, 220).endswith(" · luna"))
         long = task_message(Session(row, title="x" * 200, model="custom-" * 20), summary, 220)
         self.assertLessEqual(len(long), 120)
-        self.assertIn("thinking · 2m · 3 cmds · ", long)
+        self.assertIn("💭 thinking · 2m · 3 cmds · ", long)
         self.assertEqual(
             task_message(Session(row, state="done", ended_at=142), summary, 9999), "✅ " + prefix + "done · 42s · 3 cmds · sol"
         )
@@ -106,7 +107,7 @@ class TaskStatus(unittest.TestCase):
         row = registry.status(directory.name)
         with patch("delegate.task_status.is_stuck", return_value=False):
             message = task_message(row, summary, 220)
-        self.assertIn("testing: pytest -q tests/test_task_status", message)
+        self.assertIn("🧪 testing: pytest -q tests/test_task_status", message)
         self.assertEqual(message.split(" ┃ ")[1:], ["→ api_key=[REDACTED]"])
         self.assertNotIn("synthetic-secret", message)
         self.assertNotIn("old message", message)
@@ -159,10 +160,11 @@ class TaskStatus(unittest.TestCase):
             updated_at=110,
         )
         for text, kind, name, now, expected in (
-            ("pytest -q tests/auth", "command", "", 159, "testing: pytest -q tests/auth"),
-            ("pytest -q tests/auth", "command", "", 220, "testing: pytest -q tests/auth (2m)"),
-            ("/usr/bin/sed -n 1p src/auth.py", "command", "", 220, "reading: sed -n 1p src/auth.py (2m)"),
-            ("/repo/src/auth.py", "tool", "read", 220, "reading: auth.py (2m)"),
+            ("pytest -q tests/auth", "command", "", 159, "🧪 testing: pytest -q tests/auth"),
+            ("pytest -q tests/auth", "command", "", 220, "🧪 testing: pytest -q tests/auth (2m)"),
+            ("/usr/bin/sed -n 1p src/auth.py", "command", "", 220, "📖 reading: sed -n 1p src/auth.py (2m)"),
+            ("/repo/src/auth.py", "tool", "read", 220, "📖 reading: auth.py (2m)"),
+            ("/repo/x", "tool", "Custom", 100, "⚙️ using Custom: x"),
         ):
             summary = ActivitySummary(current=CurrentActivity(kind=kind, name=name, text=text, at=100), last_activity_at=100)
             with self.subTest(text=text, now=now), patch("delegate.task_status.is_stuck", return_value=False):
