@@ -12,7 +12,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal, Unpack, cast
+from typing import Unpack, cast
 
 from any_agent import Usage
 from app_dirs import data_dir
@@ -25,7 +25,6 @@ from .jsonl import complete_records
 from .records import ProcessIdentity, Record, Session, SessionIdentity, SessionLaunch, updated, verification_record
 from .usage import token_counts, total_cost, total_usage, usage
 
-State = Literal["launching", "running", "done", "failed", "stopped", "interrupted", "unknown"]
 TERMINAL = ("done", "failed", "stopped", "interrupted")  # nothing more will happen; `unknown` is neither terminal nor active
 ANSWER = 4000
 Activities = list[Record]
@@ -222,14 +221,14 @@ class Registry:
             current,
             liveness={"attempt_id": uuid.uuid4().hex, "worker": None, "state": "launching"},
             result={"vendor_ref": None},
-            launch={
-                "harness": request.harness,
-                "model": request.model,
-                "effort": request.effort,
+            launch=cast(SessionLaunch, {key: value for key, value in asdict(request).items() if key in SessionLaunch.__annotations__})
+            | {
                 "sandbox": harnesses.ADAPTERS[request.harness].access(request.write, request.sandbox)[1],
                 "fallback": [list(pair) for pair in request.fallback],
             },
         )
+        state["liveness"].pop("admitted_at", None)
+        state["liveness"].pop("reserved_usd", None)
         self.put(directory, "request.json", asdict(request))
         self.put(directory, "state.json", state)
         return state

@@ -105,7 +105,7 @@ class Ledger(LicenseFixtures):
         other, path, request = self.create("next")
         with closing(limits.Slots(other, path)) as slots:
             self.assertFalse(slots.acquire(request))
-            self.assertEqual(slots.error, "license acme cost unknown; reconcile before admission")
+            self.assertIn("license acme cost unknown; reconcile before admission", slots.error)
         row = session_record(row, cost_usd=0.0, cost_source="harness")
         ledger.settle(scoped, directory, row)
         self.assertEqual(self.spend(), (Decimal(0), Decimal(0), False))

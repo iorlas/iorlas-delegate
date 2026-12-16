@@ -17,8 +17,8 @@ class Outcome(TypedDict, total=False):
     reason: str
     detail: str
     source: str
-    harness: str
-    upgrade: str
+    exhaustion: str
+    evidence: Record
 
 
 class Transcript(TypedDict, total=False):

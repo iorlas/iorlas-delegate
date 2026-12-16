@@ -18,7 +18,7 @@ from any_agent.activity import Timeline
 from any_agent.procs import Worker
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
-from . import evidence, git, harnesses, hosts, ledger, licenses, limits, policy, policy_blocks, routing, verification
+from . import evidence, git, harnesses, hosts, lanes, ledger, licenses, limits, policy, policy_blocks, routing, verification
 from .activity import ActivitySink, redact
 from .attempt import attempt_result, model_effort
 from .environment import without_launcher_env, worker_env
@@ -125,7 +125,7 @@ def run_attempt(
     errors: list[str] = []
     hooks = agent.RunHooks(unattended=False)
     result = Session(
-        identity={"license_set": request.license_set, "assignment": request.assignment},
+        identity={"license_set": request.license_set, "assignment": request.assignment, "session_id": directory.name},
         usage={},
         liveness={**state["liveness"], "state": "failed"},
         launch=state["launch"].copy(),
@@ -160,11 +160,12 @@ def run_attempt(
 
     def project(final: agent.AttemptResult) -> None:
         unavailable = result["result"].get("outcome")
-        projected = attempt_result(final, guard, result["result"].get("harness_version", ""), request.license_name)
+        transition = str((state["result"].get("outcome") or {}).get("evidence", {}).get("transition") or "")
+        projected = attempt_result(final, guard, result["result"].get("harness_version", ""), request.license_name, transition)
         result["liveness"].update(projected["liveness"])
         result["result"].update(projected["result"])
         result["usage"].update(projected["usage"])
-        if unavailable and unavailable["reason"] == "unavailable" and result["liveness"]["state"] == "failed":
+        if unavailable and unavailable.get("reason") == "unavailable" and result["liveness"]["state"] == "failed":
             result["result"]["outcome"] = unavailable
         result["result"].update(
             stops=[cast(StopReport, asdict(report)) for report in hooks.stops],
@@ -252,8 +253,7 @@ def refused(error: str) -> Session:
     )
 
 
-def execute(directory: Path) -> None:
-    registry = Registry()
+def _claim_execution(registry: Registry, directory: Path) -> Session | None:
     if directory != registry.path(directory.name):
         raise ValueError("session outside parent scope")
     with _MUTEX, registry.lock(directory):
@@ -262,6 +262,14 @@ def execute(directory: Path) -> None:
             return
         state["liveness"]["supervisor"] = identity(os.getpid())
         registry.put(directory, "state.json", state)
+    return state
+
+
+def execute(directory: Path) -> None:
+    registry = Registry()
+    state = _claim_execution(registry, directory)
+    if state is None:
+        return
     request = registry.request(directory)
     before = git.snapshot(request.cwd, files=not request.write)
     receipt = verification.freeze(request) if request.role == "build" else None
@@ -275,6 +283,7 @@ def execute(directory: Path) -> None:
             if not slots.acquire(request):
                 result = refused(slots.error)
                 break
+            request = slots.request or request
             state = registry.read(directory, "state.json")
             if not request.harness_root:
                 request = replace(
@@ -295,14 +304,14 @@ def execute(directory: Path) -> None:
                     break
                 if pending or result["liveness"]["state"] == "unknown":
                     break
-                if (
-                    request.requested
-                    or request.license_name
-                    or not request.fallback
-                    or (result["result"].get("outcome") or {}).get("reason") not in routing.LIMITS | {"unavailable"}
-                ):
+                try:
+                    selected = lanes.retry(registry, request, result)
+                except ValueError as exc:
+                    result = updated(result, result={"problems": result["result"]["problems"] + [str(exc)]})
                     break
-                request = replace(routing.apply(request, request.fallback[0]), fallback=request.fallback[1:])
+                if selected is None:
+                    break
+                request = selected
                 state = registry.advance(directory, request, current)
             sink.timeline = Timeline(scope=state["liveness"]["attempt_id"] + ":", output_cap=1500)
             sink.final_text = ""
@@ -328,7 +337,7 @@ def publish(
     problems = list(
         dict.fromkeys(
             p
-            for attempt in attempts or [result]
+            for attempt in [*attempts, result]
             for p in attempt["result"].get("problems", [])
             if p not in evidence.policy_problems(attempt["result"].get("policy_findings", []))
         )

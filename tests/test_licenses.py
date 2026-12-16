@@ -445,7 +445,7 @@ class Launches(LicenseFixtures):
         _, failed, specs = self.execute(request)
         self.assertEqual(specs, [])
         self.assertEqual(failed["liveness"]["state"], "failed")
-        self.assertIn("license acme budget exhausted", json.dumps(failed))
+        self.assertIn("license set acme (acme): spent_usd", json.dumps(failed))
         self.assertNotIn(self.secret, json.dumps(failed))
 
     def test_prelaunch_failure_releases_reservation_but_executed_unknown_cost_blocks(self):

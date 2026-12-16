@@ -194,8 +194,8 @@ class Fallback(unittest.TestCase):
                 self.assertEqual(result["result"]["harness_version"], version)
                 self.assertEqual((result["result"]["harness_update"] or {})["latest"], "0.2.0")
                 self.assertEqual((result["result"]["outcome"] or {})["reason"], "model_unsupported")
-                self.assertEqual((result["result"]["outcome"] or {})["harness"], "codex")
-                self.assertEqual((result["result"]["outcome"] or {})["upgrade"], "codex update")
+                self.assertEqual((result["result"]["outcome"] or {})["evidence"]["harness"], "codex")
+                self.assertEqual((result["result"]["outcome"] or {})["evidence"]["upgrade"], "codex update")
                 self.assertIn(advice, (result["result"]["outcome"] or {})["detail"])
                 self.assertIn("model_not_found", (result["result"]["outcome"] or {})["detail"])
                 self.assertEqual(result["result"]["attempts"][0]["result"]["harness_version"], version)
@@ -216,7 +216,7 @@ class Fallback(unittest.TestCase):
                 [agent.Summary(rc=1, vendor="model_not_found")], readiness=lambda *args: (True, "", probe)
             )
         self.assertEqual(len(seen), 1, result)
-        self.assertEqual((result["result"]["outcome"] or {})["upgrade"], versions.upgrade)
+        self.assertEqual((result["result"]["outcome"] or {})["evidence"]["upgrade"], versions.upgrade)
         self.assertIn(f"pinned by any-agent {versions.pinned}; a newer pi fails readiness", (result["result"]["outcome"] or {})["detail"])
         for saved in (
             wire_session(result),

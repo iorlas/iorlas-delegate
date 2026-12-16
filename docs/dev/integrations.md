@@ -40,7 +40,7 @@ handoff to inspect partial work plus up to 300 redacted characters of the unavai
 it does not reroute. Generic OpenCode has an empty model suggestion (native default); named providers retain fixed IDs.
 
 All shelf sources share the immutable
-`any-agent-v0.39.0` tag: it contains app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
+`any-agent-v0.40.0` tag: it contains app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
 process-lock 0.7.0, stream-proc 0.20.1 and any-shell-policy 0.2.2, keeping workspace dependency sources coherent.
 Any-agent's `run` uses `harness.limits` from `Limits.for_harness`; results, tasks and console retain the hung detail, while sessions lists `hung`.
 
@@ -61,17 +61,16 @@ Optional machine-local `app_dirs.config_dir("delegate")/licenses.json` selects o
 }
 ```
 Canonical cwd selects the longest directory-component prefix after resolving symlinks. Configured machines reject unmatched
-projects, duplicate canonical paths and unknown fields; without this file native routing continues. Every set has exactly one
-step, exclusive even with `pinned: false`; tier order is retained within Claude and explicit models obey the same boundary.
-Quota exhaustion or unavailable launch fails visibly with the license name and never falls back. Subscription uses the native login.
+projects, duplicate canonical paths and unknown fields; without this file native routing continues. Every set is exclusive even with
+`pinned: false`; tier order is retained within Claude and explicit models obey the same boundary. Single-step sets fail visibly on
+exhaustion or unavailable launch. Ordered sets follow the advance rules below. Subscription uses the native login.
 API credentials reference only an uppercase environment variable name. Supervisors retain their private environment;
 general children, verifiers, snapshots, console and unrelated probes drop every configured source. Readiness checks CLI/version
 and key presence with a placeholder, never the real key; it makes no authenticated API canary. Only harness launch resolves the
 selected source through `LaunchInputs.auth` and `api_key_env`. Missing keys fail with the variable name only.
 Session identity retains the set; launch retains license name and kind. The request retains the source name for binding checks.
 Resume and launch reject changed/removed bindings, including changed source names and project selection. Resolved values are
-redacted from Delegate records and activity. Spending transitions, helper/keychain/directory credentials and
-isolated native profiles remain deferred and rejected.
+redacted from Delegate records and activity. Helper/keychain/directory credentials and isolated native profiles remain deferred and rejected.
 
 ### API spend admission (Stage 2)
 
@@ -85,9 +84,52 @@ Keep current-period accounting records: deleting them lowers derived spend. Corr
 One machine-wide admission lock, beside provider slots, protects checking settled spend plus outstanding reserves against the ceiling
 and persisting a new reservation. Queue waits hold neither that lock nor a reservation. Durable settlement replaces the reserve with
 reported cost; a measured zero remains zero. Missing costs after possible execution and uncertain/crashed attempts block API
-admission until their attempt evidence is reconciled; unresolved reserves survive period resets. Failures name the selected license,
-with no fallback. Flat reserves allow overshoot by concurrent sessions' costs above their reservations; this is not a hard billing cap.
-Use provider concurrency one for approximately one-session overshoot. Ordered spending steps and richer visibility come later.
+admission until their attempt evidence is reconciled; unresolved reserves survive period resets. Flat reserves allow overshoot by
+concurrent sessions' costs above their reservations; this is not a hard billing cap. Use provider concurrency one for approximately
+one-session overshoot. Richer visibility comes later.
+
+### Ordered license steps (Stage 3)
+
+For example, add a monthly API license and a personal set to the same configuration:
+```json
+{
+  "licenses": {
+    "personal-api": {
+      "harness": "claude", "kind": "api_key", "credential": {"env": "PERSONAL_AUTH"},
+      "period": {"monthly": 1}
+    },
+    "personal-sub": {"harness": "claude", "kind": "subscription"}
+  },
+  "sets": {
+    "personal": {
+      "steps": [
+        {"license": "personal-api", "until": {"spent_usd": 150}},
+        {"license": "personal-sub", "until": {"window_exhausted": true}}
+      ]
+    }
+  },
+  "projects": {"/work/personal": "personal"}
+}
+```
+Admission evaluates steps in order, again under the machine-wide admission lock before reserving. `spent_usd` advances when that
+license's current-period settled spend plus outstanding reserves reaches the threshold. The license's own `budget_usd` remains an
+absolute ceiling in every set. Monthly/manual period resets return new requests to the first eligible step. Non-last steps require
+exactly one stop condition; the final step omits `until` or uses `window_exhausted: true`. Dollar stops require an API license with a
+period. Duplicate licenses, unknown fields and multiple consumer subscriptions in a set are rejected. Sets containing a subscription
+cannot carry a session dollar cap.
+
+Only any-agent's typed `window_exhausted` or `credit_exhausted` execution evidence permits retrying the same session on the next
+admissible step, once per step, through the existing fallback loop. Generic 429s, authentication/login failures, transient throttling
+and readiness failures never switch payment methods. Both pinned and unpinned sets stay inside their steps. Explicit-model requests
+and resumes retain single-attempt semantics; resume keeps its original license and fails if that step cannot admit.
+
+Exhaustion is derived from persisted attempts, without a second store. Window exhaustion suppresses the license until every reported
+exhausted window resets. Missing reset times suppress it only within the current session. API credit exhaustion with a period lasts
+until that period resets (or its manual `since` boundary changes); without a period or reset time it is session-local. Unknown costs,
+uncertain persistence and surviving processes still prevent replay. If no step admits, the visible failure names the set, its license
+names and the reason, never a credential value. Each attempt retains its launch license and `result.outcome.exhaustion`; the outcome's
+`evidence` contains safe rate-limit/reset records and the transition reason (`spent_usd`, `window_exhausted` or `credit_exhausted`).
+Unsupported-model harness and upgrade evidence also lives in `result.outcome.evidence`, keeping the outcome and Session field counts fixed.
 
 ## CLI and MCP
 
