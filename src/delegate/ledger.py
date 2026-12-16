@@ -68,8 +68,8 @@ def lane_matches(row: Session, lane: lanes.Lane) -> bool:
     return row["launch"].get("lane_kind") == "api_key" and row["launch"].get("lane_name") == lane.name
 
 
-def attempt_spend(attempts: dict[str, Session], lane: lanes.Lane, now: float) -> tuple[Decimal, Decimal, bool]:
-    settled, reserves, unknown = Decimal(0), Decimal(0), False
+def attempt_spend(attempts: dict[str, Session], lane: lanes.Lane, now: float) -> tuple[Decimal, Decimal, int]:
+    settled, reserves, unknown = Decimal(0), Decimal(0), 0
     boundary = period_start(lane, now)
     for row in attempts.values():
         live = row["liveness"]
@@ -77,7 +77,7 @@ def attempt_spend(attempts: dict[str, Session], lane: lanes.Lane, now: float) ->
             continue
         amount = cost(row)
         if amount is None or uncertain(row):
-            unknown = True
+            unknown += 1
             reserves += Decimal(str(live.get("reserved_usd", 0)))
         elif live["admitted_at"] >= boundary:
             settled += amount
@@ -86,6 +86,12 @@ def attempt_spend(attempts: dict[str, Session], lane: lanes.Lane, now: float) ->
 
 def spending(registry: Registry, lane: lanes.Lane, now: float) -> tuple[Decimal, Decimal, bool]:
     attempts, states = records(registry)
+    settled, reserves, unknown = balance(attempts, states, lane, now)
+    return settled, reserves, bool(unknown)
+
+
+def balance(attempts: dict[str, Session], states: list[Session], lane: lanes.Lane, now: float) -> tuple[Decimal, Decimal, int]:
+    """The console and admission share one accounting derivation and unknown-cost count."""
     settled, reserves, unknown = attempt_spend(attempts, lane, now)
     for row in states:
         live = row["liveness"]
@@ -94,7 +100,7 @@ def spending(registry: Registry, lane: lanes.Lane, now: float) -> tuple[Decimal,
         # Unsettled work can still spend after a reset; keep its reservation across periods.
         reserves += Decimal(str(live.get("reserved_usd", 0)))
         owner = live.get("supervisor") or live.get("launcher")
-        unknown |= uncertain(row) or observation(owner) != "matching"
+        unknown += int(uncertain(row) or observation(owner) != "matching")
     return settled, reserves, unknown
 
 

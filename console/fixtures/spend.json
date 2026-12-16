@@ -1,6 +1,8 @@
 {
   "now": 1797066000.0,
   "days": 30,
+  "lanes": [],
+  "lanes_error": null,
   "rows": [
     {
       "day": "2026-12-12",

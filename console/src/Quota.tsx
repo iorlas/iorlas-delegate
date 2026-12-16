@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
-import { age, duration, groupLabel, percentage, tokenText } from './humanize';
-import { groupSpend, lowerBound } from './spendModel';
+import { age, duration, percentage, share, tokenText } from './humanize';
+import { groupSpend, lowerBound, volume } from './spendModel';
 import { pace } from './pace';
 import { Meter } from './ui/Meter';
 import type { Overview, SpendData } from './types';
@@ -27,7 +27,7 @@ export function QuotaBar({ data, now }: { data?: Overview; now: number }) {
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return; const controller = new AbortController();
-    setSpend(undefined); void api.spend(1, controller.signal).then(d => { if (!controller.signal.aborted) setSpend(d); })
+    setSpend(undefined); void api.spend(7, controller.signal).then(d => { if (!controller.signal.aborted) setSpend(d); })
       .catch(() => { if (!controller.signal.aborted) setSpend(null); });
     const close = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); button.current?.focus(); } };
     document.addEventListener('keydown', close);
@@ -46,9 +46,10 @@ export function QuotaBar({ data, now }: { data?: Overview; now: number }) {
       {nameLabel} · {w.label} · {p.left === null ? '—' : `${percentage(p.left)} left`} · {p.text}
       <Meter label={`${name} ${w.label} remaining`} value={p.left ?? undefined} remaining/></span>) : 'Quota unavailable'}</button>
     {open && <div id="quota-details" className="absolute right-0 z-20 w-[240px] max-h-96 overflow-auto border bg-muted p-4 shadow-lg">
-      <QuotaLimits quota={data?.quota ?? null} now={now}/><p className="mt-3">Today's Delegate tokens</p>
-      {spend === null ? <p>Spend unavailable</p> : spend ? groupSpend(spend.rows, 'model').map(g =>
-        <p key={g.label}>{groupLabel(g.label, 'model')} · {lowerBound(g) && '≥ '}{tokenText(g)}</p>) : <p>Loading spend…</p>}
+      <QuotaLimits quota={data?.quota ?? null} now={now}/><p className="mt-3">Delegate tokens · last 7 days</p>
+      {spend === null ? <p>Spend unavailable</p> : spend ? groupSpend(spend.rows, 'harness').map(g =>
+        <p key={g.label}>{g.label} · {lowerBound(g) && '≥ '}{tokenText(g)} ·
+          {' '}{share(volume(g), volume(spend.totals))} of known usage</p>) : <p>Loading spend…</p>}
       {/* biome-ignore lint/a11y/useValidAnchor: Console hash navigation. */}
-      {spend && !spend.rows.length && <p>No sessions today.</p>}<a href="#/spend" onClick={() => setOpen(false)}>Open Spend</a>
+      {spend && !spend.rows.length && <p>No sessions in the last 7 days.</p>}<a href="#/spend" onClick={() => setOpen(false)}>Open Spend</a>
     </div>}</div>; }

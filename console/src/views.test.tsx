@@ -15,6 +15,13 @@ beforeEach(() => {
   };
 });
 afterEach(() => { vi.restoreAllMocks(); window.getSelection()?.removeAllRanges(); });
+it('shows lane and route in the session header only when a lane was used', () => {
+  const view = render(<SessionView session={{ ...session, lane_name: 'project-api', route: 'project' }}
+    overview={overview} now={overview.now} disconnected={false}/>);
+  expect(screen.getByText('Lane: project-api · Route: project')).toBeInTheDocument();
+  view.rerender(<SessionView session={session} overview={overview} now={overview.now} disconnected={false}/>);
+  expect(screen.queryByText(/Lane:/)).not.toBeInTheDocument();
+});
 it('shows silence honestly, stops safely, and disables Stop while disconnected', async () => {
   const stop = vi.spyOn(api, 'stop').mockResolvedValue({ survivors: [], uncertain: true });
   const running = { ...session, state: 'running' as const, ended_at: null, last_activity_at: overview.now - 180 };

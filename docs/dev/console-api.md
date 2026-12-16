@@ -44,10 +44,22 @@ The React console (console/, built to console/dist, committed) is the only clien
 - `GET /api/history?offset=0` -> `{rows, issues, next, remaining}`: finished sessions newest first, at most 50 per request.
   Nonnegative decimal offsets have at most nine digits; malformed/repeated offsets return 400. History fetches on entry and
   on `Load older sessions`; existing filters search only loaded rows. No global search endpoint.
-- `GET /api/spend?days=30` -> `{"now", "days", "calendar_days", "period_start", "rows", "totals", "speed"}`. Integer `days` defaults to 30 and clamps to 1..30;
+- `GET /api/spend?days=30` -> `{"now", "days", "calendar_days", "period_start", "rows", "totals", "speed", "lanes", "lanes_error"}`. Integer `days` defaults to 30 and clamps to 1..30;
   malformed or repeated values return 400. Includes today and the preceding `days - 1` local calendar days, by session creation
   date (future sessions excluded). Uses the existing one-second full registry snapshot shared with History and the idle loop.
   Unlike overview's display cap, spend covers all sessions in the requested period.
+  - `lanes`: configured lanes with an attempt in the selected window, by admission time (creation time when absent).
+    Each row contains `name`, `kind`, `spent_usd`, `reserve_usd`, `budget_usd`, `sessions`, `unknown_costs`,
+    `exhausted_until` and `transitions: [{route, reason, count}]`. Dollar totals use the lane's configured period,
+    not the display window; subscriptions have null spend and ceiling. Ledger accounting includes unresolved reserves
+    and costs across period resets. Unknown costs visibly block the lane. Typed window exhaustion shows the latest
+    active exhausted reset; session-local exhaustion without a reset has no timestamp.
+    Transitions group persisted `spent_usd`, `window_exhausted` and `credit_exhausted` evidence by route within each lane.
+    This section reads the existing ledger records directly; token rows retain their shared snapshot and native sessions.
+    See [lane admission](integrations.md#api-spend-admission-stage-2) for the accounting rules.
+  - `lanes_error`: null normally. Missing configuration gives empty lanes; invalid configuration gives empty lanes and
+    one plain error line. Unreadable accounting gives empty lanes and a reconciliation message. Credential sources and
+    values are never projected or resolved by the console.
   - `speed`: `[{"model","harness","tokens_per_s","turns","window_days": 7}]`, rolling per-model median of output-tokens-per-second over real turns in the last 7 days; omitted model = no data. Sessions ended more than seven days ago are not read. Never from benchmarks.
   - `period_start`: epoch seconds of the first bucket’s local midnight, for filtering session contributors.
   - `calendar_days`: ordered ISO dates (`YYYY-MM-DD`) for every bucket, including empty days, in the server’s local calendar.
@@ -76,10 +88,11 @@ The React console (console/, built to console/dist, committed) is the only clien
     Shares and top-three concentration use the known input + output total as denominator and are labelled `of known usage`;
     they describe the observed distribution, not bounds on the eventual percentages. Cache ratios use known counts.
     Entirely unknown groups and missing ratio operands display `unknown`. Measured zero remains zero (zero denominator: 0%).
-  - Tokens only; no currency conversion. The adjacent Codex meter comes from overview and is labeled
+  - Token rows use no currency conversion. The adjacent Codex meter comes from overview and is labeled
     `observed limit use, not cost`, including its observation age. No reserve policy or quota enforcement is inferred.
 - `GET /api/session?id=<32 hex>&after=<n>` -> the row plus `{"host_session_id" (nullable recorded host reference), "brief" (full, max 32000), "answer" (full closing text or ""), "activity": [item...], "next": <int>, "capped": bool, "transcript": {"path"|null, "unavailable"|null}, "session_dir", "attempts": [{"harness", "model", "state", "reason", "tokens": {"in", "cached", "out"}, "usage_incomplete"}], "turns": [{"at","in","cached","out","model","duration","usage_incomplete"}]}`. `activity` items are the parsed activity.jsonl lines after offset `after` (a line index; default 0), each with its line index `n`; `next` is the offset to pass next time (incremental polling; the client appends). Unknown id 404 `{"error": "unknown session"}`; malformed id 400.
 - `POST /api/stop` `{"session"}` unchanged.
+- Session detail also includes nullable `lane_name` and `route`; the header shows both when a lane was used.
 - No resume route (design decision).
 - Client GET requests have a 10-second deadline, including response body decoding. Failed polls show a Disconnected notice
   with the seconds since the last successful poll; polling resumes automatically and success clears the notice.
@@ -114,4 +127,5 @@ Quota pace uses observation time, never poll time: projected = used / ((at - (re
 future observations and negative elapsed time are unknown; age >=300 seconds is stale. Fresh 100% is exhausted now.
 Before max(600 seconds, 5% of the window) show gathering pace; zero after that is healthy without an ETA.
 Meters show observed remaining capacity. Bar and Spend share classification; global limit issues use these same guards.
-The bar popover loads today's Delegate tokens by provider/model lazily via `/api/spend?days=1`.
+The bar popover loads seven calendar days of Delegate tokens by provider lazily via `/api/spend?days=7`,
+showing each provider's token fields and share of known input + output. Unknown usage remains visible.

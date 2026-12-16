@@ -1,7 +1,7 @@
 import { Table } from './ui/Table';
 import { Range } from './ui/Range';
 import { styles } from './styles';
-import { percentage, share, speedLabel, groupLabel, calendarDate, exact, plural, tokenText } from './humanize';
+import { percentage, share, speedLabel, groupLabel, calendarDate, exact, exactTime, plural, tokenText } from './humanize';
 import { Disclosure } from './ui/Disclosure';
 import { Num } from './ui/Num';
 import { useEffect, useState } from 'react';
@@ -9,9 +9,29 @@ import { api } from './api';
 import { QuotaLimits } from './Quota';
 import { Ledger } from './Ledger';
 import { startPolling, useClock } from './polling';
-import { aggregateVolume, concentration, groupSpend, lowerBound, percent, volume } from './spendModel';
+import { aggregateVolume, concentration, groupSpend, laneSpend, lowerBound, percent, volume } from './spendModel';
 import type { Grouping } from './spendModel';
 import type { Overview, SpendData } from './types';
+import { Meter } from './ui/Meter';
+function Lanes({ data }: { data?: SpendData }) {
+  return <section aria-label="Lanes" className="grid min-w-0 gap-3"><h2>Lanes</h2>
+    <p className={styles.meta}>Spend uses each lane's budget period. Sessions and transitions use the selected window.</p>
+    {data?.lanes_error && <p className="text-warning">{data.lanes_error}</p>}
+    {!data ? <p>Loading lanes…</p> : !data.lanes_error && !data.lanes?.length && <p>No lanes in this period.</p>}
+    {data?.lanes?.map(laneSpend).map(lane => <article key={lane.name} className="min-w-0 border-b py-2">
+      <div className="flex flex-wrap items-center gap-2"><h3 className="wrap-anywhere">{lane.name}</h3>
+        <span className="rounded border px-2 text-xs">{lane.kind}</span></div>
+      <p className="tabular">{lane.spent}{lane.ceiling} · {plural(lane.sessions, 'session')}</p>
+      {lane.used !== null && <Meter label={`${lane.name} budget used`} value={lane.used}/>}
+      <p className={styles.meta}>Reserve: ${lane.reserve_usd.toFixed(2)}</p>
+      {lane.unknown_costs > 0 && <p className="text-warning">
+        {plural(lane.unknown_costs, 'unknown cost')} · Lane blocked; reconcile costs.</p>}
+      {lane.exhausted_until !== null && <p className="text-warning">Exhausted until {exactTime(lane.exhausted_until)}</p>}
+      {!!lane.transitions.length && <ul className="text-xs">{lane.transitions.map(t =>
+        <li key={`${t.route}:${t.reason}`}>{t.route || 'Unknown route'} · {t.reason} × {t.count}</li>)}</ul>}
+    </article>)}
+  </section>;
+}
 const observed = (entry: Parameters<typeof lowerBound>[0]) =>
   `${lowerBound(entry) && volume(entry) !== null ? '≥ ' : ''}${exact(volume(entry))}`;
 const fields = (g: Parameters<typeof observed>[0]) => tokenText(g, exact);
@@ -105,6 +125,7 @@ export function Spend({ overview }: { overview: Overview }) {
         </details>)}</div>
       </section><QuotaLimits quota={overview.quota} now={now}/>
     </div>
+    <Lanes data={data}/>
     {!!groups.length && <section aria-label="Usage comparison" className="usage">
       <h2>Tokens by {by === 'owner_label' ? 'conversation' : by}</h2>
       <label className="sort-usage">Sort usage <select value={`${sort}:${ascending}`} onChange={event => {

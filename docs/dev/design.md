@@ -23,7 +23,8 @@ Decisions are Denis's unless marked `(proposed)`. Inputs: `reassess-ui.md`, `ui-
   Enforcement, Pi's unsandboxed access and observed file/ref changes are owned by
   [Worker policy](integrations.md#worker-policy) and [Pi integration](integrations.md#pi-integration).
 - Preserve completed answers with visible problems. Observed concurrent file changes do not establish attribution.
-- Show tokens and observed quota, never dollars. Missing usage stays visibly unknown or incomplete.
+- Show tokens and observed quota; API lanes also show harness-reported dollars from the admission ledger.
+  Missing usage stays visibly unknown or incomplete.
 - Worker text is untrusted data. The console renders Markdown without raw HTML or images.
 - Ship the built console; runtime installs need no Node. `just release-check` verifies the committed build.
 - Completion delivery is script-owned; its acknowledgement race is documented under

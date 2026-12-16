@@ -1,6 +1,6 @@
 import { shortId } from './model';
-import type { SpendData, SpendRow } from './types';
-export type Grouping = 'model' | 'role' | 'owner_label';
+import type { LaneSpend, SpendData, SpendRow } from './types';
+export type Grouping = 'model' | 'role' | 'owner_label' | 'harness';
 interface SpendGroup extends Pick<SpendRow, 'in' | 'cached' | 'out' | 'reasoning' | 'usage_incomplete'> { label: string; sessions: number }
 export function percent(part: number | null, total: number | null) {
   return part === null || total === null ? null : total > 0 ? Math.min(100, Math.max(0, part / total * 100)) : 0;
@@ -37,6 +37,11 @@ export function calendarDays(now: number, days: number) {
 export function concentration(data: SpendData) {
   const total = volume(data.totals);
   return percent(data.totals.top_session_tokens.reduce((sum, value) => sum + value, 0), total);
+}
+export function laneSpend(lane: LaneSpend) {
+  return { ...lane, used: percent(lane.spent_usd, lane.budget_usd),
+    spent: lane.spent_usd === null ? 'Spend unreported' : `$${lane.spent_usd.toFixed(2)}`,
+    ceiling: lane.budget_usd === null ? '' : ` / $${lane.budget_usd.toFixed(2)}` };
 }
 export function lowerBound(tokens: Pick<SpendRow, 'in' | 'cached' | 'out' | 'usage_incomplete'>) {
   return tokens.usage_incomplete === true || tokens.in === null || tokens.out === null || tokens.cached === null;
