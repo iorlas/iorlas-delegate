@@ -316,7 +316,7 @@ class MCP(unittest.TestCase):
             first = self.server.task(directory.name)
             self.assertEqual(self.server.task(directory.name)["statusMessage"], first["statusMessage"])
             read.assert_called_once()
-            self.assertRegex(first["statusMessage"], r" · thinking · .* · 1 cmds · model$")
+            self.assertRegex(first["statusMessage"], r" · 💭 thinking · .* · 1 cmds · model$")
 
     def test_assignment_survives_resume_without_result(self):
         for role in ("scout", "think", "build"):

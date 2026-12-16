@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.143.0 - 2026-12-16
+
+- Status line: activity emoji per verb; pin shelf any-agent 0.38.3
+
 ## 0.142.0 - 2026-12-15
 
 - Status line: Headline design (role emoji, verb clause, gate and tokens, first-line answer tail)

@@ -15,6 +15,18 @@ from .registry import TERMINAL
 from .stuck import is_stuck
 
 ROLES = {"scout": "🔭 ", "build": "🔨 ", "think": "🧠 "}
+# Unknown labels (verb()'s "using <tool>") take the "running" glyph.
+ACTIVITY = {
+    "thinking": "💭",
+    "testing": "🧪",
+    "checking": "🔍",
+    "editing": "✏️",
+    "searching": "🔎",
+    "reading": "📖",
+    "building": "🏗️",
+    "running": "⚙️",
+    "browsing": "🌐",
+}
 
 
 def sanitized(text: str) -> str:
@@ -118,7 +130,8 @@ def live_detail(row: Session, summary: ActivitySummary, now: float) -> tuple[str
         detail = "verifying"
     elif state == "running":
         glyph = "▶"
-        detail = verb(current) + ": " + current_command(current) if current else "thinking"
+        label = verb(current) if current else "thinking"
+        detail = f"{ACTIVITY.get(label, ACTIVITY['running'])} {label}" + (": " + current_command(current) if current else "")
         if current and now - current["at"] >= 60:
             detail += " (" + duration(now - current["at"]) + ")"
     else:

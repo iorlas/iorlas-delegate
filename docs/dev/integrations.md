@@ -202,7 +202,8 @@ Status text is cleaned and secret-redacted before truncation, with a final 300-c
 Claude Code folds line breaks into spaces in /tasks, so the headline is one line; text wraps by width.
 The state glyph is ✅ for done (⚠️ for a build whose receipt disposition is rejected), ⏹ for stopped or stopping,
 ❌ for failed/interrupted, ⚠️ for stuck, ▶ for running, and ⏳ for queued, launching, verifying or unknown.
-Role markers are 🔭 scout, 🔨 build and 🧠 think, held in one table for replacement if a host cannot render them.
+Role markers are 🔭 scout, 🔨 build and 🧠 think; each running verb (and `thinking`) also leads with one emoji,
+unknown verbs taking the `running` one. Both sit in tables in `task_status.py` for replacement if a host cannot render them.
 The title is capped at 40 characters, falling back to the saved brief preview, then the first eight session-id characters.
 
 The 50-character `what` clause reports queued (optionally `, provider busy N/M`, without the provider name), launching,
