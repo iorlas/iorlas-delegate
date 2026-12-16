@@ -1,4 +1,4 @@
-"""Exclusive project licenses; all credentials and harness responses are synthetic."""
+"""Exclusive project lanes; all credentials and harness responses are synthetic."""
 
 import copy
 import json
@@ -18,7 +18,7 @@ from any_agent.readiness import Readiness
 from app_dirs import config_dir
 from sessions import session_record
 
-from delegate import git, harnesses, licenses, policy, projects, quota, routing, worker
+from delegate import git, harnesses, lanes, policy, projects, quota, routing, worker
 from delegate.activity import ActivitySink
 from delegate.environment import worker_env
 from delegate.records import Record, Session
@@ -36,24 +36,24 @@ def object_at(value: Record, *keys: str | int) -> Record:
     return cast(Record, item)
 
 
-class LicenseFixtures(unittest.TestCase):
+class LaneFixtures(unittest.TestCase):
     @override
     def setUp(self):
         self.base = Path.home().resolve()
-        self.config = config_dir("delegate") / "licenses.json"
+        self.config = config_dir("delegate") / "lanes.json"
         self.config.parent.mkdir(parents=True, exist_ok=True)
         self.value: Record = {
-            "licenses": {
+            "lanes": {
                 **{
                     name: {"harness": "claude", "kind": "api_key", "credential": {"env": name.upper() + "_AUTH"}}
                     for name in ("acme", "beta", "gamma")
                 },
                 "personal": {"harness": "claude", "kind": "subscription"},
             },
-            "sets": {name: {"pinned": True, "steps": [{"license": name}]} for name in ("acme", "beta", "gamma", "personal")},
+            "routes": {name: {"pinned": True, "steps": [{"lane": name}]} for name in ("acme", "beta", "gamma", "personal")},
         }
-        self.projects: Record = {"projects": {str(self.base / name): {"set": name} for name in ("acme", "beta", "gamma", "personal")}}
-        for name in object_at(self.value, "sets"):
+        self.projects: Record = {"projects": {str(self.base / name): {"route": name} for name in ("acme", "beta", "gamma", "personal")}}
+        for name in object_at(self.value, "routes"):
             (self.base / name).mkdir()
         self.write()
         self.secret = "synthetic-acme-private-credential-" + str(123456789)
@@ -64,7 +64,7 @@ class LicenseFixtures(unittest.TestCase):
             "DELEGATE_DATA_DIR": str(self.base / "data"),
             "DELEGATE_PARENT_ID": "test",
         }
-        for target, values in ((os.environ, self.env), (licenses.__dict__, {"_secrets": set[str]()})):
+        for target, values in ((os.environ, self.env), (lanes.__dict__, {"_secrets": set[str]()})):
             context = patch.dict(target, values)
             context.start()
             self.addCleanup(context.stop)
@@ -73,23 +73,23 @@ class LicenseFixtures(unittest.TestCase):
         self.config.write_text(json.dumps(self.value if value is None else value))
         self.config.with_name("projects.json").write_text(json.dumps(self.projects))
 
-    def binding(self, path: Path) -> tuple[str, licenses.License]:
+    def binding(self, path: Path) -> tuple[str, lanes.Lane]:
         selected = projects.selection(str(path))
         if selected is None:
-            self.fail("expected a configured license binding")
+            self.fail("expected a configured lane binding")
         return selected
 
 
-class Parsing(LicenseFixtures):
+class Parsing(LaneFixtures):
     def test_three_clients_and_personal_use_canonical_longest_component_prefix(self):
-        for name in object_at(self.value, "sets"):
+        for name in object_at(self.value, "routes"):
             selected = self.binding(self.base / name / "child")
             self.assertEqual(selected[0], name)
             self.assertEqual(selected[1].name, name)
             self.assertEqual(selected[1].kind, "subscription" if name == "personal" else "api_key")
         with self.assertRaisesRegex(ValueError, "no project rule"):
             projects.selection(str(self.base / "acme-other"))
-        object_at(self.projects, "projects")[str(self.base / "acme" / "nested")] = {"set": "beta"}
+        object_at(self.projects, "projects")[str(self.base / "acme" / "nested")] = {"route": "beta"}
         self.write()
         self.assertEqual(self.binding(self.base / "acme/nested/child")[0], "beta")
         self.assertEqual(self.binding(self.base / "acme/other")[0], "acme")
@@ -98,7 +98,7 @@ class Parsing(LicenseFixtures):
         link = self.base / "alias"
         link.symlink_to(self.base / "acme", target_is_directory=True)
         self.assertEqual(self.binding(link / "child")[0], "acme")
-        object_at(self.projects, "projects")[str(link)] = {"set": "beta"}
+        object_at(self.projects, "projects")[str(link)] = {"route": "beta"}
         self.write()
         with self.assertRaisesRegex(ValueError, "ambiguous"):
             projects.selection(str(link))
@@ -108,13 +108,13 @@ class Parsing(LicenseFixtures):
         self.config.with_name("projects.json").unlink()
         self.assertIsNone(projects.selection(str(self.base)))
         self.projects = {"projects": Record()}
-        self.write({"licenses": Record(), "sets": Record()})
+        self.write({"lanes": Record(), "routes": Record()})
         with self.assertRaisesRegex(ValueError, "no project rule"):
             projects.selection(str(self.base))
 
     def test_false_or_omitted_pinned_still_selects_the_only_step(self):
-        object_at(self.value, "sets", "acme")["pinned"] = False
-        del object_at(self.value, "sets", "beta")["pinned"]
+        object_at(self.value, "routes", "acme")["pinned"] = False
+        del object_at(self.value, "routes", "beta")["pinned"]
         self.write()
         self.assertEqual(self.binding(self.base / "acme")[1].name, "acme")
         self.assertEqual(self.binding(self.base / "beta")[1].name, "beta")
@@ -124,12 +124,12 @@ class Parsing(LicenseFixtures):
             ("root", "reserve_usd"),
             ("root", "budget_usd"),
             ("root", "unknown"),
-            ("license", "period"),
-            ("license", "budget_usd"),
-            ("license", "unknown"),
-            ("set", "session_cap_usd"),
-            ("set", "reserve_usd"),
-            ("set", "unknown"),
+            ("lane", "period"),
+            ("lane", "budget_usd"),
+            ("lane", "unknown"),
+            ("route", "session_cap_usd"),
+            ("route", "reserve_usd"),
+            ("route", "unknown"),
             ("step", "until"),
             ("step", "budget_usd"),
             ("step", "unknown"),
@@ -138,14 +138,14 @@ class Parsing(LicenseFixtures):
                 value = copy.deepcopy(self.value)
                 target = {
                     "root": value,
-                    "license": object_at(value, "licenses", "acme"),
-                    "set": object_at(value, "sets", "acme"),
-                    "step": object_at(value, "sets", "acme", "steps", 0),
+                    "lane": object_at(value, "lanes", "acme"),
+                    "route": object_at(value, "routes", "acme"),
+                    "step": object_at(value, "routes", "acme", "steps", 0),
                 }[section]
                 target[field] = self.secret
                 self.write(value)
                 with self.assertRaises(ValueError) as caught:
-                    licenses.load()
+                    lanes.load()
                 self.assertNotIn(self.secret, str(caught.exception))
 
     def test_credential_references_are_strict(self):
@@ -169,57 +169,57 @@ class Parsing(LicenseFixtures):
         ):
             with self.subTest(credential=credential):
                 value = copy.deepcopy(self.value)
-                object_at(value, "licenses", "acme")["credential"] = credential
+                object_at(value, "lanes", "acme")["credential"] = credential
                 self.write(value)
                 with self.assertRaises(ValueError) as caught:
-                    licenses.load()
+                    lanes.load()
                 self.assertNotIn(self.secret, str(caught.exception))
-        object_at(self.value, "licenses", "personal")["credential"] = {"directory": self.secret}
+        object_at(self.value, "lanes", "personal")["credential"] = {"directory": self.secret}
         self.write()
         with self.assertRaisesRegex(ValueError, "subscription credentials"):
-            licenses.load()
+            lanes.load()
 
     def test_references_types_paths_and_unsupported_harnesses(self):
         variants: list[object] = []
         for key, value in (("harness", "codex"), ("harness", list[object]()), ("kind", "other"), ("kind", Record())):
             item = copy.deepcopy(self.value)
-            object_at(item, "licenses", "acme")[key] = value
+            object_at(item, "lanes", "acme")[key] = value
             variants.append(item)
         for steps in (
             list[object](),
-            [{"license": "acme"}, {"license": "beta"}],
-            [{"license": "absent"}],
-            [{"license": list[object]()}],
+            [{"lane": "acme"}, {"lane": "beta"}],
+            [{"lane": "absent"}],
+            [{"lane": list[object]()}],
             "acme",
         ):
             item = copy.deepcopy(self.value)
-            object_at(item, "sets", "acme")["steps"] = steps
+            object_at(item, "routes", "acme")["steps"] = steps
             variants.append(item)
-        for key in ("licenses", "sets"):
+        for key in ("lanes", "routes"):
             item = copy.deepcopy(self.value)
             item[key] = list[object]()
             variants.append(item)
         item = copy.deepcopy(self.value)
-        object_at(item, "sets", "acme")["pinned"] = 1
-        variants.extend((item, list[object](), Record(), {"licenses": Record()}))
+        object_at(item, "routes", "acme")["pinned"] = 1
+        variants.extend((item, list[object](), Record(), {"lanes": Record()}))
         item = copy.deepcopy(self.value)
-        object_at(item, "licenses", "beta", "credential")["env"] = "ACME_AUTH"
+        object_at(item, "lanes", "beta", "credential")["env"] = "ACME_AUTH"
         variants.append(item)
         for value in variants:
             with self.subTest(value=value):
                 self.write(value)
                 with self.assertRaises(ValueError):
-                    licenses.load()
+                    lanes.load()
 
     def test_duplicate_names_and_malformed_json_do_not_echo_input(self):
         for text in (
-            '{"licenses":{"acme":{},"acme":{}},"sets":{}}',
-            '{"licenses":{},"sets":{"a":{},"a":{}}}',
+            '{"lanes":{"acme":{},"acme":{}},"routes":{}}',
+            '{"lanes":{},"routes":{"a":{},"a":{}}}',
             '{"' + self.secret,
         ):
             self.config.write_text(text)
             with self.assertRaises(ValueError) as caught:
-                licenses.load()
+                lanes.load()
             self.assertNotIn(self.secret, str(caught.exception))
 
     def test_unreadable_or_dangling_config_does_not_disable_boundaries(self):
@@ -227,14 +227,14 @@ class Parsing(LicenseFixtures):
             patch.object(Path, "read_text", side_effect=PermissionError("private diagnostic")),
             self.assertRaisesRegex(ValueError, "configuration is unreadable"),
         ):
-            licenses.load()
+            lanes.load()
         self.config.unlink()
         self.config.symlink_to(self.base / "absent")
         with self.assertRaisesRegex(ValueError, "configuration is unreadable"):
-            licenses.load()
+            lanes.load()
 
 
-class Launches(LicenseFixtures):
+class Launches(LaneFixtures):
     @override
     def setUp(self):
         super().setUp()
@@ -288,7 +288,7 @@ class Launches(LicenseFixtures):
             self.assertEqual([(request.harness, request.model), *request.fallback], expected)
             self.assertTrue(all(call.kwargs == {"auth": "api_key", "api_key_env": "ACME_AUTH"} for call in ready.call_args_list))
             ready.reset_mock()
-            with self.assertRaisesRegex(ValueError, "license boundary: acme"):
+            with self.assertRaisesRegex(ValueError, "lane boundary: acme"):
                 run_request({"role": "scout", "model": "sol"}, str(self.base / "acme"))
             ready.assert_not_called()
             with self.assertRaisesRegex(ValueError, "no project rule"):
@@ -296,7 +296,7 @@ class Launches(LicenseFixtures):
             ready.assert_not_called()
             explicit = run_request({"role": "scout", "model": "opus"}, str(self.base / "acme"))
             self.assertEqual(explicit.fallback, ())
-            self.assertEqual(explicit.license_name, "acme")
+            self.assertEqual(explicit.lane_name, "acme")
 
     def test_unavailable_or_missing_credentials_fail_before_session_creation(self):
         for selector in ("", "opus"):
@@ -306,35 +306,35 @@ class Launches(LicenseFixtures):
                 self.assertRaises(ValueError) as caught,
             ):
                 Server().run({"role": "scout", "model": selector, "brief": "task", "cwd": str(self.base / "acme")}, [])
-            self.assertIn("license unavailable: acme", str(caught.exception))
+            self.assertIn("lane unavailable: acme", str(caught.exception))
             self.assertNotIn(self.secret, str(caught.exception))
             spawn.assert_not_called()
         with patch.dict(os.environ, ACME_AUTH=""), self.assertRaisesRegex(ValueError, "ACME_AUTH"):
             run_request({"role": "scout"}, str(self.base / "acme"))
 
-    def test_no_client_launch_can_use_another_clients_license(self):
-        for name in object_at(self.value, "sets"):
+    def test_no_client_launch_can_use_another_clients_lane(self):
+        for name in object_at(self.value, "routes"):
             request = self.request(name)
             directory, result, specs = self.execute(request)
             self.assertEqual(len(specs), 1)
             spec = specs[0]
             self.assertEqual(spec.cwd, str(self.base / name))
-            self.assertEqual(result["identity"]["license_set"], name)
-            self.assertEqual(result["launch"]["license_name"], name)
-            self.assertEqual(result["launch"]["license_kind"], request.license_kind)
-            self.assertEqual(self.registry.status(directory.name)["identity"]["license_set"], name)
+            self.assertEqual(result["identity"]["route"], name)
+            self.assertEqual(result["launch"]["lane_name"], name)
+            self.assertEqual(result["launch"]["lane_kind"], request.lane_kind)
+            self.assertEqual(self.registry.status(directory.name)["identity"]["route"], name)
             if name == "personal":
                 self.assertNotIn("ANTHROPIC_API_KEY", spec.env)
                 self.assertNotIn("--max-budget-usd", spec.argv)
             else:
                 self.assertEqual(spec.env["ANTHROPIC_API_KEY"], self.env[name.upper() + "_AUTH"])
             self.assertFalse(set(self.env) & {"ACME_AUTH", "BETA_AUTH", "GAMMA_AUTH"} & spec.env.keys())
-            tampered = replace(request, license_name="personal" if name != "personal" else "acme")
+            tampered = replace(request, lane_name="personal" if name != "personal" else "acme")
             _, failed, launches = self.execute(tampered)
             self.assertEqual(launches, [])
             self.assertEqual(failed["liveness"]["state"], "failed")
 
-    def test_resume_pins_env_kind_set_and_license_and_rejects_removed_config(self):
+    def test_resume_pins_env_kind_route_and_lane_and_rejects_removed_config(self):
         request = self.request()
         directory, _, _ = self.execute(request)
         server = Server()
@@ -343,24 +343,24 @@ class Launches(LicenseFixtures):
             self.assertEqual(server.resume({"session": directory.name}, [row]), ("resumed", "Resumed"))
             resumed = launch.call_args.args[0]
             self.assertEqual(
-                (resumed.license_set, resumed.license_name, resumed.license_kind, resumed.api_key_env),
+                (resumed.route, resumed.lane_name, resumed.lane_kind, resumed.api_key_env),
                 ("acme", "acme", "api_key", "ACME_AUTH"),
             )
             self.assertEqual(resumed.resume, "saved")
             self.assertEqual(resumed.fallback, ())
         original_projects = copy.deepcopy(self.projects)
-        for mutation in ("source", "kind", "set", "license", "removed", "uncovered"):
+        for mutation in ("source", "kind", "route", "lane", "removed", "uncovered"):
             value = copy.deepcopy(self.value)
             self.projects = copy.deepcopy(original_projects)
             if mutation == "source":
-                object_at(value, "licenses", "acme", "credential")["env"] = "REBOUND_AUTH"
+                object_at(value, "lanes", "acme", "credential")["env"] = "REBOUND_AUTH"
             elif mutation == "kind":
-                object_at(value, "licenses")["acme"] = {"harness": "claude", "kind": "subscription"}
-            elif mutation == "set":
-                object_at(self.projects, "projects")[str(self.base / "acme")] = {"set": "beta"}
-            elif mutation == "license":
-                del object_at(value, "licenses")["acme"]
-                object_at(value, "sets", "acme", "steps", 0)["license"] = "beta"
+                object_at(value, "lanes")["acme"] = {"harness": "claude", "kind": "subscription"}
+            elif mutation == "route":
+                object_at(self.projects, "projects")[str(self.base / "acme")] = {"route": "beta"}
+            elif mutation == "lane":
+                del object_at(value, "lanes")["acme"]
+                object_at(value, "routes", "acme", "steps", 0)["lane"] = "beta"
             elif mutation == "uncovered":
                 object_at(self.projects, "projects").clear()
             self.write(value)
@@ -393,10 +393,10 @@ class Launches(LicenseFixtures):
         outcome = result["result"].get("outcome")
         if outcome is None:
             self.fail("expected an exhaustion outcome")
-        self.assertEqual(outcome["detail"], "license exhausted: acme")
+        self.assertEqual(outcome["detail"], "lane exhausted: acme")
         _, result, specs = self.execute(request, readiness=(False, self.secret, Readiness(state="not_ready")))
         self.assertEqual(specs, [])
-        self.assertIn("license unavailable: acme", json.dumps(result))
+        self.assertIn("lane unavailable: acme", json.dumps(result))
         self.assertNotIn(self.secret, json.dumps(result))
 
     def test_launch_inputs_carry_only_the_selected_source_and_binding(self):
@@ -412,7 +412,7 @@ class Launches(LicenseFixtures):
         self.assertEqual(spec.env["ANTHROPIC_API_KEY"], self.secret)
 
     def test_session_cap_carries_remaining_budget_across_attempts_and_resume(self):
-        object_at(self.value, "sets", "acme")["session_cap_usd"] = 5
+        object_at(self.value, "routes", "acme")["session_cap_usd"] = 5
         self.write()
         request = replace(self.request(), assignment="shared-session")
         previous = self.registry.create(request)
@@ -429,15 +429,15 @@ class Launches(LicenseFixtures):
         self.assertEqual(specs[0].argv[specs[0].argv.index("--max-budget-usd") + 1], "3.75")
         self.assertEqual(result["usage"]["accounting"]["cost_usd"], 3.75)
         self.assertEqual(result["liveness"]["state"], "failed")
-        self.assertIn("license acme session budget exhausted", json.dumps(result))
+        self.assertIn("lane acme session budget exhausted", json.dumps(result))
         _, failed, specs = self.execute(request)
         self.assertEqual(specs, [])
         self.assertEqual(failed["liveness"]["state"], "failed")
-        self.assertIn("license acme session budget exhausted", json.dumps(failed))
+        self.assertIn("lane acme session budget exhausted", json.dumps(failed))
         self.assertNotIn(self.secret, json.dumps(failed))
 
     def test_budget_failure_is_published_without_fallback_or_key_material(self):
-        object_at(self.value, "licenses", "acme")["budget_usd"] = 1
+        object_at(self.value, "lanes", "acme")["budget_usd"] = 1
         self.write()
         request = self.request()
         _, _, specs = self.execute(request, agent.Summary(rc=0, text="done", cost=1))
@@ -445,11 +445,11 @@ class Launches(LicenseFixtures):
         _, failed, specs = self.execute(request)
         self.assertEqual(specs, [])
         self.assertEqual(failed["liveness"]["state"], "failed")
-        self.assertIn("license set acme (acme): spent_usd", json.dumps(failed))
+        self.assertIn("route acme (acme): spent_usd", json.dumps(failed))
         self.assertNotIn(self.secret, json.dumps(failed))
 
     def test_prelaunch_failure_releases_reservation_but_executed_unknown_cost_blocks(self):
-        object_at(self.value, "licenses", "acme")["budget_usd"] = 1
+        object_at(self.value, "lanes", "acme")["budget_usd"] = 1
         self.write()
         request = self.request()
         _, _, specs = self.execute(request, readiness=(False, "offline", Readiness(state="not_ready")))
@@ -458,10 +458,10 @@ class Launches(LicenseFixtures):
         self.assertEqual(len(specs), 1)
         _, failed, specs = self.execute(request)
         self.assertEqual(specs, [])
-        self.assertIn("license acme cost unknown", json.dumps(failed))
+        self.assertIn("lane acme cost unknown", json.dumps(failed))
 
     def test_synthetic_secret_scan_covers_activity_summaries_errors_and_artifacts(self):
-        object_at(self.value, "licenses", "acme")["budget_usd"] = 10
+        object_at(self.value, "lanes", "acme")["budget_usd"] = 10
         self.write()
         request = self.request()
         summary = agent.Summary(rc=0, text="echo " + self.secret, vendor=self.secret, cost=0, res={"nested": {"error": self.secret}})
@@ -482,7 +482,7 @@ class Launches(LicenseFixtures):
             self.assertNotIn(self.secret, path.read_text())
 
 
-class Environments(LicenseFixtures):
+class Environments(LaneFixtures):
     def assert_sources_absent(self, env: Mapping[str, object]) -> None:
         self.assertFalse({"ACME_AUTH", "BETA_AUTH", "GAMMA_AUTH"} & env.keys())
 
@@ -491,7 +491,7 @@ class Environments(LicenseFixtures):
         for name in ("ACME_AUTH", "BETA_AUTH", "GAMMA_AUTH"):
             self.assertNotIn(name, env)
         self.assertEqual(os.environ["ACME_AUTH"], self.secret)
-        self.assertEqual(licenses.stripped(self.env), {key: value for key, value in self.env.items() if not key.endswith("_AUTH")})
+        self.assertEqual(lanes.stripped(self.env), {key: value for key, value in self.env.items() if not key.endswith("_AUTH")})
 
     def test_readiness_gets_auth_names_but_no_real_source_values(self):
         with (

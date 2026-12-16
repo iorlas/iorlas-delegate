@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from itertools import islice
 from pathlib import Path
 
-from .licenses import stripped
+from .lanes import stripped
 from .process import invoke
 from .records import Snapshot
 

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from process_lock import ProcessLock
 
-from . import licenses, projects
+from . import lanes, projects
 from .records import Session
 from .registry import Registry, Request, observation
 from .usage import cost
@@ -26,7 +26,7 @@ def locked(registry: Registry) -> Iterator[None]:
         yield
 
 
-def period_start(lane: licenses.License, now: float) -> float:
+def period_start(lane: lanes.Lane, now: float) -> float:
     if isinstance(lane.period, datetime):
         return lane.period.timestamp()
     if lane.period is None:
@@ -64,11 +64,11 @@ def uncertain(row: Session) -> bool:
     return row["liveness"].get("state") == "unknown" or any(stop["survivors"] or stop["error"] for stop in row["result"].get("stops", []))
 
 
-def lane_matches(row: Session, lane: licenses.License) -> bool:
-    return row["launch"].get("license_kind") == "api_key" and row["launch"].get("license_name") == lane.name
+def lane_matches(row: Session, lane: lanes.Lane) -> bool:
+    return row["launch"].get("lane_kind") == "api_key" and row["launch"].get("lane_name") == lane.name
 
 
-def attempt_spend(attempts: dict[str, Session], lane: licenses.License, now: float) -> tuple[Decimal, Decimal, bool]:
+def attempt_spend(attempts: dict[str, Session], lane: lanes.Lane, now: float) -> tuple[Decimal, Decimal, bool]:
     settled, reserves, unknown = Decimal(0), Decimal(0), False
     boundary = period_start(lane, now)
     for row in attempts.values():
@@ -84,7 +84,7 @@ def attempt_spend(attempts: dict[str, Session], lane: licenses.License, now: flo
     return settled, reserves, unknown
 
 
-def spending(registry: Registry, lane: licenses.License, now: float) -> tuple[Decimal, Decimal, bool]:
+def spending(registry: Registry, lane: lanes.Lane, now: float) -> tuple[Decimal, Decimal, bool]:
     attempts, states = records(registry)
     settled, reserves, unknown = attempt_spend(attempts, lane, now)
     for row in states:
@@ -98,9 +98,9 @@ def spending(registry: Registry, lane: licenses.License, now: float) -> tuple[De
     return settled, reserves, unknown
 
 
-def remaining(registry: Registry, request: Request, config: licenses.Config, exclude: str = "") -> Decimal | None:
-    cap = config.session_caps.get(request.license_set)
-    if request.license_kind != "api_key" or cap is None:
+def remaining(registry: Registry, request: Request, config: lanes.Config, exclude: str = "") -> Decimal | None:
+    cap = config.session_caps.get(request.route)
+    if request.lane_kind != "api_key" or cap is None:
         return None
     attempts, _states = records(registry)
     spent = Decimal(0)
@@ -109,14 +109,14 @@ def remaining(registry: Registry, request: Request, config: licenses.Config, exc
             continue
         if row["identity"].get("assignment") != request.assignment or not request.assignment:
             continue
-        if row["launch"].get("license_kind") != "api_key" or "admitted_at" not in row["liveness"]:
+        if row["launch"].get("lane_kind") != "api_key" or "admitted_at" not in row["liveness"]:
             continue
         amount = cost(row)
         if amount is None or uncertain(row):
-            raise ValueError(f"license {request.license_name} cost unknown; reconcile before admission")
+            raise ValueError(f"lane {request.lane_name} cost unknown; reconcile before admission")
         spent += amount
     if spent >= cap:
-        raise ValueError(f"license {request.license_name} session budget exhausted")
+        raise ValueError(f"lane {request.lane_name} session budget exhausted")
     return cap - spent
 
 
@@ -124,18 +124,18 @@ def admit(registry: Registry, request: Request, state: Session) -> None:
     lane = projects.admit(request)
     if lane is None or lane.kind != "api_key":
         return
-    config = licenses.load()
+    config = lanes.load()
     if config is None:
-        raise ValueError("license binding changed or removed")
+        raise ValueError("lane binding changed or removed")
     remaining(registry, request, config)
     if "admitted_at" in state["liveness"]:
         return
     now = time.time()
     settled, reserves, unknown = spending(registry, lane, now)
     if unknown:
-        raise ValueError(f"license {lane.name} cost unknown; reconcile before admission")
+        raise ValueError(f"lane {lane.name} cost unknown; reconcile before admission")
     if lane.budget_usd is not None and settled + reserves >= lane.budget_usd:
-        raise ValueError(f"license {lane.name} budget exhausted")
+        raise ValueError(f"lane {lane.name} budget exhausted")
     state["liveness"].update(admitted_at=now, reserved_usd=float(config.reserve_usd))
 
 
@@ -144,14 +144,14 @@ def settle(registry: Registry, directory: Path, result: Session) -> None:
     with locked(registry):
         amount = cost(result)
         if amount is not None and not uncertain(result):
-            config = licenses.load()
+            config = lanes.load()
             request = registry.request(directory)
             budget = remaining(registry, request, config, result["liveness"]["attempt_id"]) if config else None
             if budget is not None and amount >= budget:
                 result["liveness"]["state"] = "failed"
                 result["result"]["outcome"] = {
                     "reason": "budget",
-                    "detail": f"license {request.license_name} session budget exhausted",
+                    "detail": f"lane {request.lane_name} session budget exhausted",
                 }
             result["liveness"]["reserved_usd"] = 0
         registry.put(directory, "attempt-" + result["liveness"]["attempt_id"] + ".json", result)

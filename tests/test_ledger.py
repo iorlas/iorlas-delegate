@@ -14,15 +14,15 @@ from unittest.mock import patch
 import hermetic  # noqa: F401
 from hermetic import HANG_CAP, frozen_time
 from sessions import session_record
-from test_licenses import LicenseFixtures, object_at
+from test_lanes import LaneFixtures, object_at
 
-from delegate import ledger, licenses, limits, routing
+from delegate import lanes, ledger, limits, routing
 from delegate.process import invoke
 from delegate.records import Session
 from delegate.registry import Registry, Request
 
 
-class Ledger(LicenseFixtures):
+class Ledger(LaneFixtures):
     @override
     def setUp(self):
         super().setUp()
@@ -30,7 +30,7 @@ class Ledger(LicenseFixtures):
         context = patch("delegate.ledger.time.time", self.clock.clock)
         context.start()
         self.addCleanup(context.stop)
-        object_at(self.value, "licenses", "acme").update(budget_usd=5, period={"monthly": 1})
+        object_at(self.value, "lanes", "acme").update(budget_usd=5, period={"monthly": 1})
         self.write()
         self.brief = self.base / "brief"
         self.brief.write_text("synthetic task")
@@ -44,15 +44,15 @@ class Ledger(LicenseFixtures):
             "",
             str(self.base / name),
             str(self.brief),
-            license_set=name,
-            license_name=name,
-            license_kind="subscription" if name == "personal" else "api_key",
+            route=name,
+            lane_name=name,
+            lane_kind="subscription" if name == "personal" else "api_key",
             api_key_env="" if name == "personal" else name.upper() + "_AUTH",
         )
         directory = scoped.create(request)
         return scoped, directory, scoped.request(directory)
 
-    def lane(self) -> licenses.License:
+    def lane(self) -> lanes.Lane:
         return self.binding(self.base / "acme")[1]
 
     def fact(self, amount: float | None, parent: str = "test", **fields: object) -> tuple[Registry, Path, Session]:
@@ -105,7 +105,7 @@ class Ledger(LicenseFixtures):
         other, path, request = self.create("next")
         with closing(limits.Slots(other, path)) as slots:
             self.assertFalse(slots.acquire(request))
-            self.assertIn("license acme cost unknown; reconcile before admission", slots.error)
+            self.assertIn("lane acme cost unknown; reconcile before admission", slots.error)
         row = session_record(row, cost_usd=0.0, cost_source="harness")
         ledger.settle(scoped, directory, row)
         self.assertEqual(self.spend(), (Decimal(0), Decimal(0), False))
@@ -151,7 +151,7 @@ class Ledger(LicenseFixtures):
         self.assertEqual(self.spend(), (Decimal(0), Decimal(0), False))
 
     def test_two_independent_supervisors_race_for_last_admission(self):
-        object_at(self.value, "licenses", "acme")["budget_usd"] = 2
+        object_at(self.value, "lanes", "acme")["budget_usd"] = 2
         self.write()
         runs = [self.create(parent) for parent in ("first", "second")]
         code = (
@@ -237,20 +237,20 @@ class Ledger(LicenseFixtures):
 
     def test_configuration_budget_period_reserve_and_rejected_subscription_caps(self):
         self.value["reserve_usd"] = 0.25
-        object_at(self.value, "sets", "acme")["session_cap_usd"] = 3
-        object_at(self.value, "licenses", "acme")["period"] = {"since": "2026-12-01T00:00:00Z"}
+        object_at(self.value, "routes", "acme")["session_cap_usd"] = 3
+        object_at(self.value, "lanes", "acme")["period"] = {"since": "2026-12-01T00:00:00Z"}
         self.write()
-        config = licenses.load()
+        config = lanes.load()
         if config is None:
             self.fail("missing configuration")
         self.assertEqual(config.reserve_usd, Decimal("0.25"))
         self.assertEqual(config.session_caps["acme"], Decimal(3))
         for amount in (True, -1, 0, float("nan"), float("inf"), "2"):
             with self.assertRaises(ValueError):
-                licenses.dollars(amount)
+                lanes.dollars(amount)
         for period in ({"monthly": True}, {"monthly": 32}, {"monthly": 1, "since": "x"}, {"since": "2026-01-01"}):
             with self.assertRaises(ValueError):
-                licenses.parse_period(period)
-        object_at(self.value, "sets", "personal")["session_cap_usd"] = 1
+                lanes.parse_period(period)
+        object_at(self.value, "routes", "personal")["session_cap_usd"] = 1
         with self.assertRaisesRegex(ValueError, "subscription"):
-            licenses.parse(self.value)
+            lanes.parse(self.value)

@@ -24,7 +24,7 @@ from process_lock import LockHeldError, ProcessLock
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
 from . import console, upgrade, worker
-from .licenses import stripped
+from .lanes import stripped
 from .process import invoke
 from .records import ProcessIdentity, SavedWeb
 from .registry import Registry, identity

@@ -6,7 +6,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import IO
 
-from . import lanes, ledger, routing
+from . import ledger, routes, routing
 from .registry import _MUTEX, Registry, Request
 
 
@@ -37,7 +37,7 @@ class Slots:
                 if state["liveness"].get("stop_requested"):
                     return False
                 try:
-                    request = lanes.admission(self.registry, request, state)
+                    request = routes.admission(self.registry, request, state)
                 except ValueError as exc:
                     self.error = str(exc)
                     self.close()

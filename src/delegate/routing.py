@@ -8,7 +8,7 @@ from dataclasses import replace
 from any_agent.readiness import Readiness
 from app_dirs import config_dir
 
-from . import harnesses, licenses, projects
+from . import harnesses, lanes, projects
 from .catalog import CATALOG, EXPLICIT_TIERS, TIERS
 from .registry import Request, component
 
@@ -116,13 +116,13 @@ def explicit(
     selector: str,
     effective: dict[str, list[str]],
     env: dict[str, str],
-    lane: licenses.License | None,
+    lane: lanes.Lane | None,
     rule: projects.Rule | None,
 ) -> tuple[str, str]:
     named = resolve(selector)
     projects.check(rule, role, named, True)
     if lane and named[0] != lane.harness:
-        raise ValueError("license boundary: " + lane.name)
+        raise ValueError("lane boundary: " + lane.name)
     if (
         not (rule and role in rule.roles)
         and named in CATALOG.values()
@@ -138,13 +138,13 @@ def explicit(
 
 
 def select(
-    role: str, env: dict[str, str] | None = None, selector: str = "", lane: licenses.License | None = None, cwd: str = ""
+    role: str, env: dict[str, str] | None = None, selector: str = "", lane: lanes.Lane | None = None, cwd: str = ""
 ) -> tuple[tuple[str, str], ...]:
     if role not in ROLES:
         raise ValueError("unknown role: " + role)
     env = dict(os.environ) if env is None else env
     effective = tiers(env)
-    rule = projects.select(cwd, licenses.load(env), env) if cwd else None
+    rule = projects.select(cwd, lanes.load(env), env) if cwd else None
     policy = rule.roles.get(role) if rule else None
     tier, _effort = ROLES[role]
     if selector:
@@ -163,26 +163,26 @@ def select(
             reasons.append(alias + ": " + detail)
     if not ready_models:
         if lane:
-            raise ValueError("license unavailable: " + lane.name)
+            raise ValueError("lane unavailable: " + lane.name)
         raise ValueError(f"no ready model in {tier}; " + ("; ".join(reasons) or "tier is empty"))
     return tuple(ready_models)
 
 
-def ready_model(pair: tuple[str, str], env: dict[str, str], lane: licenses.License | None = None) -> tuple[bool, str, Readiness]:
+def ready_model(pair: tuple[str, str], env: dict[str, str], lane: lanes.Lane | None = None) -> tuple[bool, str, Readiness]:
     if lane:
         if pair[0] != lane.harness:
-            raise ValueError("license boundary: " + lane.name)
+            raise ValueError("lane boundary: " + lane.name)
         if lane.env and not env.get(lane.env):
             raise ValueError("missing credential environment variable: " + lane.env)
         ready, _detail, probe = harnesses.ADAPTERS[pair[0]].ready(pair[1], env, auth=lane.kind, api_key_env=lane.env)
-        return ready, "license unavailable: " + lane.name if not ready else "", probe
+        return ready, "lane unavailable: " + lane.name if not ready else "", probe
     return harnesses.ADAPTERS[pair[0]].ready(pair[1], env)
 
 
 def apply(request: Request, pair: tuple[str, str], env: Mapping[str, str] | None = None) -> Request:
     harness, model = pair
-    if request.license_name and pair[0] != request.harness:
-        raise ValueError("license boundary: " + request.license_name)
+    if request.lane_name and pair[0] != request.harness:
+        raise ValueError("lane boundary: " + request.lane_name)
     write = request.role == "build"
     vendor, _label = harnesses.ADAPTERS[harness].access(write, sandbox(env)[harness])
     return replace(

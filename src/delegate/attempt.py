@@ -7,7 +7,7 @@ import any_agent as agent
 from any_agent.classify import Outcome as Classification
 from any_agent.classify import UnsupportedModel
 
-from . import licenses, policy, routing
+from . import lanes, policy, routing
 from .records import Outcome, Record, SavedSummary, Session
 from .usage import token_counts
 
@@ -29,13 +29,13 @@ def outcome_record(why: Classification | UnsupportedModel, summary: agent.Summar
     return outcome
 
 
-def attempt_result(final: agent.AttemptResult, guard: policy.Filter, version: str, license_name: str = "", transition: str = "") -> Session:
+def attempt_result(final: agent.AttemptResult, guard: policy.Filter, version: str, lane_name: str = "", transition: str = "") -> Session:
     summary, raw = final.summary, final.raw
     why = final.outcome.classification
     if why and why.reason == "secrets" and guard.hit:
         why = why._replace(reason=guard.hit.reason)
-    if why and license_name and why.reason in routing.LIMITS:
-        why = why._replace(detail="license exhausted: " + license_name)
+    if why and lane_name and why.reason in routing.LIMITS:
+        why = why._replace(detail="lane exhausted: " + lane_name)
     version = summary.harness_version or version
     if isinstance(why, UnsupportedModel):
         why = why._replace(
@@ -90,7 +90,7 @@ def attempt_result(final: agent.AttemptResult, guard: policy.Filter, version: st
     if has_summary:
         # JSON reads arrays as lists; keep exact landed-write reconciliation stable.
         result["result"]["summary"] = cast(SavedSummary, asdict(summary) | {"rate_limits": [asdict(item) for item in summary.rate_limits]})
-    return licenses.safe(result)
+    return lanes.safe(result)
 
 
 def model_effort(harness: agent.Harness, model: str, effort: str) -> str:

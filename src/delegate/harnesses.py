@@ -12,7 +12,7 @@ from any_agent.readiness import Readiness, readiness
 from child_env import scrub
 
 from .discovery import modules
-from .licenses import PRESENCE, stripped
+from .lanes import PRESENCE, stripped
 
 if TYPE_CHECKING:
     from .registry import Request

@@ -1,137 +1,235 @@
-"""Ordered license admission and retries, derived solely from the spend ledger's records."""
+"""Machine-owned, exclusive Claude lane bindings. No credential values are stored."""
 
 from __future__ import annotations
 
-import time
-from dataclasses import replace
-from typing import cast
+import json
+import os
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+from typing import TYPE_CHECKING, cast
 
-from . import ledger, licenses, projects, routing
-from .records import Record, Session
-from .registry import Registry, Request
+from app_dirs import config_dir
 
+from .catalog import LANE_KINDS
+from .records import Record
 
-def failure(config: licenses.Config, name: str, why: str) -> ValueError:
-    names = ", ".join(step.license for step in config.sets[name])
-    return ValueError(f"license set {name} ({names}): {why}")
+if TYPE_CHECKING:
+    pass
 
-
-def exhaustion(row: Session, lane: licenses.License, now: float, session: str) -> str:
-    if row["launch"].get("license_name") != lane.name:
-        return ""
-    outcome = row["result"].get("outcome") or {}
-    reason = outcome.get("exhaustion", "none")
-    if reason not in ("window_exhausted", "credit_exhausted"):
-        return ""
-    if reason == "credit_exhausted" and lane.kind == "api_key" and lane.period is not None:
-        at = row["liveness"].get("admitted_at", row["liveness"].get("ended_at") or 0)
-        return reason if at >= ledger.period_start(lane, now) else ""
-    limits = cast(list[Record], outcome.get("evidence", {}).get("rate_limits", []))
-    limits = [limit for limit in limits if limit.get("exhausted") is True]
-    if any(isinstance(limit.get("resets_at"), (float, int)) and cast(float, limit["resets_at"]) > now for limit in limits):
-        return reason
-    # An expired reset is authoritative; absent resets suppress only this session.
-    if not limits or any(limit.get("resets_at") is None for limit in limits):
-        return reason if session and row["identity"].get("session_id") == session else ""
-    return ""
+NAME = re.compile(r"[A-Za-z0-9_-]{1,160}")
+ENV = re.compile(r"[A-Z_][A-Z0-9_]*")
+PRESENCE = "delegate-readiness-presence-check"
+_secrets: set[str] = set()  # Only values resolved for this finite supervisor's own launches.
 
 
-def stopped(registry: Registry, config: licenses.Config, step: licenses.Step, now: float, session: str) -> str:
-    lane = config.licenses[step.license]
-    if lane.kind == "api_key":
-        settled, reserves, unknown = ledger.spending(registry, lane, now)
-        if unknown:
-            raise ValueError(f"license {lane.name} cost unknown; reconcile before admission")
-        if any(cap is not None and settled + reserves >= cap for cap in (step.spent_usd, lane.budget_usd)):
-            return "spent_usd"
-    attempts, _states = ledger.records(registry)
-    for row in attempts.values():
-        reason = exhaustion(row, lane, now, session)
-        if reason:
-            return reason
-    return ""
+@dataclass(frozen=True)
+class Lane:
+    name: str
+    harness: str
+    kind: str
+    env: str = ""
+    budget_usd: Decimal | None = None
+    period: int | datetime | None = None
 
 
-def choose(registry: Registry, request: Request, session: str = "", after: str = "") -> tuple[Request, str]:
-    config = licenses.load()
-    rule = projects.select(request.cwd, config)
-    if config is None or rule is None or not rule.set:
-        return request, ""
-    name = rule.set
-    steps = config.sets[name]
-    start = next((i + 1 for i, step in enumerate(steps) if step.license == after), 0)
-    try:
-        reason = stopped(registry, config, steps[start - 1], time.time(), session) if start else ""
-    except ValueError as exc:
-        raise failure(config, name, str(exc)) from None
-    for step in steps[start:]:
+@dataclass(frozen=True)
+class Step:
+    lane: str
+    spent_usd: Decimal | None = None
+    window_exhausted: bool = False
+
+
+@dataclass(frozen=True)
+class Config:
+    lanes: dict[str, Lane]
+    routes: dict[str, tuple[Step, ...]]
+    reserve_usd: Decimal
+    session_caps: dict[str, Decimal]
+
+    def binding(self, name: str) -> tuple[str, Lane]:
+        return name, self.lanes[self.routes[name][0].lane]
+
+
+def object_fields(value: object, required: set[str], optional: set[str] | None = None) -> Record:
+    if not isinstance(value, dict) or not required <= value.keys() or value.keys() - required - (optional or set()):
+        raise ValueError("lanes.json: invalid fields")
+    return cast(Record, value)
+
+
+def unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("lanes.json: duplicate object name")
+        result[key] = value
+    return result
+
+
+def named(value: object) -> str:
+    if not isinstance(value, str) or not NAME.fullmatch(value):
+        raise ValueError("lanes.json: invalid name")
+    return value
+
+
+def lane_spec(name: str, value: object) -> Lane:
+    spec = object_fields(value, {"harness", "kind"}, {"credential", "budget_usd", "period"})
+    target, kind = spec["harness"], spec["kind"]
+    if not isinstance(target, str) or not isinstance(kind, str) or kind not in LANE_KINDS.get(target, ()):
+        raise ValueError("lanes.json: unsupported Stage 1 harness or lane kind")
+    source = ""
+    if kind == "api_key":
+        credential = object_fields(spec.get("credential"), {"env"})
+        env = credential["env"]
+        if not isinstance(env, str) or not ENV.fullmatch(env):
+            raise ValueError("lanes.json: credential must reference an environment variable NAME")
+        source = env
+    elif "credential" in spec:
+        raise ValueError("lanes.json: subscription credentials are deferred; use the native login")
+    if kind != "api_key" and ("budget_usd" in spec or "period" in spec):
+        raise ValueError("lanes.json: subscription has no dollar budget or period")
+    period = parse_period(spec["period"]) if "period" in spec else None
+    return Lane(named(name), target, kind, source, dollars(spec["budget_usd"]) if "budget_usd" in spec else None, period)
+
+
+def parse_period(raw: object) -> int | datetime:
+    if isinstance(raw, dict) and set(raw) == {"monthly"} and type(raw["monthly"]) is int and 1 <= raw["monthly"] <= 31:
+        return raw["monthly"]
+    if isinstance(raw, dict) and set(raw) == {"since"} and isinstance(raw["since"], str):
         try:
-            stop = stopped(registry, config, step, time.time(), session)
-            if stop:
-                reason = stop
-                continue
-            lane = config.licenses[step.license]
-            if lane.name == request.license_name and request.model:
-                return request, reason  # This bound model is checked again immediately before launch.
-            candidates = routing.select(request.role, selector=request.requested, lane=lane, cwd=request.cwd)
-        except ValueError as exc:
-            raise failure(config, name, str(exc)) from None
-        bound = replace(
-            request,
-            harness=lane.harness,
-            license_set=name,
-            license_name=lane.name,
-            license_kind=lane.kind,
-            api_key_env=lane.env,
-        )
-        return replace(routing.apply(bound, candidates[0]), fallback=()), reason
-    raise failure(config, name, reason or "no remaining admissible step")
+            period = datetime.fromisoformat(raw["since"])
+            if period.tzinfo is None:
+                raise ValueError
+            return period
+        except ValueError:
+            raise ValueError("lanes.json: since requires an ISO8601 timestamp with timezone") from None
+    raise ValueError("lanes.json: invalid period")
 
 
-def admission(registry: Registry, request: Request, state: Session) -> Request:
-    """Called inside the admission lock; resumes retain their original binding."""
-    if not request.license_name or "admitted_at" in state["liveness"]:
-        return request
-    projects.admit(request)
-    if request.resume:
-        config = licenses.load()
-        if config is None:
-            raise ValueError("license configuration removed before resume admission")
-        step = next(step for step in config.sets[request.license_set] if step.license == request.license_name)
-        reason = stopped(registry, config, step, time.time(), state["identity"]["session_id"])
-        if reason:
-            raise failure(config, request.license_set, request.license_name + ": " + reason)
-        return request
-    attempts, _states = ledger.records(registry)
-    prior = [row for row in attempts.values() if row["identity"].get("session_id") == state["identity"]["session_id"]]
-    config = licenses.load()
-    if config is None:
-        raise ValueError("license configuration removed before admission")
-    tried = {row["launch"]["license_name"] for row in prior}
-    after = next((step.license for step in reversed(config.sets[request.license_set]) if step.license in tried), "")
-    selected, reason = choose(registry, request, state["identity"]["session_id"], after)
-    state["launch"].update(
-        harness=selected.harness,
-        model=selected.model,
-        effort=selected.effort,
-        license_name=selected.license_name,
-        license_kind=selected.license_kind,
-        fallback=[],
-    )
-    if reason:
-        state["result"]["outcome"] = {"reason": "admission", "evidence": {"transition": reason}}
-    return selected
+def dollars(value: object) -> Decimal:
+    if type(value) not in (int, float, Decimal):
+        raise ValueError("lanes.json: dollar amounts must be finite positive numbers")
+    result = Decimal(str(value))
+    if not result.is_finite() or result <= 0:
+        raise ValueError("lanes.json: dollar amounts must be finite positive numbers")
+    return result
 
 
-def retry(registry: Registry, request: Request, result: Session) -> Request | None:
-    if request.requested or request.resume:
+def parse(value: object) -> Config:
+    raw = object_fields(value, {"lanes", "routes"}, {"reserve_usd"})
+    if any(not isinstance(raw[key], dict) for key in ("lanes", "routes")):
+        raise ValueError("lanes.json: lanes and routes must be objects")
+    lanes = {named(name): lane_spec(name, spec) for name, spec in cast(Record, raw["lanes"]).items()}
+    sources = [item.env for item in lanes.values() if item.env]
+    if len(sources) != len(set(sources)):
+        raise ValueError("lanes.json: duplicate credential source")
+    routes = parse_routes(cast(Record, raw["routes"]), lanes)
+    caps = {
+        name: dollars(spec["session_cap_usd"]) for name, spec in cast(dict[str, Record], raw["routes"]).items() if "session_cap_usd" in spec
+    }
+    return Config(lanes, routes, dollars(raw.get("reserve_usd", 2)), caps)
+
+
+def parse_step(raw: object, lanes: dict[str, Lane], last: bool) -> Step:
+    spec = object_fields(raw, {"lane"}, {"until"})
+    selected = spec["lane"]
+    if not isinstance(selected, str) or selected not in lanes:
+        raise ValueError("lanes.json: route references an unknown lane")
+    if "until" not in spec:
+        if not last:
+            raise ValueError("lanes.json: non-last step requires until")
+        return Step(selected)
+    until = object_fields(spec["until"], set(), {"spent_usd", "window_exhausted"})
+    if len(until) != 1:
+        raise ValueError("lanes.json: until requires one stop condition")
+    if "window_exhausted" in until:
+        if until["window_exhausted"] is not True:
+            raise ValueError("lanes.json: window_exhausted must be true")
+        return Step(selected, window_exhausted=True)
+    lane = lanes[selected]
+    if last or lane.kind != "api_key" or lane.period is None:
+        raise ValueError("lanes.json: spent_usd requires a non-last API step with a period")
+    return Step(selected, spent_usd=dollars(until["spent_usd"]))
+
+
+def parse_routes(raw: Record, lanes: dict[str, Lane]) -> dict[str, tuple[Step, ...]]:
+    routes: dict[str, tuple[Step, ...]] = {}
+    for name, value in raw.items():
+        spec = object_fields(value, {"steps"}, {"pinned", "session_cap_usd"})
+        if type(spec.get("pinned", True)) is not bool:
+            raise ValueError("lanes.json: pinned must be boolean")
+        steps = spec["steps"]
+        if not isinstance(steps, list) or not steps:
+            raise ValueError("lanes.json: route requires steps")
+        parsed = tuple(parse_step(step, lanes, i == len(steps) - 1) for i, step in enumerate(steps))
+        if len({step.lane for step in parsed}) != len(parsed):
+            raise ValueError("lanes.json: duplicate lane in route")
+        if sum(lanes[step.lane].kind == "subscription" for step in parsed) > 1:
+            raise ValueError("lanes.json: multiple subscription lanes in route")
+        if "session_cap_usd" in spec and any(lanes[step.lane].kind != "api_key" for step in parsed):
+            raise ValueError("lanes.json: subscription has no session dollar cap")
+        routes[named(name)] = parsed
+    return routes
+
+
+def read_config(name: str, env: Mapping[str, str] | None = None) -> object:
+    path = config_dir("delegate", env=env) / name
+    try:
+        text = path.read_text()
+    except FileNotFoundError:
+        if path.is_symlink():
+            raise ValueError(name + ": configuration is unreadable") from None
         return None
-    outcome = result["result"].get("outcome") or {}
-    if request.license_name:
-        if outcome.get("exhaustion") not in ("window_exhausted", "credit_exhausted"):
-            return None
-        projects.admit(request)
-        return choose(registry, request, result["identity"]["session_id"], request.license_name)[0]
-    if request.fallback and outcome.get("reason") in routing.LIMITS | {"unavailable"}:
-        return replace(routing.apply(request, request.fallback[0]), fallback=request.fallback[1:])
-    return None
+    except (OSError, UnicodeError):
+        raise ValueError(name + ": configuration is unreadable") from None
+    try:
+        value = json.loads(text, object_pairs_hook=unique)
+    except json.JSONDecodeError:
+        raise ValueError(name + ": invalid JSON") from None
+    if not isinstance(value, dict):
+        raise ValueError(name + ": invalid fields")
+    return value
+
+
+def load(env: Mapping[str, str] | None = None) -> Config | None:
+    value = read_config("lanes.json", env)
+    return parse(value) if value is not None else None
+
+
+def stripped(env: Mapping[str, str]) -> dict[str, str]:
+    config = load(env)
+    sources = {item.env for item in config.lanes.values()} if config else set()
+    return {key: value for key, value in env.items() if key not in sources}
+
+
+def launch_env(lane: Lane, env: dict[str, str]) -> dict[str, str]:
+    """Resolve privately and only at harness launch, from the supervisor's environment."""
+    if not lane.env:
+        return env
+    if not os.environ.get(lane.env):
+        raise ValueError("missing credential environment variable: " + lane.env)
+    value = os.environ[lane.env]
+    _secrets.add(value)
+    return dict(env, **{lane.env: value})
+
+
+def redact(text: str) -> str:
+    """Remove resolved launch credentials from diagnostics and stream events."""
+    for value in sorted(_secrets, key=len, reverse=True):
+        text = text.replace(value, "[REDACTED]")
+    return text
+
+
+def safe[T](value: T) -> T:
+    """Preserve record shapes while scrubbing strings before persistence."""
+    if isinstance(value, str):
+        return cast(T, redact(value))
+    if isinstance(value, dict):
+        return cast(T, {safe(key): safe(item) for key, item in value.items()})
+    if isinstance(value, list):
+        return cast(T, [safe(item) for item in value])
+    if isinstance(value, tuple):
+        return cast(T, tuple(safe(item) for item in value))
+    return value

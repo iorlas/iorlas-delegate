@@ -20,7 +20,7 @@ from atomic_io import atomic_write_json, atomic_write_text
 from process_lock import ProcessLock
 from stream_proc import OwnedProcess, inspect_process, observe_owned
 
-from . import harnesses, hosts, licenses
+from . import harnesses, hosts, lanes
 from .jsonl import complete_records
 from .records import ProcessIdentity, Record, Session, SessionIdentity, SessionLaunch, updated, verification_record
 from .usage import token_counts, total_cost, total_usage, usage
@@ -83,9 +83,9 @@ class Request:
     harness_root: str = ""
     previous_session: str = ""
     assignment: str = ""  # first session's id; resumes inherit
-    license_set: str = ""
-    license_name: str = ""
-    license_kind: str = ""
+    route: str = ""
+    lane_name: str = ""
+    lane_kind: str = ""
     api_key_env: str = ""
 
     def __post_init__(self) -> None:
@@ -144,6 +144,7 @@ class Registry:
             not isinstance(raw, dict)
             or set(raw) != {"identity", "launch", "liveness", "result", "usage"}
             or not all(isinstance(part, dict) for part in raw.values())
+            or any(raw[key].keys() - cls.__annotations__.keys() for key, cls in (("identity", SessionIdentity), ("launch", SessionLaunch)))
         ):
             raise ValueError("unsupported session format: expected nested parts")
         return cast(Session, raw)
@@ -152,7 +153,7 @@ class Registry:
         return Request(**json.loads(self.file(directory, "request.json").read_text()))
 
     def put(self, directory: Path, name: str, value: Mapping[str, object]) -> None:
-        atomic_write_json(self.file(directory, name), licenses.safe(value))
+        atomic_write_json(self.file(directory, name), lanes.safe(value))
 
     def lock(self, directory: Path) -> ProcessLock:
         return ProcessLock.acquire_exclusive(self.file(directory, "state.lock"), timeout=5)
