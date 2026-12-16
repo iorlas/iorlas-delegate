@@ -8,7 +8,6 @@ import sys
 import time
 import unittest
 from contextlib import contextmanager
-from functools import partial
 from pathlib import Path
 from typing import override
 from unittest.mock import patch
@@ -18,6 +17,7 @@ from any_agent.watch import Watchdog
 from hermetic import HANG_CAP, wait_for
 from rebuild.network_cases import install_fake_claude
 from rebuild.stdio_fixture import run, start
+from run_evidence import TAIL_BYTES, registry_evidence, wait_terminal
 
 from delegate import console, harnesses, worker
 from delegate.process import invoke
@@ -33,14 +33,13 @@ def inactivity(limit: float, age: float, release: Path | None = None):
 
     def aged(dog: Watchdog):
         if dog.events:
-            dog.last = -age
+            dog.last = dog.clock() - age
             if release:
                 release.touch()
         return poll(dog)
 
     with (
         patch.object(agent.ClaudeHarness, "limits", agent.Limits(first_event_s=5, silence_s=limit)),
-        patch.object(agent, "run", partial(agent.run, clock=lambda: 0)),
         patch.object(Watchdog, "poll", aged),
     ):
         yield
@@ -106,7 +105,7 @@ class Idle(unittest.TestCase):
         self.assertFalse((self.home / "blocked.release").exists())
         print(f"stdio SIGTERM during blocked run: {elapsed:.3f} s", file=sys.stderr)
 
-    def test_real_stdio_hung_session(self):
+    def bootstrap(self) -> str:
         self.exe = install_fake_claude(self.home)
         # Inject only the test deadline into the detached supervisor; native spawn/registration/stopping remain real.
         child = f"""import sys
@@ -117,13 +116,12 @@ from delegate.worker import execute
 with inactivity(0.5, 0.5):
  execute(Path(sys.argv[1]))
 """
-        bootstrap = f"""import sys
-from hermetic import HANG_CAP, wait_for
+        return f"""import sys
+from hermetic import HANG_CAP
 from dataclasses import replace
 from unittest.mock import patch
 from any_agent.readiness import Readiness
 from delegate import worker
-from delegate.registry import Registry
 from delegate.server import main
 real_spawn, real_invoke = worker.spawn, worker.invoke
 def supervisor(fn, argv, **kw):
@@ -131,13 +129,32 @@ def supervisor(fn, argv, **kw):
 def launch(request):
  with patch('delegate.worker.invoke', side_effect=supervisor):
   session = real_spawn(replace(request, exe={str(self.exe)!r}, timeout=HANG_CAP))
- directory = Registry().path(session)
- wait_for(lambda: (directory / 'result.json').exists())
  return session
 with patch('delegate.worker.spawn', side_effect=launch), patch('delegate.web.Manage.start', return_value=''), \\
      patch('delegate.harnesses.Adapter.ready', return_value=(True, '', Readiness(state='ready', executable={str(self.exe)!r}))):
  main()
 """
+
+    def stdio(self, bootstrap: str, frames: list[Record]) -> subprocess.CompletedProcess[str]:
+        try:
+            proc = invoke(
+                subprocess.run,
+                [sys.executable, "-B", "-c", bootstrap],
+                input="".join(json.dumps(frame) + "\n" for frame in frames),
+                text=True,
+                capture_output=True,
+                timeout=HANG_CAP,
+                env=dict(os.environ, PYTHONPATH=os.pathsep.join((str(ROOT / "src"), str(ROOT / "tests")))),
+            )
+        except subprocess.TimeoutExpired as exc:
+            output = (exc.stdout or b"")[-TAIL_BYTES:]
+            errors = (exc.stderr or b"")[-TAIL_BYTES:]
+            self.fail(f"stdio timed out\npartial stdout: {output!r}\npartial stderr: {errors!r}\n{registry_evidence(Registry())}")
+        self.assertEqual(proc.returncode, 0, proc.stderr[-TAIL_BYTES:] + "\n" + registry_evidence(Registry()))
+        return proc
+
+    def test_real_stdio_hung_session(self):
+        bootstrap = self.bootstrap()
         frames: list[Record] = [
             {"jsonrpc": "2.0", "id": 1, "method": "initialize"},
             {
@@ -147,36 +164,25 @@ with patch('delegate.worker.spawn', side_effect=launch), patch('delegate.web.Man
                 "params": {"name": "run", "arguments": {"brief": "do work", "role": "scout", "model": "claude:fake"}},
             },
         ]
-        proc = invoke(
-            subprocess.run,
-            [sys.executable, "-B", "-c", bootstrap],
-            input="".join(json.dumps(frame) + "\n" for frame in frames),
-            text=True,
-            capture_output=True,
-            timeout=HANG_CAP,
-            env=dict(os.environ, PYTHONPATH=os.pathsep.join((str(ROOT / "src"), str(ROOT / "tests")))),
-        )
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        proc = self.stdio(bootstrap, frames)
         replies = {reply["id"]: reply for line in proc.stdout.splitlines() if (reply := json.loads(line))}
         launched = replies[2]["result"]
         self.assertFalse(launched["isError"], launched)
         session = launched["_meta"]["delegate/files"][0]["session"]
-        result = Registry().read(Registry().path(session), "result.json")
+        registry = Registry()
+        directory = registry.path(session)
+        wait_terminal(registry, directory)
+        result = registry.read(directory, "result.json")
         self.assertEqual(result["liveness"]["state"], "failed")
-        self.assertIn("hung: no activity for ", launched["content"][0]["text"])
         # A dependent status query starts only after run has answered; responses may arrive out of order.
-        status = invoke(
-            subprocess.run,
-            [sys.executable, "-B", "-c", bootstrap],
-            input=json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "sessions"}}) + "\n",
-            text=True,
-            capture_output=True,
-            timeout=HANG_CAP,
-            env=dict(os.environ, PYTHONPATH=os.pathsep.join((str(ROOT / "src"), str(ROOT / "tests")))),
-        )
-        self.assertEqual(status.returncode, 0, status.stderr)
+        status = self.stdio(bootstrap, [{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "sessions"}}])
         self.assertIn("hung", json.loads(status.stdout)["result"]["content"][0]["text"])
+        detail = self.stdio(
+            bootstrap,
+            [{"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "sessions", "arguments": {"session": session}}}],
+        )
         outcome = result["result"]["outcome"]
         if outcome is None:
             self.fail("missing hung outcome")
+        self.assertIn("hung: " + outcome["detail"], json.loads(detail.stdout)["result"]["content"][0]["text"])
         print("MCP real check:", session, result["liveness"]["state"], "hung:", outcome["detail"])

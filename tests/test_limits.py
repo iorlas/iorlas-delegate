@@ -2,6 +2,7 @@
 
 import fcntl
 import json
+import math
 import os
 import signal
 import subprocess
@@ -16,6 +17,7 @@ from unittest.mock import patch
 import hermetic  # noqa: F401
 from app_dirs import config_dir
 from hermetic import HANG_CAP, wait_for
+from run_evidence import supervisor_exit, terminal_evidence
 
 from delegate import console, limits, routing, worker
 from delegate.process import invoke
@@ -37,7 +39,7 @@ if sys.argv[1:] == ["auth", "status"]:
 sys.stdin.read()
 control = Path(__file__).parent.parent / "control"
 name = Path.cwd().name
-(control / (name + ".start")).write_text(str(time.monotonic()))
+(control / (name + ".start")).write_text(str(time.monotonic()) + "\\n")
 (control / (name + ".model")).write_text(sys.argv[sys.argv.index("--model") + 1])
 print(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "ready"}]}}), flush=True)
 wait_for(lambda: (control / (name + ".release")).exists())
@@ -47,6 +49,27 @@ if name == "kill":
 (control / (name + ".end")).write_text(str(time.monotonic()))
 print(json.dumps({"type": "result", "result": "fake answer", "session_id": name, "is_error": False}), flush=True)
 """
+
+
+def lock_state(path: Path) -> str:
+    try:
+        with path.open("rb") as stream:
+            try:
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return f"{path.name}: busy"
+            return f"{path.name}: free"
+    except OSError as exc:
+        return f"{path.name}: {type(exc).__name__}: {exc}"
+
+
+def lock_evidence(registry: Registry) -> str:
+    return "\n".join(
+        lock_state(registry.root / "limits" / f"{provider}.{slot}.{suffix}")
+        for provider, count in sorted(set(routing.settings()[2].values()))
+        for slot in range(count)
+        for suffix in ("lock", "held")
+    )
 
 
 class ProviderLimits(unittest.TestCase):
@@ -122,8 +145,28 @@ class ProviderLimits(unittest.TestCase):
     def event(self, name: str, kind: str) -> Path:
         return self.control / f"{name}.{kind}"
 
-    def started(self, name: str):
-        wait_for(lambda: self.event(name, "start").exists())
+    def started(self, run: Run, name: str) -> float:
+        registry, directory, proc = run
+
+        def timestamp() -> float | None:
+            try:
+                text = self.event(name, "start").read_text()
+                value = float(text) if text.endswith("\n") else None
+            except (FileNotFoundError, ValueError):
+                value = None
+            if value is not None and math.isfinite(value) and value > 0:
+                return value
+            if (directory / "result.json").exists():
+                self.fail(f"{name}: result published before complete start marker")
+            exited = supervisor_exit(registry, directory, proc)
+            if exited:
+                self.fail(f"{name}: {exited} before complete start marker")
+            return None
+
+        try:
+            return wait_for(timestamp)
+        except AssertionError as exc:
+            self.fail(f"{exc}\n{terminal_evidence(registry, directory, proc)}\n{lock_evidence(registry)}")
 
     def release(self, name: str):
         self.event(name, "release").touch()
@@ -141,7 +184,7 @@ class ProviderLimits(unittest.TestCase):
 
     def test_one_provider_serializes_across_owners_and_queue_is_visible_without_watchdog(self):
         first = self.start("first")
-        self.started("first")
+        self.started(first, "first")
         second = self.start("second", "haiku", timeout=2)
         reason = self.queued(second)
         self.assertEqual(reason, "queued: provider local busy (1 of 1)")
@@ -163,7 +206,7 @@ class ProviderLimits(unittest.TestCase):
 
     def test_queued_explicit_model_keeps_requested_pair(self):
         first = self.start("first")
-        self.started("first")
+        self.started(first, "first")
         second = self.start("second", "haiku", requested="HAIKU", fallback=(routing.CATALOG["sonnet"],))
         reason = self.queued(second)
         registry, directory, _proc = second
@@ -185,7 +228,7 @@ class ProviderLimits(unittest.TestCase):
     def test_supervisor_sigkill_keeps_slot_until_worker_exits(self):
         # The fake sends SIGKILL to its own supervisor and lingers; the queued run starts only after the fake ends.
         killed = self.start("kill")
-        self.started("kill")
+        self.started(killed, "kill")
         second = self.start("after")
         self.queued(second)
         self.release("kill")
@@ -193,14 +236,14 @@ class ProviderLimits(unittest.TestCase):
         self.assertFalse(self.event("after", "start").exists())
         self.event("kill", "exit").touch()
         wait_for(lambda: self.event("kill", "end").exists())
-        self.started("after")
+        self.started(second, "after")
         self.assertGreaterEqual(float(self.event("after", "start").read_text()), float(self.event("kill", "end").read_text()))
         self.release("after")
         self.done(second)
 
     def test_queued_stop_publishes_stopped_without_starting_or_holding_a_slot(self):
         first = self.start("first")
-        self.started("first")
+        self.started(first, "first")
         second = self.start("second")
         self.queued(second)
         self.assertEqual(worker.stop(second[1].name), {"processes": [], "survivors": [], "uncertain": False})
@@ -210,27 +253,27 @@ class ProviderLimits(unittest.TestCase):
         self.release("first")
         self.done(first)
         third = self.start("third")
-        self.started("third")
+        self.started(third, "third")
         self.release("third")
         self.done(third)
 
     def test_different_providers_and_unconfigured_models_overlap(self):
         self.models({"local": {"parallel": 1, "models": ["sonnet"]}, "other": {"parallel": 1, "models": ["haiku"]}})
-        self.check_overlap()
+        self.check_overlap(third=False)
 
     def test_unconfigured_model_is_unaffected(self):
         self.models({"local": {"parallel": 1, "models": ["sonnet"]}})
-        self.check_overlap()
+        self.check_overlap(third=False)
 
     def test_parallel_two_admits_two_and_queues_third(self):
         self.models({"local": {"parallel": 2, "models": ["sonnet", "haiku"]}})
         self.check_overlap(third=True)
 
-    def check_overlap(self, third: bool = False):
+    def check_overlap(self, third: bool):
         first = self.start("first")
-        self.started("first")
+        self.started(first, "first")
         second = self.start("second", "haiku")
-        self.started("second")
+        self.started(second, "second")
         self.assertFalse(self.event("first", "end").exists())
         extra = None
         if third:
