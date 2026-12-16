@@ -93,6 +93,68 @@ Unknown fields, aliases or route names, ambiguous paths, duplicate aliases, empt
 Resume keeps its saved model and lane and revalidates policy; a removed permission fails visibly.
 Without `projects.json`, machine model tiers still apply; configured lane machines require an explicit project rule.
 
+### Sign in a client login
+
+Workers use the `claude` command-line login, NOT the Claude Desktop app. Desktop sign-ins are separate.
+Use one login folder per account. Choose an absolute path and keep the same path string forever:
+do not use `~` or a symlink. `$HOME` below expands to an absolute path in your terminal.
+
+1. Create the folder:
+   ```sh
+   mkdir -p $HOME/.claude-dataart
+   ```
+2. Sign in with the **CLIENT's account** in the browser:
+   ```sh
+   CLAUDE_CONFIG_DIR="$HOME/.claude-dataart" env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u CLAUDE_CODE_OAUTH_TOKEN claude auth login
+   ```
+   Add `--sso` if the client uses SSO. If it points you to `/login`, run
+   `CLAUDE_CONFIG_DIR="$HOME/.claude-dataart" claude` and type `/login`.
+3. Check the login:
+   ```sh
+   CLAUDE_CONFIG_DIR="$HOME/.claude-dataart" claude auth status
+   ```
+   Expect exit 0 and `loggedIn: true`. Repeat these steps with `$HOME/.claude-angels-of-care` for Angels of Care.
+4. Configure the adjacent machine-local `lanes.json` and `projects.json`. Replace `/Users/owner` with your actual
+   absolute home path (JSON does not expand `$HOME`), and `/work/...` with your project folders:
+
+   ```json
+   {
+     "lanes": {
+       "dataart": {"harness": "claude", "kind": "subscription", "login_dir": "/Users/owner/.claude-dataart"},
+       "angels-of-care": {"harness": "claude", "kind": "subscription", "login_dir": "/Users/owner/.claude-angels-of-care"},
+       "personal": {"harness": "claude", "kind": "subscription"},
+       "personal-api": {"harness": "claude", "kind": "api_key", "credential": {"env": "PERSONAL_AUTH"}}
+     },
+     "routes": {
+       "dataart": {"steps": [{"lane": "dataart"}]},
+       "angels-of-care": {"steps": [{"lane": "angels-of-care"}]},
+       "personal": {"steps": [{"lane": "personal"}]},
+       "personal-api": {"steps": [{"lane": "personal-api"}]}
+     }
+   }
+   ```
+   ```json
+   {"projects": {
+     "/work/DataArt": {"route": "dataart"},
+     "/work/Angels-of-Care": {"route": "angels-of-care"},
+     "/work/personal": {"route": "personal"},
+     "/work/personal-api": {"route": "personal-api"}
+   }}
+   ```
+
+`login_dir` is subscription-only. Parsing resolves the absolute path once and rejects duplicate resolved folders;
+admission checks that the folder exists. A lane without `login_dir` uses the default CLI login, even if the supervisor
+has its own `CLAUDE_CONFIG_DIR`. Workers and readiness probes select the same folder, including on resume.
+Only the lane name is saved in session records; the folder is resolved from configuration again on resume.
+Client login failures never fall back to personal or another client's login. Diagnostics name the lane and show a
+sign-in command with a placeholder folder; substitute the configured absolute path privately in your terminal.
+
+Do not run many parallel workers on one login: refresh-token races have been reported upstream. A login can expire
+(`claude auth status` shows `loginExpiresAt` in newer versions); the lane then fails visibly until you sign in again.
+Managed client organizations may refuse other accounts through `forceLoginOrgUUID`.
+Each folder separates CLI login, settings and sessions. On macOS its absolute path keys the Keychain entry;
+Linux and containers store login credentials in that folder. Keep credentials out of Delegate configuration and chat.
+
 ### Completion
 
 Clients advertising the [MCP Tasks extension](https://modelcontextprotocol.io/extensions/tasks/overview)

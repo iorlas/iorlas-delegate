@@ -115,4 +115,6 @@ def admit(request: Request) -> lanes.Lane | None:
     )
     if current != (request.route, request.lane_name, request.lane_kind, request.api_key_env, request.harness):
         raise ValueError("lane binding changed or removed")
+    if lane:
+        lanes.check_login_folder(lane)
     return selected[1] if selected else None

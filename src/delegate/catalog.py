@@ -29,3 +29,8 @@ TIERS = {
 CATALOG = {alias: (name, model) for name, models in MODELS.items() for alias, (model, _, _) in models.items()}
 EXPLICIT_TIERS = {alias: tier for models in MODELS.values() for alias, (_, tier, _) in models.items() if tier}
 LANE_KINDS: dict[str, tuple[str, ...]] = {"claude": ("subscription", "api_key")}
+LOGIN_DIR_ENV = {"claude": "CLAUDE_CONFIG_DIR"}
+LOGIN_COMMAND = {
+    "claude": 'CLAUDE_CONFIG_DIR="<absolute-login-folder>" env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN '
+    "-u CLAUDE_CODE_OAUTH_TOKEN claude auth login"
+}

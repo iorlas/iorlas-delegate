@@ -9,10 +9,9 @@ from typing import TYPE_CHECKING, TypedDict
 
 import any_agent as agent
 from any_agent.readiness import Readiness, readiness
-from child_env import scrub
 
 from .discovery import modules
-from .lanes import PRESENCE, stripped
+from .lanes import PRESENCE, login_env
 
 if TYPE_CHECKING:
     from .registry import Request
@@ -59,8 +58,10 @@ class Adapter:
     def make(self, env: Mapping[str, str], root: Path | None = None) -> agent.Harness:
         return self.factory(env, root)
 
-    def ready(self, model: str, env: dict[str, str], *, auth: str = "", api_key_env: str = "") -> tuple[bool, str, Readiness]:
-        env = scrub(stripped(env))  # the launch's own scrub: ambient routing/credential variables never reach a probe
+    def ready(
+        self, model: str, env: dict[str, str], *, auth: str = "", api_key_env: str = "", login_dir: str = ""
+    ) -> tuple[bool, str, Readiness]:
+        env = login_env(self.cli.kind, login_dir, env)
         if auth == "api_key":
             env[api_key_env] = PRESENCE  # Shelf's API readiness checks presence only; probes never get a real key
         if auth:

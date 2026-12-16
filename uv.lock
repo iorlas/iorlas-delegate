@@ -13,8 +13,8 @@ wheels = [
 
 [[package]]
 name = "any-agent"
-version = "0.40.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-agent&tag=any-agent-v0.40.0#853edb2a375233a8b018224b6b7ff232b77999a2" }
+version = "0.40.1"
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-agent&tag=any-agent-v0.40.1#e36678eb798c9696b1ba07c9caf2890712c2deb0" }
 dependencies = [
     { name = "any-printable" },
     { name = "app-dirs" },
@@ -27,37 +27,37 @@ dependencies = [
 [[package]]
 name = "any-clock"
 version = "0.5.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-clock&tag=any-agent-v0.40.0#853edb2a375233a8b018224b6b7ff232b77999a2" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-clock&tag=any-agent-v0.40.1#e36678eb798c9696b1ba07c9caf2890712c2deb0" }
 
 [[package]]
 name = "any-printable"
 version = "0.2.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-printable&tag=any-agent-v0.40.0#853edb2a375233a8b018224b6b7ff232b77999a2" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-printable&tag=any-agent-v0.40.1#e36678eb798c9696b1ba07c9caf2890712c2deb0" }
 
 [[package]]
 name = "any-shell-policy"
 version = "0.2.2"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-shell-policy&tag=any-agent-v0.40.0#853edb2a375233a8b018224b6b7ff232b77999a2" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-shell-policy&tag=any-agent-v0.40.1#e36678eb798c9696b1ba07c9caf2890712c2deb0" }
 
 [[package]]
 name = "app-dirs"
 version = "0.3.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fapp-dirs&tag=any-agent-v0.40.0#853edb2a375233a8b018224b6b7ff232b77999a2" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fapp-dirs&tag=any-agent-v0.40.1#e36678eb798c9696b1ba07c9caf2890712c2deb0" }
 
 [[package]]
 name = "async-scope"
 version = "0.5.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fasync-scope&tag=any-agent-v0.40.0#853edb2a375233a8b018224b6b7ff232b77999a2" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fasync-scope&tag=any-agent-v0.40.1#e36678eb798c9696b1ba07c9caf2890712c2deb0" }
 
 [[package]]
 name = "atomic-io"
 version = "0.5.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fatomic-io&tag=any-agent-v0.40.0#853edb2a375233a8b018224b6b7ff232b77999a2" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fatomic-io&tag=any-agent-v0.40.1#e36678eb798c9696b1ba07c9caf2890712c2deb0" }
 
 [[package]]
 name = "blueprint"
-version = "0.43.12"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fblueprint&tag=any-agent-v0.40.0#853edb2a375233a8b018224b6b7ff232b77999a2" }
+version = "0.43.13"
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fblueprint&tag=any-agent-v0.40.1#e36678eb798c9696b1ba07c9caf2890712c2deb0" }
 
 [[package]]
 name = "boolean-py"
@@ -229,7 +229,7 @@ wheels = [
 [[package]]
 name = "child-env"
 version = "0.5.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fchild-env&tag=any-agent-v0.40.0#853edb2a375233a8b018224b6b7ff232b77999a2" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fchild-env&tag=any-agent-v0.40.1#e36678eb798c9696b1ba07c9caf2890712c2deb0" }
 
 [[package]]
 name = "click"
@@ -474,21 +474,21 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "any-agent", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-agent&tag=any-agent-v0.40.0" },
-    { name = "any-printable", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-printable&tag=any-agent-v0.40.0" },
-    { name = "any-shell-policy", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-shell-policy&tag=any-agent-v0.40.0" },
-    { name = "app-dirs", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fapp-dirs&tag=any-agent-v0.40.0" },
-    { name = "atomic-io", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fatomic-io&tag=any-agent-v0.40.0" },
-    { name = "child-env", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fchild-env&tag=any-agent-v0.40.0" },
-    { name = "process-lock", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fprocess-lock&tag=any-agent-v0.40.0" },
-    { name = "stream-proc", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fstream-proc&tag=any-agent-v0.40.0" },
-    { name = "verb-cli", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fverb-cli&tag=any-agent-v0.40.0" },
+    { name = "any-agent", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-agent&tag=any-agent-v0.40.1" },
+    { name = "any-printable", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-printable&tag=any-agent-v0.40.1" },
+    { name = "any-shell-policy", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-shell-policy&tag=any-agent-v0.40.1" },
+    { name = "app-dirs", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fapp-dirs&tag=any-agent-v0.40.1" },
+    { name = "atomic-io", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fatomic-io&tag=any-agent-v0.40.1" },
+    { name = "child-env", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fchild-env&tag=any-agent-v0.40.1" },
+    { name = "process-lock", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fprocess-lock&tag=any-agent-v0.40.1" },
+    { name = "stream-proc", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fstream-proc&tag=any-agent-v0.40.1" },
+    { name = "verb-cli", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fverb-cli&tag=any-agent-v0.40.1" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "any-clock", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-clock&tag=any-agent-v0.40.0" },
-    { name = "blueprint", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fblueprint&tag=any-agent-v0.40.0" },
+    { name = "any-clock", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fany-clock&tag=any-agent-v0.40.1" },
+    { name = "blueprint", git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fblueprint&tag=any-agent-v0.40.1" },
     { name = "codespell", specifier = ">=2.4.3" },
     { name = "deptry", specifier = ">=0.25.1" },
     { name = "pip-audit", specifier = ">=2.10.1" },
@@ -701,7 +701,7 @@ wheels = [
 [[package]]
 name = "process-lock"
 version = "0.7.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fprocess-lock&tag=any-agent-v0.40.0#853edb2a375233a8b018224b6b7ff232b77999a2" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fprocess-lock&tag=any-agent-v0.40.1#e36678eb798c9696b1ba07c9caf2890712c2deb0" }
 dependencies = [
     { name = "stream-proc" },
 ]
@@ -954,7 +954,7 @@ wheels = [
 [[package]]
 name = "stream-proc"
 version = "0.20.1"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fstream-proc&tag=any-agent-v0.40.0#853edb2a375233a8b018224b6b7ff232b77999a2" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fstream-proc&tag=any-agent-v0.40.1#e36678eb798c9696b1ba07c9caf2890712c2deb0" }
 dependencies = [
     { name = "async-scope" },
 ]
@@ -1064,4 +1064,4 @@ wheels = [
 [[package]]
 name = "verb-cli"
 version = "0.8.0"
-source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fverb-cli&tag=any-agent-v0.40.0#853edb2a375233a8b018224b6b7ff232b77999a2" }
+source = { git = "https://github.com/yoselabs/shelf?subdirectory=packages%2Fverb-cli&tag=any-agent-v0.40.1#e36678eb798c9696b1ba07c9caf2890712c2deb0" }
