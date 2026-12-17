@@ -113,7 +113,7 @@ export function Spend({ overview }: { overview: Overview }) {
                 const cached = daily[index]!.reduce((sum, g) => sum + Math.min(g.in ?? 0, g.cached ?? 0), 0);
                 return !size ? null : <span
                   className={`flex h-full justify-end bg-primary ${daily[index]!.some(lowerBound) ? 'token-partial' : ''}`}
-                  style={{ width: `${size / max * 100}%` }}>
+                  style={{ width: `max(3px, ${size / max * 100}%)` }}>
                   <span className="h-full token-cache" style={{ width: `${percent(cached, size)}%` }}/></span>;
               })()}
             </span><span className="text-right">
@@ -142,7 +142,7 @@ export function Spend({ overview }: { overview: Overview }) {
             <details className="more"><summary>{groupLabel(g.label, by)}</summary><div className="font-normal py-2">
               {observed(g)} tokens · {plural(g.sessions, 'session')}<br/>
               {fields(g)}<br/>
-              Share: {volume(g) === null ? 'unknown' : `${percent(volume(g), total)}%`}<br/>
+              <span title={`${percent(volume(g), total) ?? 'unknown'}%`}>Share: {share(volume(g), total)}</span><br/>
               {by === 'model' && `Speed: ${speedLabel(speed(g.label))} · 7 days`}
             </div></details></th>
           <td title={observed(g)}>{lowerBound(g) && volume(g) !== null ? '≥ ' : ''}<Num value={volume(g)}/></td>

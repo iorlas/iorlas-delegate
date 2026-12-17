@@ -176,7 +176,27 @@ it('scales measured segments within the chart when the same day also has unknown
   await screen.findByRole('rowheader', { name: 'GPT-6.1 Sol · Codex' });
   const segments = screen.getAllByRole('img').flatMap(track => [...track.children] as HTMLElement[]);
   expect(segments).toHaveLength(1);
-  expect(segments[0]!.style.width).toBe('100%');
+  expect(segments[0]!.style.width).toBe('max(3px, 100%)');
+});
+
+it('keeps tiny positive days visible and measured zero days empty', async () => {
+  const dates = ['2026-12-10', '2026-12-11', '2026-12-12'];
+  vi.spyOn(api, 'spend').mockResolvedValue({ ...fixture, calendar_days: dates,
+    rows: [360000000, 33451, 0].map((size, index) => ({ ...fixture.rows[0]!, day: dates[index]!,
+      model: String(index), in: size, out: 0, cached: 0, usage_incomplete: false })),
+    totals: { ...fixture.totals, in: 360033451, out: 0 },
+  });
+  render(<Spend overview={overview as Overview}/>);
+  const large = await screen.findByRole('img', { name: /2026-12-10:/ });
+  const tiny = screen.getByRole('img', { name: /2026-12-11:/ });
+  expect((large.firstElementChild as HTMLElement).style.width).toBe('max(3px, 100%)');
+  const segment = tiny.firstElementChild as HTMLElement;
+  expect(segment.style.width).toMatch(/^max\(3px, 0\.0092\d*%\)$/);
+  expect(segment).toHaveClass('bg-primary');
+  expect(segment).not.toHaveClass('token-partial');
+  expect((segment.firstElementChild as HTMLElement).style.width).toBe('0%');
+  expect(screen.getByRole('img', { name: /2026-12-12:/ }).children).toHaveLength(0);
+  expect(screen.getByText('Share: <1%')).toHaveAttribute('title', `${33451 / 360033451 * 100}%`);
 });
 
 it('shows the known total, known shares and partial day bars alongside entirely unknown groups', async () => {
@@ -223,6 +243,9 @@ it('expands phone row evidence and sorts through a native select', async () => {
   fireEvent.click(detail.querySelector('summary')!);
   expect(detail.open).toBe(true);
   expect(detail).toHaveTextContent('400 fresh + 600 cached in / 150 out + 50 reasoning');
+  expect(screen.getByText('Share: 71%')).toHaveAttribute('title', `${1200 / 1700 * 100}%`);
+  expect(detail).not.toHaveTextContent(`${1200 / 1700 * 100}%`);
+  expect(screen.getByText('Share: unknown')).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Sort usage'), { target: { value: 'Sessions:true' } });
   expect(screen.getByRole('columnheader', { name: 'Sessions ↑' })).toHaveAttribute('aria-sort', 'ascending');
   fireEvent.change(screen.getByLabelText('Sort usage'), { target: { value: 'Speed:true' } });
