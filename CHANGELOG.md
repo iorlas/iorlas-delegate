@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.158.0 - 2026-12-17
+
+- Tests: isolate DELEGATE_DATA_DIR, CLAUDE_CONFIG_DIR and DELEGATE_POLICY_BLOCKS per test
+
 ## 0.157.0 - 2026-12-17
 
 - Training consent: per-lane and per-harness training facts, per-project allow_training, refusal before launch

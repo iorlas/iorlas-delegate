@@ -43,11 +43,10 @@ class Hardening(unittest.TestCase):
         self.assertEqual(redact(ordinary), ordinary)
 
     def test_activity_persistence_and_existing_console_records(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, DELEGATE_DATA_DIR=str(Path(tmp) / "data")):
             root = Path(tmp)
             brief = root / "brief"
             brief.write_text("test")
-            os.environ["DELEGATE_DATA_DIR"] = str(root / "data")
             registry = Registry("synthetic-parent")
             directory = registry.create(Request("codex", "", "", tmp, str(brief)))
             sink = worker.ActivitySink(registry, directory, "attempt", 10000)
