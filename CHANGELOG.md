@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.153.0 - 2026-12-17
+
+- Console: phone app bar grows with its content so Settings no longer overlaps the session header
+
 ## 0.152.0 - 2026-12-16
 
 - Tests: fail fast with evidence in the queued-run and idle stdio flows
