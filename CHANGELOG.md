@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.154.0 - 2026-12-17
+
+- Console: live session follows the tail quietly; one contextual follow bar when displaced
+
 ## 0.153.0 - 2026-12-17
 
 - Console: phone app bar grows with its content so Settings no longer overlaps the session header
