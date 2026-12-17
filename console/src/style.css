@@ -161,7 +161,7 @@ a[aria-label=Watch]{border-color:var(--edge);border-radius:6px;}
 .quota-bar{margin-left:auto;}.quota-mini{max-width:240px;line-height:16px;}
 .conversation-heading>span:last-child{white-space:nowrap;}
 @media(max-width:720px){
-.topbar{display:block;height:72px;}.topbar>div{flex-wrap:wrap;gap:8px;padding:8px 16px;}
+.topbar{height:auto;}.topbar>div{flex-wrap:wrap;gap:8px;padding:8px 16px;}
 .topbar .destinations,.topbar>div>span:first-child{display:none;}
 .quota-bar{margin:0;}
 .conversation-heading{grid-template-columns:24px minmax(0,1fr);}
