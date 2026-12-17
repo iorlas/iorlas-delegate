@@ -64,7 +64,7 @@ export function WatchView({ session, now, disconnected }: { session: Session; no
       </ol>}
     </section>
     {/* biome-ignore lint/a11y/useSemanticElements: Named group of command links. */}<footer
-      className="flex flex-wrap items-baseline gap-1 pb-2 max-md:[&>a:nth-last-child(n+9)]:hidden"
+      className="flex flex-wrap items-baseline gap-1 pb-2 max-md:[&>a:nth-last-child(n+7)]:hidden"
       role="group" aria-label="Recent command outcomes">
       {commands.map(item => <a key={item.n} href={link(item)}
         className={"inline-flex size-11 items-center justify-center text-[22px]/7 md:size-9 "

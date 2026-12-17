@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.156.0 - 2026-12-17
+
+- Console Watch: phone outcome footer shows six links so it fits 360px
+
 ## 0.155.0 - 2026-12-17
 
 - Console Spend: rounded share in the phone row, visible sliver for tiny positive days
