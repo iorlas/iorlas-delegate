@@ -103,6 +103,7 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
     : items.find(item => item.k === 'command' && (commandTarget === 'denied' ? item.reason === 'denied'
       : commandTarget === 'failed' ? failed(item) : String(item.n) === commandTarget));
   const current = items.filter(i => i.k === 'command' && i.s === 'running').at(-1);
+  const unseen = jump && live(session) ? steps(session.activity.filter(item => item.n >= readThrough.current && item.t.trim())).length : 0;
   const quiet = now - (session.last_activity_at ?? start(session)), elapsed = duration(end(session, now) - start(session));
   const jumpToLatest = (explicit = false) => {
     if (explicit) following.current = true;
@@ -135,8 +136,7 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
 // biome-ignore lint/correctness/useExhaustiveDependencies: Resolve incoming identity once when evidence arrives.
   useLayoutEffect(() => {
     if (commandTarget === undefined) { resolvedTarget.current = undefined; return; }
-    if (resolvedTarget.current === commandTarget) return;
-    if (info) return;
+    if (resolvedTarget.current === commandTarget || info) return;
     const item = targetItem;
     if (item) {
       onCommand(item);
@@ -199,6 +199,8 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
         <span className="session-model">
           {modelDisplay(session.actual_model || session.model, session.harness)}</span>
         <Usage row={session}/>
+        {live(session) && quiet >= 120
+          && <span className="text-warning">{disconnected && 'Last known: '}No activity for {duration(quiet)}</span>}
         {session.lane_name && <span className="wrap-anywhere">Lane: {session.lane_name} · Route: {session.route || 'Unknown'}</span>}
         {session.harness_version && <span title={session.harness_update?.upgrade || undefined}>
           {session.harness} {session.harness_version}
@@ -207,18 +209,13 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
       </div></div></header>
     <div role="status" aria-live="polite"><span className="sr-only">{completion}</span>
       {stopNotice && (live(session) || stopWarning.current) && <p className={styles.notice}>{stopNotice}</p>}</div>
-    {live(session) && <div className="shrink-0 border-b px-4 py-2 text-xs"><div className="mx-auto flex max-w-[880px] gap-3">
-      <code className="min-w-0 flex-1 truncate" title={current?.t}>{current?.t || (session.state === 'launching'
-        ? 'Starting worker' : 'Waiting for activity')}</code><span className="shrink-0 text-dim">
-        {disconnected && 'Last known: '}{quiet >= 120 ? `No activity for ${duration(quiet)}`
-          : current ? duration(now - current.at) : 'No activity yet'}</span></div></div>}
     <div className="conversation min-h-0 flex-1 overflow-auto overscroll-contain px-4 py-6 [overflow-anchor:none]"
       ref={scroller} onScroll={() => {
         const el = scroller.current;
         if (el) {
           sticky.current = (live(session) || following.current) && el.scrollHeight - el.scrollTop - el.clientHeight < 60;
           if (sticky.current) readThrough.current = session.next;
-          setJump(!sticky.current); rememberPosition();
+          setJump(live(session) ? !sticky.current : el.scrollTop > 0); rememberPosition();
         }
       }}><div className="reading mx-auto w-full max-w-[880px]">
       <Outcome session={session}/>
@@ -247,16 +244,19 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
           && <p className={`${styles.notice} text-warning`} role="status">Linked command is unavailable in the loaded recording.</p>}
         {session.capped && <p className={`${styles.notice} text-warning`}>
           Recording capped. Some activity is unavailable; gaps are unobserved.</p>}
-        {!items.length && <p className="text-dim">No activity has been recorded yet.</p>}
+        {!items.length && <p className="text-dim">{live(session) ? 'Waiting for activity.' : 'No activity has been recorded yet.'}</p>}
         {items.map(item => item.k === 'command' ? <CommandRow key={activityKey(item)} item={item} offset={start(session)}
           sessionId={session.session_id} selected={item.n === selected} now={now}/> : <Message key={activityKey(item)} item={item}/>)}
       </section>{live(session) && session.answer && <Answer text={session.answer}/>}
     </div></div>
-    {(live(session) || completion || jump) && <div className="session-follow shrink-0 border-t px-4 py-2 text-xs">
+    {(jump || completion) && <div className="session-follow shrink-0 border-t px-4 py-2 text-xs">
       <div className="mx-auto flex max-w-[880px] items-center justify-between gap-3">
-        <span role="status">{live(session) && `${jump ? Math.max(0, session.next - readThrough.current) : 0} new records`}</span>
+        <code className="min-w-0 flex-1 truncate">{live(session) && current?.t}</code>
+        {unseen > 0 && <span role="status" className="shrink-0">{plural(unseen, 'new activity', 'new activities')}</span>}
         <button type="button" onClick={() => {
-          if (live(session)) jumpToLatest(true); else { scroller.current!.scrollTop = 0; sticky.current = false; }
+          if (live(session)) jumpToLatest(true); else { scroller.current!.scrollTop = 0;
+            document.getElementById('terminal-error')?.focus({ preventScroll: true });
+            sticky.current = false; setCompletion(''); setJump(false); }
         }}>{live(session) ? 'Latest' : 'View result'}</button></div></div>}
     {info && <Info session={session} overview={overview} close={() => setInfo(false)}/>}
   </div>;

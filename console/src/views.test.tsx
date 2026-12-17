@@ -4,7 +4,7 @@ import { SessionView } from './SessionView';
 import { Ledger } from './Ledger';
 import { TimelineDefinitions } from './components';
 import { api } from './api';
-import type { Overview, Session } from './types';
+import type { Activity, Overview, Session } from './types';
 import overviewFixture from '../fixtures/overview.json';
 import sessionFixture from '../fixtures/session.json';
 const overview = overviewFixture as Overview, session = sessionFixture as Session;
@@ -26,7 +26,8 @@ it('shows silence honestly, stops safely, and disables Stop while disconnected',
   const stop = vi.spyOn(api, 'stop').mockResolvedValue({ survivors: [], uncertain: true });
   const running = { ...session, state: 'running' as const, ended_at: null, last_activity_at: overview.now - 180 };
   const { rerender } = render(<SessionView session={running} overview={overview} now={overview.now} disconnected={false}/>);
-  expect(screen.getByText(/No activity for 3 min/)).toBeInTheDocument();
+  expect(screen.getAllByText(/No activity for 3 min/)).toHaveLength(1);
+  expect(screen.getByRole('banner')).toHaveTextContent('No activity for 3 min');
   expect(screen.queryByText(/thinking/i)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
   fireEvent.click(screen.getByRole('button', { name: 'Stop?' }));
@@ -35,6 +36,7 @@ it('shows silence honestly, stops safely, and disables Stop while disconnected',
   expect(stop).toHaveBeenCalledTimes(1);
   expect(stop).toHaveBeenCalledWith(session.session_id);
   rerender(<SessionView session={running} overview={overview} now={overview.now} disconnected/>);
+  expect(screen.getByRole('banner')).toHaveTextContent('Last known: No activity for 3 min');
   expect(screen.getByRole('button', { name: 'Stop requested' })).toBeDisabled();
 });
 it('keeps focused command cards, selection and scroll across polling updates; End respects inputs', () => {
@@ -171,6 +173,12 @@ it('preserves live reading position, focus and selection through appended activi
   expect(announcement).toHaveAttribute('aria-live', 'polite');
   expect(announcement).toHaveTextContent('Worker finished with notes. Outcome is available at the top.');
   fireEvent.keyDown(window, { key: 'End', shiftKey: true }); expect(scroll.scrollTop).toBe(400);
+  window.getSelection()?.removeAllRanges();
+  fireEvent.click(screen.getByRole('button', { name: 'View result' }));
+  expect(scroll.scrollTop).toBe(0);
+  expect(screen.getByText('Finished answer')).toBeVisible();
+  expect(screen.getByRole('region', { name: 'Terminal outcome' })).toHaveFocus();
+  expect(screen.queryByRole('button', { name: 'View result' })).toBeNull();
 });
 
 it('follows appended live activity only while the reader is at the bottom', () => {
@@ -181,10 +189,13 @@ it('follows appended live activity only while the reader is at the bottom', () =
   Object.defineProperties(scroll, { scrollHeight: { configurable: true, value: 2000 }, clientHeight: { value: 500 } });
   scroll.scrollTop = 1500; fireEvent.scroll(scroll);
   Object.defineProperty(scroll, 'scrollHeight', { value: 2300 });
-  rerender(<SessionView session={{ ...running, next: running.next + 1, activity: [...running.activity] }}
+  rerender(<SessionView session={{ ...running, next: running.next + 1, activity: [...running.activity,
+    { n: running.next, k: 'message', s: 'finished', at: overview.now, t: 'Appended at the tail' }] }}
     overview={overview} now={overview.now} disconnected={false}/>);
   expect(scroll.scrollTop).toBe(2300);
-  expect(screen.getByText('0 new records')).toBeVisible();
+  expect(container.querySelector('.session-follow')).toBeNull();
+  expect(screen.queryByText('0 new records')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Latest' })).toBeNull();
 });
 
 it('resolves delayed command links, highlights and focuses once across subsequent polls', () => {
@@ -202,6 +213,85 @@ it('resolves delayed command links, highlights and focuses once across subsequen
     overview={overview} now={overview.now} disconnected={false} commandTarget={String(command.n)}/>);
   expect(scroll).toHaveBeenCalledTimes(1);
 });
+it('counts distinct nonempty activity since displacement and resets the boundary at the tail', () => {
+  const running: Session = { ...session, state: 'running', ended_at: null, answer: '', activity: [], next: 10 };
+  const { container, rerender } = render(<SessionView session={running}
+    overview={overview} now={overview.now} disconnected={false}/>);
+  const scroll = container.querySelector<HTMLElement>('.conversation');
+  if (!scroll) throw new Error('Missing conversation');
+  Object.defineProperties(scroll, { scrollHeight: { value: 2000 }, clientHeight: { value: 500 } });
+  scroll.scrollTop = 100; fireEvent.scroll(scroll);
+  const command: Activity = { n: 10, k: 'command', s: 'running', id: 'incoming', at: overview.now, t: 'Check new evidence' };
+  const updated: Session = { ...running, next: 15, activity: [command,
+    { ...command, n: 11, o: 'First update' }, { ...command, n: 12, s: 'finished', reason: 'ok' },
+    { n: 13, k: 'message', s: 'finished', at: overview.now, t: 'A distinct message' },
+    { n: 14, k: 'message', s: 'finished', at: overview.now, t: '   ' }] };
+  rerender(<SessionView session={updated} overview={overview} now={overview.now} disconnected={false}/>);
+  expect(screen.getByText('2 new activities')).toBeVisible();
+  expect(scroll.scrollTop).toBe(100);
+  fireEvent.click(screen.getByRole('button', { name: 'Latest' }));
+  expect(scroll.scrollTop).toBe(2000);
+  expect(container.querySelector('.session-follow')).toBeNull();
+  scroll.scrollTop = 100; fireEvent.scroll(scroll);
+  expect(screen.queryByText(/new (activity|activities)/)).toBeNull();
+  rerender(<SessionView session={{ ...updated, next: 16, activity: [...updated.activity,
+    { n: 15, k: 'message', s: 'finished', at: overview.now, t: 'After returning to the tail' }] }}
+    overview={overview} now={overview.now} disconnected={false}/>);
+  expect(screen.getByText('1 new activity')).toBeVisible();
+  scroll.scrollTop = 1500; fireEvent.scroll(scroll);
+  expect(container.querySelector('.session-follow')).toBeNull();
+  scroll.scrollTop = 100; fireEvent.scroll(scroll);
+  expect(screen.queryByText(/new (activity|activities)/)).toBeNull();
+});
+
+it('counts a completion received after displacement and keeps the original command anchor', () => {
+  const command: Activity = { n: 9, k: 'command', s: 'running', id: 'long-command', at: overview.now, t: 'Long running command' };
+  const running: Session = { ...session, state: 'running', ended_at: null, answer: '', activity: [command], next: 10 };
+  const { container, rerender } = render(<SessionView session={running}
+    overview={overview} now={overview.now} disconnected={false}/>);
+  expect(screen.getAllByText(command.t)).toHaveLength(1);
+  const card = container.querySelector('.command'), scroll = container.querySelector<HTMLElement>('.conversation');
+  if (!card || !scroll) throw new Error('Missing command or conversation');
+  expect(card).toHaveAttribute('id', 'activity-command:long-command');
+  Object.defineProperties(scroll, { scrollHeight: { value: 2000 }, clientHeight: { value: 500 } });
+  scroll.scrollTop = 100; fireEvent.scroll(scroll);
+  const bar = container.querySelector<HTMLElement>('.session-follow');
+  if (!bar) throw new Error('Missing contextual bar');
+  expect(within(bar).getByText(command.t)).toHaveClass('truncate');
+  expect(within(bar).getByRole('button', { name: 'Latest' })).toBeVisible();
+  rerender(<SessionView session={{ ...running, next: 11, activity: [command,
+    { ...command, n: 10, s: 'finished', reason: 'ok', d: 2000, x: 0 }] }}
+    overview={overview} now={overview.now + 2} disconnected={false}/>);
+  expect(screen.getByText('1 new activity')).toBeVisible();
+  expect(container.querySelector('.command')).toBe(card);
+  expect(screen.getAllByText(command.t)).toHaveLength(1);
+  fireEvent.keyDown(window, { key: 'j' });
+  expect(card.querySelector('summary')).toHaveFocus();
+  expect(card).toHaveAttribute('data-selected', 'true');
+});
+
+it('uses one live empty state and keeps the silence warning in metadata at the 120 second boundary', () => {
+  const empty: Session = { ...session, state: 'launching', started_at: null, ended_at: null, answer: '',
+    activity: [], next: 0, last_activity_at: overview.now - 119 };
+  const { container, rerender } = render(<SessionView session={empty}
+    overview={overview} now={overview.now} disconnected={false}/>);
+  expect(screen.getAllByText('Waiting for activity.')).toHaveLength(1);
+  expect(screen.queryByText('No activity has been recorded yet.')).toBeNull();
+  expect(screen.queryByText(/No activity for/)).toBeNull();
+  expect(container.querySelector('.session-follow')).toBeNull();
+  rerender(<SessionView session={{ ...empty, state: 'running' }}
+    overview={overview} now={overview.now + 1} disconnected/>);
+  expect(screen.getAllByText('Waiting for activity.')).toHaveLength(1);
+  expect(screen.getAllByText(/No activity for/)).toHaveLength(1);
+  expect(screen.getByRole('banner')).toHaveTextContent('Last known: No activity for 2 min');
+  expect(container.querySelector('.session-follow')).toBeNull();
+  rerender(<SessionView session={{ ...empty, state: 'done' }}
+    overview={overview} now={overview.now + 1} disconnected={false}/>);
+  expect(screen.getByText('No activity has been recorded yet.')).toBeVisible();
+  expect(screen.queryByText('Waiting for activity.')).toBeNull();
+  expect(screen.queryByText(/No activity for/)).toBeNull();
+});
+
 it('navigates commands and failures while protecting typing, modifiers and selections', () => {
   const { container } = render(<SessionView session={session} overview={overview} now={overview.now} disconnected={false}/>);
   const cards = [...container.querySelectorAll<HTMLDetailsElement>('.command')];
@@ -267,19 +357,21 @@ it('keeps secondary analytics in Metrics before the activity reading tail', () =
   expect(metrics.compareDocumentPosition(screen.getByRole('region', { name: 'Activity story' })) & 4).toBe(4);
 });
 
-it('reserves a follow bar, counts new records while paused, and offers the confirmed result', async () => {
+it('shows a contextual bar without cursor-only counts, and dismisses result recovery when visited', async () => {
   const stop = vi.spyOn(api, 'stop').mockResolvedValue({ survivors: [], uncertain: false });
   const running = { ...session, state: 'running' as const, ended_at: null, answer: '' };
   const { container, rerender } = render(<SessionView session={running}
     overview={overview} now={overview.now} disconnected={false}/>);
   const scroll = container.querySelector<HTMLElement>('.conversation')!;
-  const bar = container.querySelector('.session-follow')!;
-  expect(scroll.nextElementSibling).toBe(bar); expect(bar.className).not.toMatch(/absolute|fixed/);
+  expect(container.querySelector('.session-follow')).toBeNull();
   Object.defineProperties(scroll, { scrollHeight: { value: 2000 }, clientHeight: { value: 500 } });
   scroll.scrollTop = 100; fireEvent.scroll(scroll);
+  const bar = container.querySelector('.session-follow')!;
+  expect(scroll.nextElementSibling).toBe(bar); expect(bar.className).not.toMatch(/absolute|fixed/);
   rerender(<SessionView session={{ ...running, next: running.next + 3 }}
     overview={overview} now={overview.now} disconnected={false}/>);
-  expect(bar).toHaveTextContent('3 new records'); expect(screen.getByRole('button', { name: 'Latest' })).toBeVisible();
+  expect(bar).not.toHaveTextContent(/new (records|activity|activities)/);
+  expect(screen.getByRole('button', { name: 'Latest' })).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
   fireEvent.click(screen.getByRole('button', { name: 'Stop?' }));
   fireEvent.click(screen.getByRole('button', { name: 'Sending stop…' }));
@@ -289,6 +381,12 @@ it('reserves a follow bar, counts new records while paused, and offers the confi
   expect(screen.queryByText(/Waiting for the worker/)).toBeNull();
   expect(screen.getByRole('heading', { name: 'Recorded answer' })).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'View result' })); expect(scroll.scrollTop).toBe(0);
+  fireEvent.scroll(scroll);
+  expect(screen.queryByRole('button', { name: 'View result' })).toBeNull();
+  expect(screen.getByRole('region', { name: 'Terminal outcome' })).toHaveFocus();
+  rerender(<SessionView session={{ ...running, state: 'stopped', answer: 'Partial work', next: running.next + 4 }}
+    overview={overview} now={overview.now} disconnected={false}/>);
+  expect(container.querySelector('.session-follow')).toBeNull();
 });
 it('retains process uncertainty after the worker reaches a terminal state', async () => {
   vi.spyOn(api, 'stop').mockResolvedValue({ survivors: [123], uncertain: false });
