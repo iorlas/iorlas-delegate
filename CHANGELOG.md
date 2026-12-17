@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.157.0 - 2026-12-17
+
+- Training consent: per-lane and per-harness training facts, per-project allow_training, refusal before launch
+
 ## 0.156.0 - 2026-12-17
 
 - Console Watch: phone outcome footer shows six links so it fits 360px

@@ -92,7 +92,7 @@ def admission(registry: Registry, request: Request, state: Session) -> Request:
     """Called inside the admission lock; resumes retain their original binding."""
     if not request.lane_name or "admitted_at" in state["liveness"]:
         return request
-    projects.admit(request)
+    projects.admit(request, routing.settings()[3])
     if request.resume:
         config = lanes.load()
         if config is None:
@@ -130,8 +130,18 @@ def retry(registry: Registry, request: Request, result: Session) -> Request | No
     if request.lane_name:
         if outcome.get("exhaustion") not in ("window_exhausted", "credit_exhausted"):
             return None
-        projects.admit(request)
+        projects.admit(request, routing.settings()[3])
         return choose(registry, request, result["identity"]["session_id"], request.lane_name)[0]
     if request.fallback and outcome.get("reason") in routing.LIMITS | {"unavailable"}:
-        return replace(routing.apply(request, request.fallback[0]), fallback=request.fallback[1:])
+        rule = projects.select(request.cwd, lanes.load())
+        overrides = routing.settings()[3]
+        reasons: list[str] = []
+        for index, pair in enumerate(request.fallback):
+            try:
+                projects.check(rule, request.role, pair, False, None, overrides)
+            except ValueError as exc:
+                reasons.append(str(exc))
+                continue
+            return replace(routing.apply(request, pair), fallback=request.fallback[index + 1 :])
+        raise ValueError("no admissible fallback; " + "; ".join(reasons))
     return None

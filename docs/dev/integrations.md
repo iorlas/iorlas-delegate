@@ -78,6 +78,20 @@ Resume and launch reject changed/removed bindings, including changed source name
 redacted from Delegate records and activity. Credential helpers and keychain references remain deferred and rejected;
 subscription login folders use `login_dir` as described below.
 
+### Training consent
+
+Matched project rules default to `"allow_training": false`; `unknown` counts as may-train, like `yes`.
+The user, not Delegate, asserts the training fact for their accounts. Example lane in `lanes.json`:
+`{"harness": "claude", "kind": "subscription", "training": "no"}`.
+In `projects.json`, use `"/work/client": {"route": "client", "allow_training": false}` and
+`"/work/own": {"allow_training": true}`. Without a bound lane, `models.json` accepts
+`{"training": {"codex": "no"}}` when the account's terms justify it.
+`projects.training` resolves lane fact, then machine override, then catalog default, then `unknown`.
+`projects.check` enforces consent for routing, explicit models, fallback and admission, including pinned resumes;
+role-only candidates are skipped before readiness probes. Admission rechecks current configuration before launch.
+No matched rule leaves native routing unchanged; no interactive consent prompt is used.
+See [training consent](../../README.md#training-consent) for complete configuration examples and catalog defaults.
+
 ### Sign in a client login
 
 Workers use the `claude` command-line login, NOT the Claude Desktop app. Desktop sign-ins are separate.

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, cast
 from app_dirs import config_dir
 from child_env import scrub
 
-from .catalog import LANE_KINDS, LOGIN_DIR_ENV
+from .catalog import LANE_KINDS, LOGIN_DIR_ENV, TRAINING_VALUES
 from .records import Record
 
 if TYPE_CHECKING:
@@ -36,6 +36,7 @@ class Lane:
     budget_usd: Decimal | None = None
     period: int | datetime | None = None
     login_dir: str = ""
+    training: str = "unknown"
 
 
 @dataclass(frozen=True)
@@ -78,7 +79,7 @@ def named(value: object) -> str:
 
 
 def lane_spec(name: str, value: object) -> Lane:
-    spec = object_fields(value, {"harness", "kind"}, {"credential", "budget_usd", "period", "login_dir"})
+    spec = object_fields(value, {"harness", "kind"}, {"credential", "budget_usd", "period", "login_dir", "training"})
     target, kind = spec["harness"], spec["kind"]
     if not isinstance(target, str) or not isinstance(kind, str) or kind not in LANE_KINDS.get(target, ()):
         raise ValueError("lanes.json: unsupported Stage 1 harness or lane kind")
@@ -95,7 +96,12 @@ def lane_spec(name: str, value: object) -> Lane:
         raise ValueError("lanes.json: subscription has no dollar budget or period")
     period = parse_period(spec["period"]) if "period" in spec else None
     directory = login_directory(name, kind, spec["login_dir"]) if "login_dir" in spec else ""
-    return Lane(named(name), target, kind, source, dollars(spec["budget_usd"]) if "budget_usd" in spec else None, period, directory)
+    training = spec.get("training", "unknown")
+    if not isinstance(training, str) or training not in TRAINING_VALUES:
+        raise ValueError("lanes.json: training must be no, yes or unknown")
+    return Lane(
+        named(name), target, kind, source, dollars(spec["budget_usd"]) if "budget_usd" in spec else None, period, directory, training
+    )
 
 
 def login_directory(name: str, kind: str, raw: object) -> str:

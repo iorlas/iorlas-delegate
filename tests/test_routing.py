@@ -113,14 +113,14 @@ class Routing(unittest.TestCase):
             ({"tiers": {"high": ["sol", "sol"]}}, "duplicate alias.*high"),
             ({"tiers": {"high": "sol"}}, "tier must be a list: high"),
             ({"tiers": {"high": [None]}}, "unknown alias: None"),
-            ({"tiers": {}, "other": {}}, "only tiers, sandbox and providers objects"),
+            ({"tiers": {}, "other": {}}, "only tiers, sandbox, providers and training objects"),
             ({"tiers": []}, "a tiers object"),
             ({"sandbox": []}, "a sandbox object"),
             ({"sandbox": {"typo": "open"}}, "unknown sandbox harness: typo"),
             ({"sandbox": {"codex": "typo"}}, "open or sandboxed: codex"),
             ({"sandbox": {"grok": "open"}}, "unsupported by harness: grok"),
             ({"sandbox": {"claude": "sandboxed"}}, "unsupported by harness: claude"),
-            ([], "only tiers, sandbox and providers objects"),
+            ([], "only tiers, sandbox, providers and training objects"),
         )
         for value, error in invalid:
             with self.subTest(value=value):

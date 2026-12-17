@@ -9,7 +9,7 @@ from any_agent.readiness import Readiness
 from app_dirs import config_dir
 
 from . import harnesses, lanes, projects
-from .catalog import CATALOG, EXPLICIT_TIERS, LOGIN_COMMAND, TIERS
+from .catalog import CATALOG, EXPLICIT_TIERS, LOGIN_COMMAND, TIERS, TRAINING_VALUES
 from .registry import Request, component
 
 type Providers = dict[tuple[str, str], tuple[str, int]]
@@ -19,22 +19,33 @@ ROLES = {"scout": ("low", "low"), "build": ("mid", "medium"), "think": ("high", 
 LIMITS = {"rate_limited", "credit_exhausted"}
 
 
-def settings(env: Mapping[str, str] | None = None) -> tuple[dict[str, list[str]], dict[str, str], Providers]:
+def settings(env: Mapping[str, str] | None = None) -> tuple[dict[str, list[str]], dict[str, str], Providers, dict[str, str]]:
     modes = {name: adapter.modes[0] for name, adapter in harnesses.ADAPTERS.items()}
     effective = {name: list(aliases) for name, aliases in TIERS.items()}
     path = config_dir("delegate", env=env) / "models.json"
     try:
         value = json.loads(path.read_text())
     except FileNotFoundError:
-        return effective, modes, {}
-    if not isinstance(value, dict) or set(value) - {"tiers", "sandbox", "providers"}:
-        raise ValueError("models.json must contain only tiers, sandbox and providers objects")
-    for key in ("tiers", "sandbox", "providers"):
+        return effective, modes, {}, {}
+    if not isinstance(value, dict) or set(value) - {"tiers", "sandbox", "providers", "training"}:
+        raise ValueError("models.json must contain only tiers, sandbox, providers and training objects")
+    for key in ("tiers", "sandbox", "providers", "training"):
         if not isinstance(value.get(key, {}), dict):
             raise ValueError("models.json must contain a " + key + " object")
     modes.update(sandbox_overrides(value.get("sandbox", {})))
     effective.update(tier_overrides(value.get("tiers", {})))
-    return effective, modes, provider_overrides(value.get("providers", {}))
+    return effective, modes, provider_overrides(value.get("providers", {})), training_overrides(value.get("training", {}))
+
+
+def training_overrides(value: dict[str, object]) -> dict[str, str]:
+    overrides: dict[str, str] = {}
+    for name, fact in value.items():
+        if name not in harnesses.ADAPTERS:
+            raise ValueError("unknown training harness: " + name)
+        if not isinstance(fact, str) or fact not in TRAINING_VALUES:
+            raise ValueError("training must be no, yes or unknown: " + name)
+        overrides[name] = fact
+    return overrides
 
 
 def provider_overrides(value: dict[str, object]) -> Providers:
@@ -118,9 +129,10 @@ def explicit(
     env: dict[str, str],
     lane: lanes.Lane | None,
     rule: projects.Rule | None,
+    overrides: Mapping[str, str],
 ) -> tuple[str, str]:
     named = resolve(selector)
-    projects.check(rule, role, named, True)
+    projects.check(rule, role, named, True, lane, overrides)
     if lane and named[0] != lane.harness:
         raise ValueError("lane boundary: " + lane.name)
     if (
@@ -143,12 +155,12 @@ def select(
     if role not in ROLES:
         raise ValueError("unknown role: " + role)
     env = dict(os.environ) if env is None else env
-    effective = tiers(env)
+    effective, _modes, _providers, overrides = settings(env)
     rule = projects.select(cwd, lanes.load(env), env) if cwd else None
     policy = rule.roles.get(role) if rule else None
     tier, _effort = ROLES[role]
     if selector:
-        return (explicit(role, selector, effective, env, lane, rule),)
+        return (explicit(role, selector, effective, env, lane, rule, overrides),)
     aliases = policy.tier if policy else effective[tier]
     candidates = [(alias, CATALOG[alias]) for alias in aliases if policy or alias not in EXPLICIT_TIERS]
     if lane:
@@ -156,16 +168,32 @@ def select(
     ready_models: list[tuple[str, str]] = []
     reasons: list[str] = []
     for alias, pair in candidates:
-        ready, detail, _exe = ready_model(pair, env, lane)
+        ready, detail = candidate(rule, role, pair, env, lane, overrides)
         if ready:
             ready_models.append(pair)
         else:
             reasons.append(alias + ": " + detail)
     if not ready_models:
         if lane:
-            raise ValueError("lane unavailable: " + lane.name)
+            raise ValueError("lane unavailable: " + lane.name + "; " + "; ".join(reasons))
         raise ValueError(f"no ready model in {tier}; " + ("; ".join(reasons) or "tier is empty"))
     return tuple(ready_models)
+
+
+def candidate(
+    rule: projects.Rule | None,
+    role: str,
+    pair: tuple[str, str],
+    env: dict[str, str],
+    lane: lanes.Lane | None,
+    overrides: Mapping[str, str],
+) -> tuple[bool, str]:
+    try:
+        projects.check(rule, role, pair, False, lane, overrides)
+    except ValueError as exc:
+        return False, str(exc)
+    ready, detail, _probe = ready_model(pair, env, lane)
+    return ready, detail
 
 
 def ready_model(pair: tuple[str, str], env: dict[str, str], lane: lanes.Lane | None = None) -> tuple[bool, str, Readiness]:

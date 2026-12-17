@@ -17,7 +17,7 @@ from delegate.server import Server, run_request
 
 class ProjectFixtures(LaneFixtures):
     def policy(self, roles: Record) -> None:
-        object_at(self.projects, "projects")[str(self.base / "acme")] = {"roles": roles}
+        object_at(self.projects, "projects")[str(self.base / "acme")] = {"roles": roles, "allow_training": True}
         self.write()
 
     def request(self, role: str = "think", model: str = "") -> Request:
@@ -122,7 +122,7 @@ class ProjectRouting(ProjectFixtures):
         if retry is None:
             self.fail("expected the second tier model")
         self.assertEqual((retry.harness, retry.model), routing.CATALOG["sol"])
-        projects.admit(retry)
+        projects.admit(retry, routing.settings()[3])
         self.assertEqual(retry.fallback, ())
         self.assertIsNone(routes.retry(Registry(), retry, result))
         result["result"]["outcome"] = {"reason": "unavailable"}
@@ -153,7 +153,7 @@ class ProjectRouting(ProjectFixtures):
             request = self.request(model=selector)
             self.assertEqual(request.model, routing.CATALOG["opus"][1])
             self.assertEqual(request.fallback, ())
-            projects.admit(request)
+            projects.admit(request, routing.settings()[3])
         for role, alias in (("build", "opus"), ("think", "sol")):
             with self.assertRaises(ValueError) as caught:
                 self.request(role, alias)
@@ -174,7 +174,7 @@ class ProjectRouting(ProjectFixtures):
             request = self.request(role)
             self.assertEqual((request.harness, request.model), pair)
             self.assertEqual((request.route, request.lane_name, request.fallback), ("", "", ()))
-            projects.admit(request)
+            projects.admit(request, routing.settings()[3])
             with self.assertRaisesRegex(ValueError, "refuses model"):
                 self.request(role, "opus")
         local = str(self.base / "acme")
@@ -191,7 +191,10 @@ class ProjectRouting(ProjectFixtures):
 
     def test_nested_rule_replaces_parent_roles_and_route(self):
         nested = self.base / "acme" / "nested"
-        object_at(self.projects, "projects")[str(nested)] = {"roles": {"think": {"tier": ["sol"], "escalate": []}}}
+        object_at(self.projects, "projects")[str(nested)] = {
+            "roles": {"think": {"tier": ["sol"], "escalate": []}},
+            "allow_training": True,
+        }
         self.write()
         with patch("delegate.harnesses.Adapter.ready", return_value=READY):
             request = run_request({"role": "think"}, str(nested / "child"))
@@ -222,16 +225,16 @@ class ProjectRouting(ProjectFixtures):
         with patch("delegate.harnesses.Adapter.ready", return_value=READY):
             next_step, _reason = routes.choose(Registry(), request, after="acme")
         self.assertEqual((next_step.lane_name, next_step.model), ("personal", routing.CATALOG["sonnet"][1]))
-        projects.admit(next_step)
+        projects.admit(next_step, routing.settings()[3])
         self.assertEqual(self.request(model="opus").model, routing.CATALOG["opus"][1])
 
     def test_resume_allows_saved_model_moved_to_escalation_but_new_role_only_does_not(self):
         self.policy({"think": {"tier": ["sonnet"], "escalate": []}})
         request = self.request()
         self.policy({"think": {"tier": ["sol"], "escalate": ["sonnet"]}})
-        self.assertIsNone(projects.admit(replace(request, resume="saved")))
+        self.assertIsNone(projects.admit(replace(request, resume="saved"), routing.settings()[3]))
         with self.assertRaisesRegex(ValueError, "refuses model sonnet"):
-            projects.admit(request)
+            projects.admit(request, routing.settings()[3])
         self.assertEqual(self.request().model, routing.CATALOG["sol"][1])
 
     def test_resume_keeps_binding_and_revalidates_saved_model_without_rerouting(self):
@@ -258,4 +261,4 @@ class ProjectRouting(ProjectFixtures):
             server.resume({"session": directory.name}, [row])
         launch.assert_not_called()
         with self.assertRaisesRegex(ValueError, "refuses model opus"):
-            projects.admit(resumed)
+            projects.admit(resumed, routing.settings()[3])

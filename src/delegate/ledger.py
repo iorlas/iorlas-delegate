@@ -12,7 +12,7 @@ from pathlib import Path
 
 from process_lock import ProcessLock
 
-from . import lanes, projects
+from . import lanes, projects, routing
 from .records import Session
 from .registry import Registry, Request, observation
 from .usage import cost
@@ -127,7 +127,7 @@ def remaining(registry: Registry, request: Request, config: lanes.Config, exclud
 
 
 def admit(registry: Registry, request: Request, state: Session) -> None:
-    lane = projects.admit(request)
+    lane = projects.admit(request, routing.settings()[3])
     if lane is None or lane.kind != "api_key":
         return
     config = lanes.load()

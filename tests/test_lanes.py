@@ -52,7 +52,9 @@ class LaneFixtures(unittest.TestCase):
             },
             "routes": {name: {"pinned": True, "steps": [{"lane": name}]} for name in ("acme", "beta", "gamma", "personal")},
         }
-        self.projects: Record = {"projects": {str(self.base / name): {"route": name} for name in ("acme", "beta", "gamma", "personal")}}
+        self.projects: Record = {
+            "projects": {str(self.base / name): {"route": name, "allow_training": True} for name in ("acme", "beta", "gamma", "personal")}
+        }
         for name in object_at(self.value, "routes"):
             (self.base / name).mkdir()
         self.write()
