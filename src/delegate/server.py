@@ -87,7 +87,7 @@ def validate(name: object, args: object) -> tuple[str, dict[str, str]]:
 def models_text() -> str:
     """The catalog with readiness, for `sessions scope=models`: costs tokens only when asked."""
     env = dict(os.environ)
-    effective, sandbox, _providers = routing.settings(env)
+    effective, sandbox, _providers, _training = routing.settings(env)
     lines: list[str] = []
     versions: dict[str, HarnessVersion] = {}
     for alias, (harness, model) in routing.CATALOG.items():
@@ -165,7 +165,7 @@ class Server:
         if not row["result"].get("vendor_ref"):
             raise ValueError("no vendor session reference available for resume")
         request = scoped.request(directory)
-        projects.admit(replace(request, resume=row["result"]["vendor_ref"]))
+        projects.admit(replace(request, resume=row["result"]["vendor_ref"]), routing.settings()[3])
         brief = args.get("brief")
         if brief is not None:
             brief = f"Original brief: {request.brief}\n" + brief

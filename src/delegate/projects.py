@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from . import lanes
-from .catalog import CATALOG
+from .catalog import CATALOG, TRAINING
 from .records import Record
 
 if TYPE_CHECKING:
@@ -26,6 +26,7 @@ class Rule:
     root: Path
     route: str
     roles: dict[str, Role]
+    allow_training: bool
 
 
 def aliases(value: object) -> tuple[str, ...]:
@@ -64,11 +65,14 @@ def parse(value: object, config: lanes.Config | None) -> dict[Path, Rule]:
             raise ValueError("projects.json: project path cannot be resolved") from None
         if root in result:
             raise ValueError("projects.json: ambiguous canonical project paths")
-        spec = lanes.object_fields(item, set(), {"route", "roles"})
+        spec = lanes.object_fields(item, set(), {"route", "roles", "allow_training"})
         selected = spec.get("route", "")
         if "route" in spec and (not isinstance(selected, str) or not config or selected not in config.routes):
             raise ValueError("projects.json: project references an unknown route")
-        result[root] = Rule(root, cast(str, selected), roles(spec.get("roles", {})))
+        consent = spec.get("allow_training", False)
+        if not isinstance(consent, bool):
+            raise ValueError("projects.json: allow_training must be boolean")
+        result[root] = Rule(root, cast(str, selected), roles(spec.get("roles", {})), consent)
     return result
 
 
@@ -85,13 +89,25 @@ def select(cwd: str, config: lanes.Config | None, env: Mapping[str, str] | None 
     return rules[max(matches, key=lambda root: len(root.parts))] if matches else None
 
 
-def check(rule: Rule | None, role: str, pair: tuple[str, str], explicit: bool) -> None:
+def training(harness: str, lane: lanes.Lane | None, overrides: Mapping[str, str]) -> str:
+    return lane.training if lane else overrides.get(harness, TRAINING.get(harness, "unknown"))
+
+
+def check(
+    rule: Rule | None, role: str, pair: tuple[str, str], explicit: bool, lane: lanes.Lane | None, overrides: Mapping[str, str]
+) -> None:
+    alias = next((name for name, model in CATALOG.items() if model == pair), ":".join(pair))
     policy = rule.roles.get(role) if rule else None
     if policy and rule:
         allowed = policy.tier + policy.escalate if explicit else policy.tier
         if pair not in (CATALOG[alias] for alias in allowed):
-            alias = next((name for name, model in CATALOG.items() if model == pair), "uncataloged")
             raise ValueError(f"project rule {rule.root}: role {role} refuses model {alias}")
+    value = training(pair[0], lane, overrides)
+    if rule and not rule.allow_training and value != "no":
+        raise ValueError(
+            f"project rule {rule.root}: role {role}: {alias} ({pair[0]}) may train on prompts (training {value}); "
+            'set "training": "no" for it or allow_training in this project'
+        )
 
 
 def selection(cwd: str, env: Mapping[str, str] | None = None) -> tuple[str, lanes.Lane] | None:
@@ -100,10 +116,9 @@ def selection(cwd: str, env: Mapping[str, str] | None = None) -> tuple[str, lane
     return config.binding(rule.route) if rule and rule.route and config else None
 
 
-def admit(request: Request) -> lanes.Lane | None:
+def admit(request: Request, overrides: Mapping[str, str]) -> lanes.Lane | None:
     config = lanes.load()
     rule = select(request.cwd, config)
-    check(rule, request.role, (request.harness, request.model), bool(request.requested or request.resume))
     selected = config.binding(rule.route) if rule and rule.route and config else None
     lane = config.lanes.get(request.lane_name) if config else None
     if selected and config and lane and any(step.lane == lane.name for step in config.routes[selected[0]]):
@@ -115,6 +130,7 @@ def admit(request: Request) -> lanes.Lane | None:
     )
     if current != (request.route, request.lane_name, request.lane_kind, request.api_key_env, request.harness):
         raise ValueError("lane binding changed or removed")
+    check(rule, request.role, (request.harness, request.model), bool(request.requested or request.resume), lane, overrides)
     if lane:
         lanes.check_login_folder(lane)
     return selected[1] if selected else None

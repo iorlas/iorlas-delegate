@@ -141,7 +141,10 @@ class Ledger(LaneFixtures):
                 scoped.update(directory, liveness={"stop_requested": True})
 
         with (
-            patch("delegate.limits.routing.settings", return_value=({}, {}, {(request.harness, request.model): ("one", 1)})),
+            patch(
+                "delegate.limits.routing.settings",
+                return_value=(dict[str, list[str]](), dict[str, str](), {(request.harness, request.model): ("one", 1)}, dict[str, str]()),
+            ),
             patch.object(limits.Slots, "try_slots", return_value=False),
             patch("delegate.limits.time.sleep", side_effect=cancel),
             closing(limits.Slots(scoped, directory)) as slots,

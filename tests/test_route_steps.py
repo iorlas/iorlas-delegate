@@ -253,7 +253,7 @@ class StepAdmission(StepFixtures):
     def test_binding_check_keeps_every_step_exclusive(self):
         request = self.request()
         with self.assertRaisesRegex(ValueError, "binding changed"):
-            projects.admit(replace(request, lane_name="beta", api_key_env="BETA_AUTH"))
+            projects.admit(replace(request, lane_name="beta", api_key_env="BETA_AUTH"), routing.settings()[3])
         config = lanes.load()
         if config is None:
             self.fail("missing lane configuration")

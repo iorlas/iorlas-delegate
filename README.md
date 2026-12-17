@@ -75,7 +75,7 @@ Machine-local `projects.json`, beside `models.json` and `lanes.json`, sets model
       "build": {"tier": ["qwen"], "escalate": []},
       "think": {"tier": ["qwen"], "escalate": []}
     }},
-    "/work/review": {"route": "personal", "roles": {
+    "/work/review": {"route": "personal", "allow_training": true, "roles": {
       "think": {"tier": ["sonnet"], "escalate": ["opus"]}
     }}
   }
@@ -92,6 +92,29 @@ Nested rules replace the parent rule entirely. An omitted `route` selects no rou
 Unknown fields, aliases or route names, ambiguous paths, duplicate aliases, empty tiers and overlapping tier/escalate lists fail.
 Resume keeps its saved model and lane and revalidates policy; a removed permission fails visibly.
 Without `projects.json`, machine model tiers still apply; configured lane machines require an explicit project rule.
+
+### Training consent
+
+Every matched project rule defaults to `"allow_training": false`. Training facts are `no`, `yes` or `unknown`;
+`unknown` counts as may-train and requires consent, just like `yes`. The user, not Delegate, asserts these facts for their accounts.
+For a client account whose terms prevent training, set the lane in `lanes.json`:
+
+```json
+{"lanes": {"client": {"harness": "claude", "kind": "subscription", "training": "no"}},
+ "routes": {"client": {"steps": [{"lane": "client"}]}}}
+```
+
+In `projects.json`, keep clients governed and explicitly consent for your own repositories:
+
+```json
+{"projects": {"/work/client": {"route": "client", "allow_training": false},
+              "/work/own": {"allow_training": true}}}
+```
+
+Without a bound lane, `models.json` accepts harness facts, for example `{"training": {"codex": "no"}}` when your account warrants it.
+A bound lane's fact wins over machine overrides; otherwise overrides win over catalog defaults: local Pi `no`, DeepSeek `yes`,
+everything else `unknown`. Role-only routing and fallback skip refused candidates; explicit models and resumes fail visibly.
+Admission checks again before launch, with no interactive prompt. Projects without a matching rule retain native routing.
 
 ### Sign in a client login
 
