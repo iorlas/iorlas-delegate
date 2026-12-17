@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.155.0 - 2026-12-17
+
+- Console Spend: rounded share in the phone row, visible sliver for tiny positive days
+
 ## 0.154.0 - 2026-12-17
 
 - Console: live session follows the tail quietly; one contextual follow bar when displaced
