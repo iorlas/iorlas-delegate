@@ -13,16 +13,20 @@ from hermetic import HANG_CAP
 from delegate.process import invoke
 from delegate.records import Record
 
-BOOTSTRAP = """import os
-saved = dict(os.environ)
-from hermetic import wait_for
-os.environ.clear()
-os.environ.update(saved)
+# Load helpers without protecting the parent's disposable home, then restore its shared fixture environment.
+SHARED_HOME = """import os
+from unittest.mock import patch
+with patch.dict(os.environ, clear=True):
+    from hermetic import HANG_CAP, wait_for
+"""
+
+BOOTSTRAP = (
+    SHARED_HOME
+    + """
 from collections.abc import Callable
 from pathlib import Path
 
 from delegate.records import Record
-from unittest.mock import patch
 from delegate.server import main, Server
 from delegate.registry import Registry
 from any_agent.readiness import Readiness
@@ -39,6 +43,7 @@ with patch.object(Server, 'launch', fake), patch('delegate.web.Manage.start', re
      patch('delegate.harnesses.Adapter.ready', return_value=(True, '', Readiness(state='ready', executable='/x'))):
     main()
 """
+)
 
 
 def start(home: Path, add_cleanup: Callable[[Callable[[], None]], object], trace: bool = False, drain: bool = False):

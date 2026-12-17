@@ -16,7 +16,7 @@ import any_agent as agent
 from any_agent.watch import Watchdog
 from hermetic import HANG_CAP, wait_for
 from rebuild.network_cases import install_fake_claude
-from rebuild.stdio_fixture import run, start
+from rebuild.stdio_fixture import SHARED_HOME, run, start
 from run_evidence import TAIL_BYTES, registry_evidence, wait_terminal
 
 from delegate import console, harnesses, worker
@@ -110,6 +110,7 @@ class Idle(unittest.TestCase):
         # Inject only the test deadline into the detached supervisor; native spawn/registration/stopping remain real.
         child = f"""import sys
 sys.path.insert(0, {str(ROOT / "tests")!r})
+{SHARED_HOME}
 from pathlib import Path
 from test_idle import inactivity
 from delegate.worker import execute
@@ -117,9 +118,8 @@ with inactivity(0.5, 0.5):
  execute(Path(sys.argv[1]))
 """
         return f"""import sys
-from hermetic import HANG_CAP
+{SHARED_HOME}
 from dataclasses import replace
-from unittest.mock import patch
 from any_agent.readiness import Readiness
 from delegate import worker
 from delegate.server import main

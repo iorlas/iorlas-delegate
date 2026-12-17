@@ -1,4 +1,4 @@
-"""Every test runs in its own home: HOME, XDG, CODEX_HOME and DELEGATE_CONFIG_DIR point into a fresh temp dir, and opening a file under the
+"""Every test runs in its own home: HOME, XDG, CODEX_HOME and Delegate directories point into a fresh temp dir, and opening a file under the
 real user's agent or config folders (~/.config, ~/.codex, ~/.claude, ~/.opencode, ~/.local/share) fails the test (an audit hook).
 Imported first by every test module: `import hermetic  # noqa`. A test that needs the real thing is not a unit test.
 """
@@ -28,7 +28,18 @@ FORBIDDEN = tuple(
 )
 FORBIDDEN_EXACT = tuple(os.path.join(REAL_HOME, d) for d in (".config", ".codex", ".claude", ".opencode"))
 ROOT = tempfile.mkdtemp(prefix="delegate-test-")
-_ENV = ("HOME", "USERPROFILE", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "CODEX_HOME", "DELEGATE_CONFIG_DIR", "TMPDIR")
+_ENV = (
+    "HOME",
+    "USERPROFILE",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "CODEX_HOME",
+    "DELEGATE_CONFIG_DIR",
+    "TMPDIR",
+    "DELEGATE_DATA_DIR",
+    "CLAUDE_CONFIG_DIR",
+    "DELEGATE_POLICY_BLOCKS",
+)
 
 
 def _audit(event: str, args: tuple[object, ...]) -> None:
@@ -41,15 +52,16 @@ def _audit(event: str, args: tuple[object, ...]) -> None:
 def home(base: str | os.PathLike[str]) -> Path:
     """Point the process environment at a fresh home under `base`; returns the home path."""
     h = Path(base)
-    for sub in (".config", ".local/share", "cfg", "tmp"):
+    for sub in (".config", ".local/share", "cfg", "data", "tmp"):
         (h / sub).mkdir(parents=True, exist_ok=True)
-    for k in ("XDG_CONFIG_HOME", "XDG_DATA_HOME"):  # unset: every path derives from HOME, which tests re-point
+    for k in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR", "DELEGATE_POLICY_BLOCKS"):
         os.environ.pop(k, None)
     os.environ.update(
         HOME=str(h),
         USERPROFILE=str(h),
         CODEX_HOME=str(h / ".codex"),
         DELEGATE_CONFIG_DIR=str(h / "cfg"),
+        DELEGATE_DATA_DIR=str(h / "data"),
         TMPDIR=str(h / "tmp"),
         DELEGATE_NOTIFY="0",
     )
