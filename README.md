@@ -125,8 +125,8 @@ Run these in your terminal when a login expires:
 | Codex | `codex login` |
 | Claude | `claude auth login` |
 | OpenCode | `opencode auth login` |
-| Grok | `opencode auth login --provider xai` |
-| GLM (Zai) | `opencode auth login --provider zai` |
+| Grok | `opencode auth login --provider xai` (OpenCode login, not the Grok or Z.ai CLI) |
+| GLM (Zai) | `opencode auth login --provider zai` (OpenCode login, not the Grok or Z.ai CLI) |
 | DeepSeek | Free model needs no login; other providers use `opencode auth login` |
 | Pi | `pi auth login <provider>`; Pi manages its own provider login |
 

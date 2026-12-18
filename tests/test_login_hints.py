@@ -14,6 +14,14 @@ from delegate.server import models_text
 
 
 class LoginHints(unittest.TestCase):
+    def test_provider_hints_name_opencode_and_exact_login_command(self):
+        for harness, provider in (("grok", "xai"), ("zai", "zai")):
+            with self.subTest(harness=harness):
+                self.assertEqual(
+                    catalog.login_hint(harness),
+                    f"sign in: opencode auth login --provider {provider} (OpenCode login, not the Grok or Z.ai CLI)",
+                )
+
     def test_logged_out_outcomes_for_every_harness(self):
         for harness in harnesses.ADAPTERS:
             for classified in (True, False):
