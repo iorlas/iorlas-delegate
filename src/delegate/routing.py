@@ -9,7 +9,7 @@ from any_agent.readiness import Readiness
 from app_dirs import config_dir
 
 from . import harnesses, lanes, projects
-from .catalog import CATALOG, EXPLICIT_TIERS, LOGIN_COMMAND, TIERS, TRAINING_VALUES
+from .catalog import CATALOG, EXPLICIT_TIERS, TIERS, TRAINING_VALUES, login_hint
 from .registry import Request, component
 
 type Providers = dict[tuple[str, str], tuple[str, int]]
@@ -204,11 +204,15 @@ def ready_model(pair: tuple[str, str], env: dict[str, str], lane: lanes.Lane | N
             raise ValueError("missing credential environment variable: " + lane.env)
         lanes.check_login_folder(lane)
         options: dict[str, str] = {"login_dir": lane.login_dir} if lane.login_dir else {}
-        ready, _detail, probe = harnesses.ADAPTERS[pair[0]].ready(pair[1], env, auth=lane.kind, api_key_env=lane.env, **options)
+        ready, detail, probe = harnesses.ADAPTERS[pair[0]].ready(pair[1], env, auth=lane.kind, api_key_env=lane.env, **options)
         if not ready and lane.login_dir and probe.stage == "login":
-            raise ValueError(f"lane {lane.name}: login unavailable; sign in: {LOGIN_COMMAND[lane.harness]}")
-        return ready, "lane unavailable: " + lane.name if not ready else "", probe
-    return harnesses.ADAPTERS[pair[0]].ready(pair[1], env)
+            raise ValueError(f"lane {lane.name}: login unavailable; {login_hint(lane.harness, True)}")
+        detail = "lane unavailable: " + lane.name if not ready else detail
+    else:
+        ready, detail, probe = harnesses.ADAPTERS[pair[0]].ready(pair[1], env)
+    if not ready and probe.stage == "login":
+        detail += "; " + login_hint(pair[0])
+    return ready, detail, probe
 
 
 def apply(request: Request, pair: tuple[str, str], env: Mapping[str, str] | None = None) -> Request:
