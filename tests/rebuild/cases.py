@@ -254,7 +254,7 @@ class Core(unittest.TestCase):
                     raw=agent.RunOutcome(summary=summary),
                     problems=(agent.AttemptProblem(stage="summary", error=ImportError("vendor unavailable")),),
                 )
-                result = attempt_result(final, policy.Filter(read_only=False), "")
+                result = attempt_result(final, policy.Filter(read_only=False), "", "codex")
                 self.assertEqual("summary" in result["result"], present)
                 self.assertEqual(result["liveness"]["state"], "failed")
                 self.assertEqual(result["result"]["attempt_problems"][0]["stage"], "summary")

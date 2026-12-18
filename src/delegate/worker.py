@@ -160,8 +160,8 @@ def run_attempt(
 
     def project(final: agent.AttemptResult) -> None:
         unavailable = result["result"].get("outcome")
-        transition = str((state["result"].get("outcome") or {}).get("evidence", {}).get("transition") or "")
-        projected = attempt_result(final, guard, result["result"].get("harness_version", ""), request.lane_name, transition)
+        step = str((state["result"].get("outcome") or {}).get("evidence", {}).get("transition") or "")
+        projected = attempt_result(final, guard, result["result"].get("harness_version", ""), request.harness, request.lane_name, step)
         result["liveness"].update(projected["liveness"])
         result["result"].update(projected["result"])
         result["usage"].update(projected["usage"])

@@ -33,6 +33,21 @@ TRAINING = {"pi": "no", "deepseek": "yes"}
 TRAINING_VALUES = ("no", "yes", "unknown")
 LOGIN_DIR_ENV = {"claude": "CLAUDE_CONFIG_DIR"}
 LOGIN_COMMAND = {
-    "claude": 'CLAUDE_CONFIG_DIR="<absolute-login-folder>" env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN '
-    "-u CLAUDE_CODE_OAUTH_TOKEN claude auth login"
+    "codex": "codex login",
+    "claude": "claude auth login",
+    "opencode": "opencode auth login",
+    "grok": "opencode auth login --provider xai",
+    "zai": "opencode auth login --provider zai",
+    "deepseek": "opencode auth login (free DeepSeek needs no login)",
+    "pi": "pi auth login <provider> (Pi has its own provider login)",
 }
+
+
+def login_hint(harness: str, lane: bool = False) -> str:
+    command = LOGIN_COMMAND[harness]
+    if lane and harness in LOGIN_DIR_ENV:
+        command = (
+            f'{LOGIN_DIR_ENV[harness]}="<absolute-login-folder>" env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN '
+            f"-u CLAUDE_CODE_OAUTH_TOKEN {command}"
+        )
+    return "sign in: " + command

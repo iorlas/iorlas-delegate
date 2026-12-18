@@ -116,6 +116,23 @@ A bound lane's fact wins over machine overrides; otherwise overrides win over ca
 everything else `unknown`. Role-only routing and fallback skip refused candidates; explicit models and resumes fail visibly.
 Admission checks again before launch, with no interactive prompt. Projects without a matching rule retain native routing.
 
+### Sign in
+
+Run these in your terminal when a login expires:
+
+| Harness | Sign-in command |
+| --- | --- |
+| Codex | `codex login` |
+| Claude | `claude auth login` |
+| OpenCode | `opencode auth login` |
+| Grok | `opencode auth login --provider xai` |
+| GLM (Zai) | `opencode auth login --provider zai` |
+| DeepSeek | Free model needs no login; other providers use `opencode auth login` |
+| Pi | `pi auth login <provider>`; Pi manages its own provider login |
+
+Readiness uses existing CLI status or local login presence checks, without an authenticated canary.
+Pi explicitly reports provider login unverified; a stored OpenCode login does not prove its token still works.
+
 ### Sign in a client login
 
 Workers use the `claude` command-line login, NOT the Claude Desktop app. Desktop sign-ins are separate.

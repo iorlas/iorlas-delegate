@@ -96,7 +96,7 @@ def models_text() -> str:
         tier = (explicit + "; explicit only" if explicit in routing.TIERS else explicit) or (
             "/".join(name for name, aliases in effective.items() if alias in aliases) or "unavailable"
         )
-        ok, why, probe = adapter.ready(model, env)
+        ok, why, probe = routing.ready_model((harness, model), env)
         kind = adapter.cli.kind
         versions.setdefault(kind, probe.harness_version or harness_version(kind, probe.version, None))
         status = ("ready; " + why if why else "ready") if ok else why or "not ready"

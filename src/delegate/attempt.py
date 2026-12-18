@@ -8,6 +8,7 @@ from any_agent.classify import Outcome as Classification
 from any_agent.classify import UnsupportedModel
 
 from . import lanes, policy, routing
+from .catalog import login_hint
 from .records import Outcome, Record, SavedSummary, Session
 from .usage import token_counts
 
@@ -29,7 +30,9 @@ def outcome_record(why: Classification | UnsupportedModel, summary: agent.Summar
     return outcome
 
 
-def attempt_result(final: agent.AttemptResult, guard: policy.Filter, version: str, lane_name: str = "", transition: str = "") -> Session:
+def attempt_result(
+    final: agent.AttemptResult, guard: policy.Filter, version: str, harness: str, lane_name: str = "", transition: str = ""
+) -> Session:
     summary, raw = final.summary, final.raw
     why = final.outcome.classification
     if why and why.reason == "secrets" and guard.hit:
@@ -83,6 +86,11 @@ def attempt_result(final: agent.AttemptResult, guard: policy.Filter, version: st
         },
     )
 
+    outcome = result["result"].get("outcome")
+    if outcome and outcome["reason"] == "logged_out":
+        hint = login_hint(harness, bool(lane_name))
+        outcome["detail"] += "; " + hint
+        result["result"]["problems"].append(hint)
     if transition and not why:
         outcome = result["result"].get("outcome")
         if outcome is not None:

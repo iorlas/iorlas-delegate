@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.159.0 - 2026-12-18
+
+- Login failures tell the caller how to sign in, per harness
+
 ## 0.158.0 - 2026-12-17
 
 - Tests: isolate DELEGATE_DATA_DIR, CLAUDE_CONFIG_DIR and DELEGATE_POLICY_BLOCKS per test
