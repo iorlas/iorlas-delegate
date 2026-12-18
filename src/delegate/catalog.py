@@ -36,8 +36,8 @@ LOGIN_COMMAND = {
     "codex": "codex login",
     "claude": "claude auth login",
     "opencode": "opencode auth login",
-    "grok": "opencode auth login --provider xai",
-    "zai": "opencode auth login --provider zai",
+    "grok": "opencode auth login --provider xai (OpenCode login, not the Grok or Z.ai CLI)",
+    "zai": "opencode auth login --provider zai (OpenCode login, not the Grok or Z.ai CLI)",
     "deepseek": "opencode auth login (free DeepSeek needs no login)",
     "pi": "pi auth login <provider> (Pi has its own provider login)",
 }
