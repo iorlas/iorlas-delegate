@@ -86,7 +86,7 @@ class Idle(unittest.TestCase):
                 self.assertEqual(registry.read(directory, attempt_file)["result"]["outcome"], outcome)
                 server = Server()
                 with patch.object(server.web, "start", return_value=""):
-                    text = server.call("sessions", {})["content"][0]["text"]
+                    text = server.call("list", {})["content"][0]["text"]
                 self.assertIn(" · hung", text)
                 self.assertIn(message, describe(registry.status(directory.name)))
                 self.assertIn(message, Server().task(directory.name)["result"]["content"][0]["text"])
@@ -175,11 +175,11 @@ with patch('delegate.worker.spawn', side_effect=launch), patch('delegate.web.Man
         result = registry.read(directory, "result.json")
         self.assertEqual(result["liveness"]["state"], "failed")
         # A dependent status query starts only after run has answered; responses may arrive out of order.
-        status = self.stdio(bootstrap, [{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "sessions"}}])
+        status = self.stdio(bootstrap, [{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list"}}])
         self.assertIn("hung", json.loads(status.stdout)["result"]["content"][0]["text"])
         detail = self.stdio(
             bootstrap,
-            [{"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "sessions", "arguments": {"session": session}}}],
+            [{"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "list", "arguments": {"session": session}}}],
         )
         outcome = result["result"]["outcome"]
         if outcome is None:

@@ -25,36 +25,32 @@ from delegate.records import FileInfo, Reply, ToolResult, updated, wire_session
 from delegate.registry import _MUTEX, ANSWER, TERMINAL, Record, Registry, Request, Session, observation, owner_label
 from delegate.stdio import TASKS, VERSIONS, MissingCapability, UnsupportedVersion, serve
 from delegate.stuck import is_stuck
-from delegate.task_status import recent, sessions_text, task_message
+from delegate.task_status import recent, resumable, sessions_text, task_message
 from delegate.web import Manage
 
 # The wire schema is also the CLI's parameter source; each name selects its Server handler.
 VERBS: dict[str, tuple[list[str], dict[str, dict[str, str | int | list[str]]], str]] = {
     "run": (
-        ["brief", "role"],
+        [],
         {
-            "brief": {"type": "string", "minLength": 1},
+            "brief": {"type": "string"},
             "role": {"type": "string", "enum": list(routing.ROLES)},
+            "session": {"type": "string"},
             "model": {"type": "string"},
             "cwd": {"type": "string"},
             "title": {"type": "string"},
             "owner": {"type": "string"},
         },
-        "scout=find facts; think=analyze/plan/review; both return text only. build=write any file, even reports. "
-        "Set model only if user-named. Pass cwd and owner. Show Live view. "
-        "Workers must not run git mutations.",
+        "scout=facts; think=analysis/plan/review; text only. build=write even reports. "
+        "Fresh: brief+role+cwd+owner; session=ID resumes it (brief optional; model refused). "
+        "Only user-named model. Show Live view. No worker git mutations.",
     ),
-    "sessions": (
+    "list": (
         [],
-        {"scope": {"type": "string", "enum": ["this", "all", "models"], "default": "this"}, "session": {"type": "string"}},
+        {"scope": {"type": "string", "enum": ["this", "all", "models"]}, "session": {"type": "string"}},
         "List scope=this/all/models, or inspect session. IDs accept unique prefixes (8+ chars).",
     ),
     "stop": (["session"], {"session": {"type": "string"}}, "Identity-validated stop from any parent."),
-    "resume": (
-        ["session"],
-        {"session": {"type": "string"}, "brief": {"type": "string", "minLength": 1}},
-        "Resume an inactive vendor session as a new run; optional brief.",
-    ),
 }
 
 
@@ -81,11 +77,17 @@ def validate(name: object, args: object) -> tuple[str, dict[str, str]]:
         raise ValueError("arguments must be nonempty strings")
     if any(len(v) > (32000 if k == "brief" else 1000) for k, v in args.items()):
         raise ValueError("argument too long")
+    if name == "run":
+        if "session" in args:
+            if "model" in args:
+                raise ValueError("model is refused with session; the saved model is pinned")
+        elif "role" not in args or "brief" not in args:
+            raise ValueError("fresh run requires role and brief; use session=ID to resume")
     return name, {key: str(value) for key, value in args.items()}
 
 
 def models_text() -> str:
-    """The catalog with readiness, for `sessions scope=models`: costs tokens only when asked."""
+    """The catalog with readiness, for `list scope=models`: costs tokens only when asked."""
     env = dict(os.environ)
     effective, sandbox, _providers, _training = routing.settings(env)
     lines: list[str] = []
@@ -132,6 +134,7 @@ def describe(row: Session) -> str:
     text += " · " + row["liveness"]["reason"] if row["liveness"].get("reason") else ""
     text += " · verification scheduled" if row["identity"].get("role") == "build" and row["liveness"]["state"] not in TERMINAL else ""
     done = row["liveness"]["state"] in TERMINAL
+    text += " · resumable" if resumable(row) else ""
     text += tokens_text(row["usage"].get("tokens", {}))
     text += f" · sandbox: {row['launch']['sandbox']}" if row["launch"].get("sandbox") else ""
     if verdict := verification_text(row) if done else "":
@@ -155,7 +158,7 @@ class Server:
             brief.flush()
             return worker.spawn(replace(request, brief=brief.name))
 
-    def resume(self, args: dict[str, str], rows: list[Session]) -> tuple[str, str]:
+    def _resume(self, args: dict[str, str], rows: list[Session]) -> tuple[str, str]:
         scoped, directory = self.registry.locate(args["session"])
         row = next((r for r in rows if r["identity"]["session_id"] == directory.name), None)
         if row is None:
@@ -194,6 +197,8 @@ class Server:
         return selected, "Resumed"
 
     def run(self, args: dict[str, str], rows: list[Session]) -> tuple[str, str]:
+        if "session" in args:
+            return self._resume(args, rows)
         cwd = str(Path(args.get("cwd", os.getcwd())).resolve())
         if not Path(cwd).is_dir():
             raise ValueError("cwd must be a directory")
@@ -207,7 +212,7 @@ class Server:
             raise RuntimeError(message)
         return directory.name, message
 
-    def sessions(self, args: dict[str, str], rows: list[Session]) -> tuple[str | None, str]:
+    def list(self, args: dict[str, str], rows: list[Session]) -> tuple[str | None, str]:
         if "session" in args:
             _, directory = self.registry.locate(args["session"])
             return directory.name, "Session"
@@ -232,7 +237,7 @@ class Server:
                 rows = [*rows, row]
             if row:
                 row = verification.current(row)
-                if name == "sessions" and row["liveness"]["state"] in TERMINAL:
+                if name == "list" and row["liveness"]["state"] in TERMINAL:
                     scoped, directory = self.registry.locate(selected)
                     message += " " + self.terminal_text(scoped, directory, row)
                     scoped.acknowledge(directory)
@@ -240,7 +245,7 @@ class Server:
                     message += " " + describe(row)
         except (OSError, ValueError, RuntimeError, TypeError) as exc:
             error, message = True, "Delegate failed: " + str(exc)
-        if name == "sessions" and scope != "models" and selected is None:
+        if name == "list" and scope != "models" and selected is None:
             rows, _ = recent(
                 [r for r in rows if scope == "all" or r["identity"]["parent_id"] == self.registry.parent],
                 all_rows=scope == "all",
@@ -268,9 +273,9 @@ class Server:
         link = self.web.url + ("#" + selected if selected else "")
         message = "\n".join(" ".join(line.split()) for line in message.splitlines())
         view = ". Live view unavailable: " + unavailable if unavailable else ". Live view: " + link
-        text = (message if name == "sessions" and scope != "models" else message[:3500]) + view
-        if name in ("run", "resume") and selected and not error:
-            text += ". Call sessions for status."
+        text = (message if name == "list" and scope != "models" else message[:3500]) + view
+        if name == "run" and selected and not error:
+            text += ". Call list for status."
         if machine and not error:
             text = json.dumps(wire_session(row) if selected and row else [wire_session(r) for r in rows] if scope != "models" else message)
         return {
@@ -371,14 +376,19 @@ class Server:
                     {
                         "name": name,
                         "description": description,
-                        "inputSchema": {"type": "object", "properties": properties, "required": required, "additionalProperties": False},
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": properties,
+                            "additionalProperties": False,
+                            **({"required": required} if required else {}),
+                        },
                     }
                     for name, (required, properties, description) in VERBS.items()
                 ],
             }
         if method == "tools/call":
             result = self.call(params.get("name"), params.get("arguments", {}))
-            if params.get("name") in ("run", "resume") and not result["isError"] and TASKS in extensions:
+            if params.get("name") == "run" and not result["isError"] and TASKS in extensions:
                 return self.task(result["_meta"]["delegate/files"][0]["session"], creating=True)
             return {"resultType": "complete", "content": result["content"], "isError": result["isError"], "_meta": result["_meta"]}
         if method == "ping":

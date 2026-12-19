@@ -344,7 +344,7 @@ class Launches(LaunchFixtures):
         server = Server()
         row = self.registry.status(directory.name)
         with patch.object(server, "launch", return_value="resumed") as launch, patch("delegate.server.observation", return_value="gone"):
-            self.assertEqual(server.resume({"session": directory.name}, [row]), ("resumed", "Resumed"))
+            self.assertEqual(server.run({"session": directory.name}, [row]), ("resumed", "Resumed"))
             resumed = launch.call_args.args[0]
             self.assertEqual(
                 (resumed.route, resumed.lane_name, resumed.lane_kind, resumed.api_key_env),
@@ -371,7 +371,7 @@ class Launches(LaunchFixtures):
             if mutation == "removed":
                 self.config.unlink()
             with patch.object(server, "launch") as launch, self.assertRaises(ValueError):
-                server.resume({"session": directory.name}, [row])
+                server.run({"session": directory.name}, [row])
             launch.assert_not_called()
 
     def test_missing_or_empty_key_at_launch_has_no_harness_run(self):

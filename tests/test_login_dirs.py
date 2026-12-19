@@ -99,7 +99,7 @@ class FolderLaunches(LaunchFixtures):
         row = self.registry.status(directory.name)
         server = Server()
         with patch.object(server, "launch", return_value="resumed") as launch, patch("delegate.server.observation", return_value="gone"):
-            server.resume({"session": directory.name}, [row])
+            server.run({"session": directory.name}, [row])
         resumed = launch.call_args.args[0]
         _, result, specs = self.execute(resumed)
         self.assertEqual(specs[0].env["CLAUDE_CONFIG_DIR"], str(self.folder))

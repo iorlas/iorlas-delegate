@@ -249,10 +249,10 @@ def check_server(client: Client) -> list[Row]:
     if not isinstance(init.get("serverInfo"), dict):
         raise CheckFailed("initialize failed")
     tools = client.call("tools/list").get("tools")
-    expected = {"run", "sessions", "resume", "stop"}
-    if not isinstance(tools, list) or len(tools) != 4 or {object_value(tool).get("name") for tool in tools} != expected:
+    expected = {"run", "list", "stop"}
+    if not isinstance(tools, list) or len(tools) != len(expected) or {object_value(tool).get("name") for tool in tools} != expected:
         raise CheckFailed("tool inventory failed")
-    models = client.tool("sessions", {"scope": "models"})
+    models = client.tool("list", {"scope": "models"})
     if models.get("isError") is not False:
         raise CheckFailed("models listing failed")
     listing = text_content(models)

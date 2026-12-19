@@ -21,4 +21,4 @@ class TokenBudget(unittest.TestCase):
 
     def test_wire_contract_is_byte_identical(self):
         tools = json.dumps(Server().handle({"method": "tools/list"}), separators=(",", ":")).encode()
-        self.assertEqual(hashlib.sha256(tools).hexdigest(), "357b947b95aa24971b780bf76306d903647ee678c13def59cdfe005d0e527c4d")
+        self.assertEqual(hashlib.sha256(tools).hexdigest(), "11cdbff98c09f5aaa065aa74561c72fe9a1b714640b75fd670c43bb46aeebdb4")

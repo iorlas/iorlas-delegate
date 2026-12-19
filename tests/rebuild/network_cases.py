@@ -248,7 +248,7 @@ class LoopbackTests(unittest.TestCase):
             return frame["result"]
 
         self.assertIn("serverInfo", call("initialize", {"capabilities": {"extensions": {"io.modelcontextprotocol/ui": {}}}}))
-        self.assertEqual(len(call("tools/list")["tools"]), 4)
+        self.assertEqual({tool["name"] for tool in call("tools/list")["tools"]}, {"run", "list", "stop"})
         result = call("tools/call", {"name": "run", "arguments": {"brief": "fake task", "role": "scout", "model": "claude:fixture"}})
         self.assertFalse(result["isError"], result)
         session = result["_meta"]["delegate/files"][0]["session"]
@@ -262,7 +262,7 @@ class LoopbackTests(unittest.TestCase):
     def test_real_stdio_run_scopes_and_stop(self):
         proc, call, session, _url = self.start_stdio()
         for scope in ("all", "this"):
-            result = call("tools/call", {"name": "sessions", "arguments": {"scope": scope}})
+            result = call("tools/call", {"name": "list", "arguments": {"scope": scope}})
             self.assertIn(session[:8], result["content"][0]["text"])
             self.assertNotIn("structuredContent", result)
         result = call("tools/call", {"name": "stop", "arguments": {"session": session}})

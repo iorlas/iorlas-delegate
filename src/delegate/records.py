@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import TypedDict, Unpack, cast
+from typing import NotRequired, TypedDict, Unpack, cast
 
 from any_agent.command import CommandReason
 
@@ -307,7 +307,7 @@ class ToolResult(TypedDict):
 class ToolSchema(TypedDict):
     type: str
     properties: dict[str, dict[str, str | int | list[str]]]
-    required: list[str]
+    required: NotRequired[list[str]]
     additionalProperties: bool
 
 

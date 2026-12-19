@@ -19,7 +19,8 @@ def parser() -> argparse.ArgumentParser:
         for key in properties:
             if key in ("brief", "scope"):
                 continue
-            specs = [FlagSpec(key, "--" + key, str, False, key in required, None, key, positional=key == "session")]
+            positional = key == "session" and name != "run"
+            specs = [FlagSpec(key, "--" + key, str, False, key in required, None, key, positional=positional)]
             to_argparse(child, specs)
         if "brief" in properties:
             brief = child.add_mutually_exclusive_group(required="brief" in required)

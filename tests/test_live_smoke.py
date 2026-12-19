@@ -4,6 +4,7 @@ import importlib.util
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import hermetic  # noqa: F401
 
@@ -92,6 +93,14 @@ class Verdicts(unittest.TestCase):
 
 
 class Models(unittest.TestCase):
+    def test_server_accepts_three_tools_and_lists_models(self):
+        client = Mock()
+        client.call.side_effect = [{"serverInfo": {"name": "delegate"}}, {"tools": [{"name": name} for name in ("run", "list", "stop")]}]
+        client.tool.return_value = {"isError": False, "content": [{"type": "text", "text": "catalog"}]}
+        with patch.object(smoke, "candidates", return_value=()):
+            self.assertEqual(smoke.check_server(client), [])
+        client.tool.assert_called_once_with("list", {"scope": "models"})
+
     def test_catalog_low_tier_is_the_source(self):
         self.assertEqual(smoke.candidates(), [("claude", "haiku"), ("codex", "luna")])
 

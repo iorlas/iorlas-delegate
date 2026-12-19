@@ -9,7 +9,7 @@ Install: `/plugin install iorlas-delegate --marketplace iorlas/iorlas-marketplac
 Other hosts: run `/bin/sh /path/to/iorlas-delegate/launch.sh` as a stdio MCP server.
 The environment stays outside the plugin at `${XDG_CACHE_HOME:-$HOME/.cache}/iorlas-delegate/envs/<hash>`;
 the hash includes the install path and lock contents. First launch installs the locked dependencies.
-The tools are `run`, `sessions`, `stop`, and `resume`; `run` takes a brief and role:
+The tools are `run`, `list`, and `stop`; a fresh `run` takes a brief and role:
 `scout` finds facts (low tier, low effort), `build` changes files (mid tier, medium effort),
 `think` analyzes, plans and evaluates (high tier, high effort, no project writes).
 Scout and think return the whole result as final text, including unsaved file contents when a file was requested.
@@ -50,12 +50,12 @@ The registry is durable under `~/.local/share/delegate` (XDG_DATA_HOME or DELEGA
 The owner is the calling session: `CLAUDE_CODE_SESSION_ID`, else `CODEX_THREAD_ID` (unverified), else `unscoped`;
 `run` takes an optional `owner` display name, otherwise the page shows host, folder and short id.
 
-Models: `run` takes a required `role` and an optional `model`, named by the user or selected for project escalation: an alias (`sol`, `luna`, `astra`, `sonnet`,
+Models: a fresh `run` takes a required `role` and an optional `model`, named by the user or selected for project escalation: an alias (`sol`, `luna`, `astra`, `sonnet`,
 `haiku`, `opus`, `fable`, `deepseek`, `grok`, `glm`, `opencode`, `pi`, `qwen`, `qwen-open`; case-insensitive), a cataloged model id, or `harness:model-id` for anything else.
 The role sets permissions and effort. An explicit model runs only that model: an unready request fails before creating a session,
 with the readiness reason and upgrade advice when available. Quota failures stop without fallback.
 Role-only requests filter unready models and try the rest of the role's tier on unavailability or quota failure, never a lower tier.
-An unknown name returns the valid ones; `sessions` with `scope=models` lists the catalog with per-model readiness,
+An unknown name returns the valid ones; `list` with `scope=models` lists the catalog with per-model readiness,
 tier membership, effective tier lists and sandbox mode per harness. Single-session results show the requested model next to the model that ran.
 The catalog is `CATALOG` in `routing.py`.
 
@@ -198,16 +198,16 @@ Linux and containers store login credentials in that folder. Keep credentials ou
 ### Completion
 
 Clients advertising the [MCP Tasks extension](https://modelcontextprotocol.io/extensions/tasks/overview)
-receive a durable task immediately from `run` and `resume`. The host polls without model inference and
+receive a durable task immediately from `run`. The host polls without model inference and
 can wake the model with the terminal answer, diagnostics and receipt. Task IDs are full session IDs.
 Stdio tool calls run concurrently; status polling stays responsive during launch probes.
 `tasks/get` survives reconnects and MCP restarts, and `tasks/cancel` uses the same identity-validated stop path.
-Terminal results stay outstanding until a terminal `tasks/get` or single-session `sessions` read
+Terminal results stay outstanding until a terminal `tasks/get` or single-session `list` read
 records `delivered` in `state.json`. Lists mark outstanding results, including older runs, without acknowledging them.
 Reads remain replayable after acknowledgement and restart, including when a terminal response is lost.
 Acknowledgement records a server-side read, not confirmation that the host received the response.
 Poll status text follows the [Headline format](docs/dev/integrations.md#headline-status-format).
-Other clients receive the launch result and live link; call `sessions` for status.
+Other clients receive the launch result and live link; call `list` for status.
 Single-session descriptions expose `full answer: <path>` for done answers longer than 4000 characters.
 Updates take effect when the host reconnects the MCP process.
 
@@ -222,22 +222,27 @@ The server exits after an hour idle with no active worker. A finished worker als
 (`DELEGATE_NOTIFY=0` turns it off).
 No token: the page binds 127.0.0.1 only and refuses a foreign Host or Origin (that is what stops a web page in your browser from
 calling it). Anything beyond one local user belongs in a reverse proxy. The MCP app panel was dropped: Claude Desktop gives panels no way to call tools.
-The CLI runs the same four verbs without an MCP host (from this checkout, prefix with `PYTHONPATH=src uv run --locked`):
+The CLI runs the same three verbs without an MCP host (from this checkout, prefix with `PYTHONPATH=src uv run --locked`):
 
 ```sh
 python -m delegate run --role scout --brief-file brief.txt --cwd /path/to/repo
-python -m delegate sessions --all --json
-python -m delegate sessions SESSION
-python -m delegate sessions --models
-python -m delegate resume SESSION --brief "Continue with the findings"
+python -m delegate list --all --json
+python -m delegate list SESSION
+python -m delegate list --models
+python -m delegate run --session SESSION --brief "Continue with the findings"
 python -m delegate stop SESSION
 ```
 
 `run` also accepts `--brief TEXT`, `--model`, `--title` and `--owner`; it prints the session ID and live link.
-`resume` accepts either brief form or reuses the saved brief. `sessions --json` emits records (one object for inspection,
-an array for a list; `--models --json` emits a catalog string). Exit codes: 0 success, 1 operation failed or stop uncertain, 2 invalid arguments.
+`run --session SESSION` accepts either brief form or reuses the saved brief. `list --json` emits records (one object for inspection,
+an array for a list; `--models --json` emits a catalog string). Exit codes: 0 success, 1 operation or conditional validation
+failed (including stop uncertainty), 2 CLI parse errors.
 
-Workers must not run git mutations. Resume retains the last selected harness, model, cwd and vendor reference.
+Workers must not run git mutations. `run(session=ID)` resumes an inactive vendor session as a new run, retaining its
+last selected harness, model, sandbox, role, cwd and vendor reference. A new `brief` is optional; supplied `role`,
+`cwd`, `owner` and `title` are ignored in favor of saved values. `model` is refused with `session`.
+Resumption rechecks identity and project consent.
+Finished `list` rows and inspection show `resumable` when a vendor session reference exists; live sessions omit it.
 Workers in owner-selected linked worktrees receive temporary mise trust for config files at the exact requested cwd;
 see the [trust boundary](docs/dev/integrations.md#worker-policy) before selecting an untrusted worktree.
 
@@ -247,7 +252,7 @@ The page displays and copies the full final answer; completed answers with probl
 Session detail lists each attempt's harness, model, state, reason and tokens. The Spend page (`#/spend`) shows 7/30 local
 calendar days by model, role or owner, with daily token bars, cached share and a table alongside observed Codex quota.
 The quota meter says “observed limit use, not cost”. Command minutes coverage is available in a collapsed section.
-`sessions` lists the newest 10 runs within seven days, one line per run: short id, state, model, title, compact tokens and
+`list` lists the newest 10 runs within seven days, one line per run: short id, state, model, title, compact tokens and
 the first problem (at most 60 characters), or only the outcome reason for a failure. It counts older runs omitted;
 `scope=all` lists all owners and history, newest first. List rows omit transcript paths, full-answer paths and recovery guidance;
 single-session results and task completion retain detailed diagnostics. The page keeps its own history.
