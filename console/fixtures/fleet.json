@@ -5,12 +5,12 @@
     "codex": {
       "windows": [
         {
-          "label": "5 h", "window_minutes": 300,
+          "name": "primary", "window_minutes": 300,
           "used": 38,
           "resets_at": 1797076800
         },
         {
-          "label": "weekly", "window_minutes": 10080,
+          "name": "secondary", "window_minutes": 10080,
           "used": 84,
           "resets_at": 1797242400
         }

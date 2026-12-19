@@ -5,22 +5,22 @@ import { groupSpend, lowerBound, volume } from './spendModel';
 import { pace } from './pace';
 import { Meter } from './ui/Meter';
 import type { Overview, SpendData } from './types';
-const explanation = 'At your average pace since this window began, will your allowance last until reset?';
+const windowLabel = (m: number) => m >= 10080 ? 'weekly' : m % 60 ? `${m} min` : `${m / 60} h`;
 function windows(quota: Overview['quota'], now: number) {
   return Object.entries(quota ?? {}).flatMap(([name, r]) => r.windows.map(w => ({
-    name, nameLabel: name.charAt(0).toUpperCase() + name.slice(1), w, at: r.at,
-    p: pace(w.used, w.window_minutes, w.resets_at, r.at, now) })));
-}
+    name, label: windowLabel(w.window_minutes), nameLabel: name.charAt(0).toUpperCase() + name.slice(1), w, at: r.at,
+    p: pace(w.used, w.window_minutes, w.resets_at, r.at, now) }))); }
 export function QuotaLimits({ quota, now }: { quota: Overview['quota']; now: number }) {
-  const entries = windows(quota, now); return <section className="text-xs" aria-label="Quota"><h2>Quota</h2><p>{explanation}</p>
-    {entries.length ? entries.map(({ name, nameLabel, w, at, p }) =>
-      <div key={name + w.label} className={p.warning ? 'text-warning' : 'text-dim'}>
-      <p>{nameLabel} · {w.label} · {p.left === null ? 'remaining unknown' : `${percentage(p.left)} remaining`}
+  const entries = windows(quota, now); return <section className="text-xs" aria-label="Quota"><h2>Quota</h2>
+    <p>Projects usage at reset from average pace.</p>
+    {entries.length ? entries.map(({ name, nameLabel, label, w, at, p }) =>
+      <div key={name + w.name} className={p.warning ? 'text-warning' : 'text-dim'}>
+      <p>{nameLabel} · {label} · {p.left === null ? 'remaining unknown' : `${percentage(p.left)} remaining`}
         {' · '}{p.text}</p><p>{percentage(p.left === null ? null : w.used)} used · {percentage(p.projected)} projected · {
           w.resets_at != null && Number.isFinite(w.resets_at) ? w.resets_at > now
             ? `resets in ${duration(w.resets_at - now)}` : 'Reset time passed; awaiting observation' : 'Reset time unknown'}
         {' · observed '}{Number.isFinite(at) && at <= now ? age(at, now) : 'unknown'}</p>
-      {p.left !== null && <Meter label={`${name} ${w.label} used`} value={w.used}/>}</div>) : <p>Limit data is unavailable.</p>}
+      {p.left !== null && <Meter label={`${name} ${label} used`} value={w.used}/>}</div>) : <p>Limit data is unavailable.</p>}
   </section>; }
 export function QuotaBar({ data, now }: { data?: Overview; now: number }) {
   const [open, setOpen] = useState(false), [spend, setSpend] = useState<SpendData | null>();
@@ -41,10 +41,10 @@ export function QuotaBar({ data, now }: { data?: Overview; now: number }) {
   }} onMouseLeave={e => { if (!e.currentTarget.contains(document.activeElement)) setOpen(false); }}>
     <button ref={button} type="button" aria-label="Quota" aria-expanded={open} aria-controls="quota-details"
     className="flex gap-3 text-xs" onMouseEnter={() => setOpen(true)} onClick={() => setOpen(true)}>
-    {entries.length ? entries.map(({ name, nameLabel, w, p }) => <span key={name + w.label}
+    {entries.length ? entries.map(({ name, nameLabel, label, w, p }) => <span key={name + w.name}
       className={`quota-mini ${p.warning ? 'text-warning' : p.state === 'healthy' ? 'text-success' : 'text-dim'}`}>
-      {nameLabel} · {w.label} · {p.left === null ? '—' : `${percentage(p.left)} left`} · {p.text}
-      <Meter label={`${name} ${w.label} remaining`} value={p.left ?? undefined} remaining/></span>) : 'Quota unavailable'}</button>
+      {nameLabel} · {label} · {p.left === null ? '—' : `${percentage(p.left)} left`} · {p.text}
+      <Meter label={`${name} ${label} remaining`} value={p.left ?? undefined} remaining/></span>) : 'Quota unavailable'}</button>
     {open && <div id="quota-details" className="absolute right-0 z-20 w-[240px] max-h-96 overflow-auto border bg-muted p-4 shadow-lg">
       <QuotaLimits quota={data?.quota ?? null} now={now}/><p className="mt-3">Delegate tokens · last 7 days</p>
       {spend === null ? <p>Spend unavailable</p> : spend ? groupSpend(spend.rows, 'harness').map(g =>

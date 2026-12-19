@@ -648,7 +648,7 @@ class Console(unittest.TestCase):
             "codex": {
                 "at": NOW,
                 "reached": None,
-                "windows": [{"label": "weekly", "used": 80, "resets_at": NOW + 100, "window_minutes": 10080}],
+                "windows": [{"name": "primary", "used": 80, "resets_at": NOW + 100, "window_minutes": 10080}],
             }
         }
         with patch.object(self.registry, "recent", return_value=(rows, 0)), patch("delegate.console.quota.snapshot", return_value=limits):
@@ -671,7 +671,7 @@ class Console(unittest.TestCase):
                     "codex": {
                         "at": NOW,
                         "reached": None,
-                        "windows": [{"label": "5h", "used": 79.99, "resets_at": None, "window_minutes": 300}],
+                        "windows": [{"name": "primary", "used": 79.99, "resets_at": None, "window_minutes": 300}],
                     }
                 },
                 NOW,

@@ -13,6 +13,8 @@ import {
   working,
   shownTokens,
   dashboard,
+  pressingLimit,
+  limitLine,
   dimensions,
   timeline,
   timelineRows,
@@ -24,7 +26,7 @@ import {
 const PANE = 'delegate'
 // Shape is the persisted value contract: mismatches read the initial value, never migrate old snapshots or view state.
 const feed = atom({ plugin: 'iorlas-delegate', key: 'feed' } as const, { snapshot: null, error: false, tick: 0 } as Feed, {
-  shape: 'feed-5'
+  shape: 'feed-6'
 })
 const view = atom({ plugin: 'iorlas-delegate', key: 'view' } as const, { groups: {}, older: {}, selected: null, tab: 'Sessions' } as View, {
   shape: 'view-3'
@@ -60,7 +62,10 @@ export const register: Register = (on) => {
         })
         if (result.exitCode || result.isStdoutTruncated) throw Error('snapshot unavailable')
         const snapshot = JSON.parse(result.stdout)
-        if (snapshot.type !== 'snapshot' || !Array.isArray(snapshot.rows) || !Array.isArray(snapshot.corrupt))
+        if (
+          snapshot.type !== 'snapshot' || !Array.isArray(snapshot.rows) ||
+          !Array.isArray(snapshot.limits) || !Array.isArray(snapshot.corrupt)
+        )
           throw Error('invalid snapshot')
         if (current === generation) {
           const sampledTick = (await $.clock.now()) / 1000
@@ -276,14 +281,19 @@ export const register: Register = (on) => {
     }
     const renderWidgets = () => {
       try {
+        const limits = snap?.limits ?? []
+        const limit = pressingLimit(limits)
         if (e.surface !== 'desktop')
           return (
-            <Text>
-              {counts(rows)} · Tokens (shown set, in + out): {shownTokens(rows)}
-            </Text>
+            <Box flexDirection="column">
+              <Text>
+                {counts(rows)} · Tokens (shown set, in + out): {shownTokens(rows)}
+              </Text>
+              {limit && <Text dimColor={limit.stale}>{limitLine(limit)}</Text>}
+            </Box>
           )
         const { Svg } = $.ui.resolve(e)
-        const source = dashboard(rows, now)
+        const source = dashboard(rows, now, limits)
         return <Svg source={source} alt={`Delegate · ${counts(rows)} · tokens in + out, shown set`} {...dimensions(source)} isInteractive />
       } catch {
         return <Text color="error">Widgets unavailable</Text>

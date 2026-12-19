@@ -294,7 +294,7 @@ it('ages quota warnings out even while the overview snapshot stops updating', as
   vi.useFakeTimers();
   vi.spyOn(api, 'spend').mockResolvedValue(fixture);
   const view = render(<Spend overview={{ ...overview, quota: { codex: {
-    at: overview.now, reached: null, windows: [{ label: '5h', used: 60, window_minutes: 300, resets_at: overview.now + 10800 }],
+    at: overview.now, reached: null, windows: [{ name: 'primary', used: 60, window_minutes: 300, resets_at: overview.now + 10800 }],
   } } } as Overview}/>);
   try {
     expect(screen.getByRole('region', { name: 'Quota' })).toHaveTextContent('runs out in 1h 20m');

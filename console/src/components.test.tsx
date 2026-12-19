@@ -170,7 +170,7 @@ it('keeps silence and model evidence in the unified worker row', () => {
 
 it('shares pace classification with Spend and preserves observed remaining usage', () => {
   const { rerender } = render(<QuotaLimits quota={{ codex: { at: 7200, reached: null, windows: [
-    { window_minutes: 300, label: 'Short', used: 60, resets_at: 18000 },
+    { window_minutes: 300, name: 'primary', used: 60, resets_at: 18000 },
   ] } }} now={7200}/>);
   expect(screen.getByText(/40% remaining/)).toHaveTextContent('runs out in 1h 20m');
   expect(screen.getByText(/150% projected/)).toHaveTextContent('resets in 3h · observed just now');

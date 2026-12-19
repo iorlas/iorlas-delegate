@@ -133,8 +133,9 @@ class Registry:
         return self.safe(self.base / component(session))
 
     def file(self, directory: Path, name: str) -> Path:
-        if directory.parent != self.base or directory != self.path(directory.name):
+        if directory.parent != self.base:
             raise ValueError("session outside parent scope")
+        component(directory.name)
         return self.safe(directory / name)
 
     def read(self, directory: Path, name: str) -> Session:

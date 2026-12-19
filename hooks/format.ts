@@ -1,4 +1,4 @@
-import type { Row } from '../types'
+import type { Limit, Row } from '../types'
 
 /** Display only: timestamps are Unix seconds; missing observations stay unknown. */
 export const compact = (value: number | null) =>
@@ -92,18 +92,49 @@ export const dimensions = (source: string) => {
   const match = /viewBox="0 0 (\d+) (\d+)"/.exec(source)!
   return { width: Number(match[1]), height: Number(match[2]) }
 }
-export const dashboard = (rows: Row[], now: number) => {
+export const pressingLimit = (limits: Limit[]) =>
+  limits.filter((l) => !l.stale && l.projected_pct != null)
+    .reduce<Limit | undefined>((held, l) => !held || l.projected_pct! > held.projected_pct! ? l : held, undefined) ?? limits[0]
+export const limitWindow = (l: Limit) =>
+  l.window_minutes >= 10080 ? 'weekly' : l.window_minutes % 60 === 0 ? `${l.window_minutes / 60}h` : `${l.window_minutes}m`
+export const limitLine = (l: Limit) =>
+  `Limit ${l.source} ${limitWindow(l)} ${Math.round(l.used_pct)}%` +
+  (l.projected_pct == null ? '' : ` · projected ${Math.round(l.projected_pct)}%`)
+const limitTitle = (l: Limit, now: number) => {
+  const minutes = l.resets_at == null ? null : Math.max(0, Math.ceil((l.resets_at - now) / 60))
+  const reset = minutes == null ? 'reset unknown' : `resets in ${Math.floor(minutes / 60)}h ${minutes % 60}m`
+  return `used ${Math.round(l.used_pct)}% · ${reset}` +
+    (l.projected_pct == null ? '' : ` · projected ${Math.round(l.projected_pct)}% at reset`)
+}
+const limitRing = (limits: Limit[], now: number) => {
+  const l = pressingLimit(limits)
+  if (!l) return ''
+  const color = l.stale ? '#888888' : l.health === 'healthy' ? colors.success : l.health === 'watch' ? colors.warning :
+    ['will-run-out', 'exhausted now'].includes(l.health) ? colors.error : '#888888'
+  const title = [limitTitle(l, now), ...limits.filter((other) => other !== l)
+    .map((other) => `${other.source} · ${limitWindow(other)} · ${limitTitle(other, now)}`)].join('\n')
+  return `<g><title>${esc(title)}</title><rect x="438" y="2" width="240" height="64" rx="12" fill="#88888812"/>` +
+    `<g opacity="${l.stale ? '.5' : '1'}"><circle cx="472" cy="34" r="25" fill="none" stroke="#88888833" stroke-width="5"/>` +
+    `<circle cx="472" cy="34" r="25" fill="none" stroke="${color}" stroke-width="5" pathLength="100"` +
+    ` stroke-dasharray="${Math.min(100, Math.max(0, l.used_pct))} 100" transform="rotate(-90 472 34)"/>` +
+    `<text x="472" y="39" text-anchor="middle" font-size="14" fill="${color}">${Math.round(l.used_pct)}%</text>` +
+    `<text x="510" y="28" font-size="12">${esc(fitLabel(`${l.source} · ${limitWindow(l)}`, 154))}</text>` +
+    (l.stale ? `<text x="510" y="49" font-size="12" fill="#888888">stale ${Math.floor((now - l.at) / 60)}m</text>` : '') +
+    `</g></g>`
+}
+export const dashboard = (rows: Row[], now: number, limits: Limit[] = []) => {
   const total = shownTokens(rows)
   const values = [String(rows.filter(working).length), String(rows.filter((r) => r.section === 'NEEDS ATTENTION').length), total]
   const incomplete = rows.some((r) => r.tokens.in == null || r.tokens.out == null || r.usage_incomplete)
   const tileColors = [Number(values[0]) ? colors.claude : ink, Number(values[1]) ? colors.warning : colors.success, ink]
-  const tiles = ['Working', 'Need you', 'Tokens · shown sessions']
+  const step = limits.length ? 146 : 226
+  const tiles = ['Working', 'Need you', limits.length ? 'Tokens · shown' : 'Tokens · shown sessions']
     .map(
       (label, i) =>
         `<g><title>${label}${i === 2 ? ' · input + output' + (incomplete ? ' · incomplete' : '') : ''}</title>` +
-        `<rect x="${i * 226}" y="2" width="218" height="64" rx="12" fill="#88888812"/>` +
-        `<text x="${i * 226 + 14}" y="22" font-size="12">${label}</text>` +
-        `<text x="${i * 226 + 14}" y="54" font-size="28" font-weight="600" fill="${tileColors[i]}"` +
+        `<rect x="${i * step}" y="2" width="${step - 8}" height="64" rx="12" fill="#88888812"/>` +
+        `<text x="${i * step + 14}" y="22" font-size="12">${label}</text>` +
+        `<text x="${i * step + 14}" y="54" font-size="28" font-weight="600" fill="${tileColors[i]}"` +
         ` opacity="${i === 1 && !Number(values[1]) ? '.65' : '1'}">${values[i]}</text></g>`
     )
     .join('')
@@ -125,7 +156,7 @@ export const dashboard = (rows: Row[], now: number) => {
     .join('')
   return svg(
     130,
-    `${tiles}<text x="10" y="86" font-size="12">Session starts · last 6h · 15m buckets</text>` +
+    `${tiles}${limitRing(limits, now)}<text x="10" y="86" font-size="12">Session starts · last 6h · 15m buckets</text>` +
       `<line x1="10" x2="672" y1="126" y2="126" stroke="#88888844"/>${bars}`
   )
 }

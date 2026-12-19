@@ -3,16 +3,22 @@
 import io
 import json
 import os
+import subprocess
+import sys
 import time
 import unittest
+from pathlib import Path
+from typing import cast
 from unittest.mock import patch
 
 import hermetic  # noqa: F401
 from sessions import session_record
 
-from delegate import feed
+from delegate import feed, quota
 from delegate.__main__ import main
 from delegate.console import activity_summary
+from delegate.process import invoke
+from delegate.records import Reading, Record, Window
 from delegate.registry import Registry
 
 
@@ -52,16 +58,47 @@ class Feed(unittest.TestCase):
         root = Registry().root
         before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in root.rglob("*") if p.is_file()}
         with (
+            patch("socket.socket.connect", side_effect=AssertionError("network")),
             patch.object(Registry, "put", side_effect=AssertionError("write")),
             patch.object(Registry, "lock", side_effect=AssertionError("lock")),
             patch("delegate.registry.observation", return_value="matching"),
             patch("sys.stdout", new_callable=io.StringIO) as out,
         ):
             self.assertEqual(main(["feed", "snapshot"]), 0)
+        # Measure production execution without coverage; best of three limits scheduler noise.
+        probe = """import json, time
+from unittest.mock import patch
+from delegate import feed
+with patch('delegate.registry.observation', return_value='matching'), patch('socket.socket.connect', side_effect=AssertionError('network')):
+    samples = []
+    for _ in range(3):
+        start = time.perf_counter()
+        snapshot = feed.snapshot()
+        json.dumps(snapshot)
+        samples.append(time.perf_counter() - start)
+    seconds = min(samples)
+print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
+"""
+        probe_env = dict(os.environ, PYTHONPATH=str(Path(feed.__file__).parents[1]))
+        for key in ("COVERAGE_PROCESS_START", "COVERAGE_PROCESS_CONFIG"):
+            probe_env.pop(key, None)
+        timed = invoke(
+            subprocess.run,
+            [sys.executable, "-c", probe],
+            env=probe_env,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=120,
+        )
+        measured = json.loads(timed.stdout)
+        self.assertEqual(measured["rows"], 560)
+        self.assertLess(measured["seconds"], 0.5)
         text = out.getvalue()
         snap = json.loads(text)
         self.assertEqual(text.count("\n"), 1)
-        self.assertEqual(set(snap), {"type", "seq", "now", "rows", "corrupt"})
+        self.assertEqual(set(snap), {"type", "seq", "now", "rows", "limits", "corrupt"})
+        self.assertEqual(snap["limits"], [])
         self.assertEqual(snap["corrupt"], [{"session_id": name, "error": "invalid_record"} for name in ("broken", "invalid")])
         self.assertEqual([r["session_id"] for r in snap["rows"]], [f"s{n:03}" for n in reversed(range(560))])
         row = snap["rows"][-1]
@@ -204,3 +241,69 @@ class Feed(unittest.TestCase):
             raw["liveness"]["state"] = state
             with patch("delegate.console.activity_summary", side_effect=AssertionError("inactive log read")):
                 self.assertNotIn("current_since", feed.row(raw, 201))
+
+    def test_limits_shared_reading_pace_and_missing_values(self):
+        now = 1800000000
+        window: Window = {"name": "primary", "used": 40, "resets_at": now + 9000, "window_minutes": 300}
+        reading: Reading = {"at": now, "reached": None, "windows": [window]}
+        with (
+            patch("delegate.quota.snapshot", return_value={"codex": reading}) as shared,
+            patch("delegate.feed.time.time", return_value=now),
+            patch("socket.socket.connect", side_effect=AssertionError("network")),
+        ):
+            limit = cast(list[Record], feed.snapshot()["limits"])[0]
+            shared.assert_called_once_with()
+            self.assertEqual(
+                limit,
+                {
+                    "name": "primary",
+                    "used_pct": 40,
+                    "window_minutes": 300,
+                    "resets_at": now + 9000,
+                    "source": "codex",
+                    "at": now,
+                    "health": "watch",
+                    "projected_pct": 80,
+                    "stale": False,
+                },
+            )
+            for used, health, projected in ((39, "healthy", 78), (50, "watch", 100), (51, "will-run-out", 102)):
+                window["used"] = used
+                result = cast(list[Record], feed.snapshot()["limits"])[0]
+                self.assertEqual((result["health"], result["projected_pct"]), (health, projected))
+            reading["at"] = now - 300
+            stale = cast(list[Record], feed.snapshot()["limits"])[0]
+            self.assertTrue(stale["stale"])
+            self.assertEqual(stale["health"], "stale")
+            self.assertIsNone(stale["projected_pct"])
+            reading["at"] = now
+            window["resets_at"] = None
+            unknown = cast(list[Record], feed.snapshot()["limits"])[0]
+            self.assertIsNone(unknown["resets_at"])
+            self.assertIsNone(unknown["projected_pct"])
+            self.assertEqual(unknown["health"], "unknown")
+            with patch.object(quota, "pace", return_value="gathering pace") as pace:
+                self.assertEqual(cast(list[Record], feed.snapshot()["limits"])[0]["health"], "gathering pace")
+                pace.assert_called_once_with(window, now, now)
+
+    def test_limits_local_telemetry_preserves_every_window(self):
+        now = time.time()
+        directory = Path(os.environ["CODEX_HOME"]) / "sessions/2026/12/19"
+        directory.mkdir(parents=True)
+        event = {
+            "type": "event_msg",
+            "timestamp": "2026-12-19T12:00:00Z",
+            "payload": {
+                "type": "token_count",
+                "rate_limits": {
+                    "primary": {"used_percent": 62, "window_minutes": 300, "resets_at": now + 3600},
+                    "secondary": {"used_percent": 18, "window_minutes": 10080},
+                },
+            },
+        }
+        (directory / "rollout-limits.jsonl").write_text(json.dumps(event) + "\n")
+        with patch("socket.socket.connect", side_effect=AssertionError("network")):
+            limits = cast(list[Record], feed.snapshot()["limits"])
+        self.assertEqual([limit["name"] for limit in limits], ["primary", "secondary"])
+        self.assertEqual([limit["used_pct"] for limit in limits], [62, 18])
+        self.assertIsNone(limits[1]["resets_at"])

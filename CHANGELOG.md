@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.169.0 - 2026-12-19
+
+- Delegate pane 4: limits in the feed, pace-coloured limit ring from existing Codex quota
+
 ## 0.168.0 - 2026-12-19
 
 - Delegate pane 3d: readable running line, colour only on the activity segment

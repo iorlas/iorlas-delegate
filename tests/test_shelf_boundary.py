@@ -27,7 +27,7 @@ class ShelfBoundary(unittest.TestCase):
         ):
             limits = quota.snapshot()
         self.assertEqual(set(limits), {"first", "second"})
-        self.assertEqual(limits["second"]["windows"], [{"label": "15 min", "used": 85, "resets_at": 310, "window_minutes": 15}])
+        self.assertEqual(limits["second"]["windows"], [{"name": "short", "used": 85, "resets_at": 310, "window_minutes": 15}])
         self.assertEqual(
             [row["text"] for row in console.issues([], [], limits, 10)],
             ["First 15 min will-run-out · 85% used", "Second 15 min will-run-out · 85% used"],

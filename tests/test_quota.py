@@ -41,11 +41,11 @@ class Quota(unittest.TestCase):
             '{"payload":{"rate_limits":null}}',
         )
         found = quota.snapshot()["codex"]
-        self.assertEqual(found["windows"], [{"label": "5 h", "used": 18.0, "resets_at": 1797557833, "window_minutes": 300}])
+        self.assertEqual(found["windows"], [{"name": "primary", "used": 18.0, "resets_at": 1797557833, "window_minutes": 300}])
 
     def test_week_label_and_torn_tail(self):
         self.rollout("2026/12/11", "rollout-c.jsonl", event(40), event(41)[:30])
-        self.assertEqual(quota.snapshot()["codex"]["windows"][0]["label"], "weekly")
+        self.assertEqual(quota.label(quota.snapshot()["codex"]["windows"][0]), "weekly")
         self.assertEqual(quota.snapshot()["codex"]["windows"][0]["used"], 40.0)
 
     def test_resumed_older_name_and_unrelated_appends(self):
@@ -74,7 +74,8 @@ class Quota(unittest.TestCase):
                 raw["payload"]["rate_limits"]["secondary"] = {"used_percent": 0, "window_minutes": 60}
                 self.rollout("2026/12/11", "rollout-invalid.jsonl", json.dumps(raw))
                 self.assertEqual(
-                    quota.snapshot()["codex"]["windows"], [{"label": "1 h", "used": 0, "resets_at": None, "window_minutes": 60}]
+                    quota.snapshot()["codex"]["windows"],
+                    [{"name": "secondary", "used": 0, "resets_at": None, "window_minutes": 60}],
                 )
 
     def test_custom_home_and_unsupported_harness(self):
@@ -93,7 +94,12 @@ class Pace(unittest.TestCase):
         vectors = json.loads((Path(__file__).parents[1] / "console/fixtures/pace.json").read_text())
         for case in vectors:
             with self.subTest(case=case):
-                window: Window = {"label": "opaque", "used": case["used"], "window_minutes": case["minutes"], "resets_at": case["reset"]}
+                window: Window = {
+                    "name": "primary",
+                    "used": case["used"],
+                    "window_minutes": case["minutes"],
+                    "resets_at": case["reset"],
+                }
                 self.assertEqual(quota.pace(window, case["at"], case["now"]), case["state"])
                 limits: dict[str, Reading] = {"codex": {"at": case["at"], "reached": None, "windows": [window]}}
                 issues = console.issues([], [], limits, case["now"])

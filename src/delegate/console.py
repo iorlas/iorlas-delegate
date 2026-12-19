@@ -423,6 +423,6 @@ def issues(
         for window in reading["windows"]:
             if (state := quota.pace(window, reading["at"], now)) in {"watch", "will-run-out", "exhausted now"}:
                 found.append(
-                    {"session": "", "kind": "limit", "text": f"{source.title()} {window['label']} {state} · {window['used']:g}% used"}
+                    {"session": "", "kind": "limit", "text": f"{source.title()} {quota.label(window)} {state} · {window['used']:g}% used"}
                 )
     return found

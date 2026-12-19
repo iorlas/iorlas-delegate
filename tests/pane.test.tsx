@@ -23,6 +23,8 @@ test('snapshot table on desktop and terminal; refresh, error, session end', asyn
           type: 'snapshot',
           now: 1800000000,
           corrupt: [{}],
+          limits: [{ name: 'secondary', source: 'codex', used_pct: 62, window_minutes: 10080,
+            resets_at: 1800003600, at: 1800000000, health: 'watch', projected_pct: 91, stale: false }],
           rows: ['running', 'done', 'failed'].map((state, n) => ({
             session_id: `s${n}`,
             parent_id: 'parent',
@@ -60,6 +62,17 @@ test('snapshot table on desktop and terminal; refresh, error, session end', asyn
     for (const state of ['running', 'done', 'failed'])
       expect((await ui.find({ type: 'Text', text: `Task ${state}` }))?.text).toBe(`Task ${state}`)
     expect((await ui.find({ type: 'Text', text: /session records could not be read/ }))?.props.dimColor).toBe(true)
+    if (surface === 'desktop') {
+      const widget = (await ui.find({ type: 'Svg' }))!
+      expect(widget.props.width).toBe(680)
+      expect(widget.props.height).toBe(130)
+      expect(String(widget.props.source)).toContain('>62%</text>')
+      expect(String(widget.props.source)).toContain('codex · weekly')
+      expect(String(widget.props.source).match(/height="64"/g)?.length).toBe(4)
+    } else {
+      expect(await ui.find({ type: 'Text', text: 'Limit codex weekly 62% · projected 91%' })).toBeDefined()
+      expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+    }
     fail = true
     await clock.advance(3000)
     expect((await ui.find({ type: 'Text', text: /Updates unavailable/ }))?.text).toContain('retrying')
@@ -121,7 +134,7 @@ test('parent groups, calm history, inspected failures, accordion and narrow colu
     return {
       value: {
         exitCode: 0,
-        stdout: JSON.stringify({ type: 'snapshot', now, rows, corrupt: [] }),
+        stdout: JSON.stringify({ type: 'snapshot', limits: [], now, rows, corrupt: [] }),
         stderr: '',
         isStdoutTruncated: false,
         isStderrTruncated: false
@@ -137,6 +150,7 @@ test('parent groups, calm history, inspected failures, accordion and narrow colu
       surface,
       props: { title: 'Delegate', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} }
     })
+    expect(await ui.find({ type: 'Text', text: /^Limit / })).toBeUndefined()
     const review = 'group:["Claude","review"]'
     const archive = 'group:["Claude","archive"]'
     expect((await ui.find({ key: review }))?.text).toContain(
@@ -221,7 +235,7 @@ test('local command clock, wait colours and session cancellation', async ($, on)
       value: {
         exitCode: 0,
         stdout: JSON.stringify({
-          type: 'snapshot',
+          type: 'snapshot', limits: [],
           now,
           corrupt: [],
           rows: ['model', 'command', 'tool', 'stuck', 'waiting'].map((kind, i) => ({
@@ -321,7 +335,7 @@ test('tabs, bounded widgets, sparkline spacing, timeline intervals and surface i
   on('process.run', () => ({
     value: {
       exitCode: 0,
-      stdout: JSON.stringify({ type: 'snapshot', now, rows, corrupt: [] }),
+      stdout: JSON.stringify({ type: 'snapshot', limits: [], now, rows, corrupt: [] }),
       stderr: '',
       isStdoutTruncated: false,
       isStderrTruncated: false
@@ -398,7 +412,7 @@ test('section failures draw a safe error line and leave tabs usable', async ($, 
     value: {
       exitCode: 0,
       stdout: JSON.stringify({
-        type: 'snapshot',
+        type: 'snapshot', limits: [],
         now: 1000,
         corrupt: [],
         rows: [
@@ -468,7 +482,7 @@ test('stored inspections hydrate, all attention kinds move to completed, final r
   on('process.run', () => ({
     value: {
       exitCode: 0,
-      stdout: JSON.stringify({ type: 'snapshot', now, rows, corrupt: [] }),
+      stdout: JSON.stringify({ type: 'snapshot', limits: [], now, rows, corrupt: [] }),
       stderr: '',
       isStdoutTruncated: false,
       isStderrTruncated: false
@@ -520,9 +534,9 @@ test('quiet current-session history opens newest five, other history folds and u
     tokens: {},
     problems: []
   }))
-  const snapshot = { type: 'snapshot', now, rows, corrupt: [] }
+  const snapshot = { type: 'snapshot', limits: [], now, rows, corrupt: [] }
   on('state.get', { key: 'feed' }, () => ({
-    value: { value: { shape: 'feed-5', value: { snapshot, error: false, tick: 0 } }, version: 1 }
+    value: { value: { shape: 'feed-6', value: { snapshot, error: false, tick: 0 } }, version: 1 }
   }))
   for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({
@@ -561,7 +575,7 @@ test('quiet summary waits for a nonempty loaded snapshot and zero working and at
   on('session.id', () => ({ value: 'test-session' }))
   let snapshot = null
   on('state.get', { key: 'feed' }, () => ({
-    value: { value: { shape: 'feed-5', value: { snapshot, error: false, tick: 0 } }, version: 1 }
+    value: { value: { shape: 'feed-6', value: { snapshot, error: false, tick: 0 } }, version: 1 }
   }))
   const mount = () => $.ui.mount({
     plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface: 'terminal',
@@ -577,7 +591,7 @@ test('quiet summary waits for a nonempty loaded snapshot and zero working and at
       section: kind === 'attention' ? 'NEEDS ATTENTION' : kind === 'quiet' || kind === 'unknown-end' ? 'RECENT' : 'ACTIVE',
       ended_at: kind === 'unknown-end' ? null : 940
     }]
-    snapshot = { type: 'snapshot', now: 1000, rows, corrupt: [] }
+    snapshot = { type: 'snapshot', limits: [], now: 1000, rows, corrupt: [] }
     await ui.unmount()
     ui = await mount()
     expect(!!(await ui.find({ type: 'Text', text: /All quiet/ }))).toBe(kind === 'quiet' || kind === 'unknown-end')
@@ -592,8 +606,8 @@ test('older feed and view shapes never render their stale snapshot or navigation
   mock.clock(on)
   on('session.id', () => ({ value: 'test-session' }))
   on('state.get', { key: 'feed' }, () => ({ value: { version: 1, value: {
-    shape: 'feed-4', value: {
-      snapshot: { type: 'snapshot', now: 1000, corrupt: [], rows: [{ session_id: 'stale', title: 'OLD Needs you 15' }] },
+    shape: 'feed-5', value: {
+      snapshot: { type: 'snapshot', limits: [], now: 1000, corrupt: [], rows: [{ session_id: 'stale', title: 'OLD Needs you 15' }] },
       error: true, tick: 0
     }
   } } }))
