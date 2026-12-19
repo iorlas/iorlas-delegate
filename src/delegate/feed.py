@@ -24,13 +24,14 @@ def row(raw: Session, now: float) -> Record:
     failed = state in {"failed", "interrupted", "stopped"}
     issues = state == "done" and bool(problems or "rejected" in verification)
     live = raw["liveness"]
-    recent = now - (live.get("ended_at") or live.get("updated_at") or live.get("created_at") or 0) < 86400
+    recent = now - (live.get("ended_at") or live.get("updated_at") or live.get("created_at") or 0) < 7200
     activity = live_activity(raw) if state == "running" else {}
     stuck = is_stuck(raw, now)
+    attention = stuck or (failed and recent) or (state == "done" and "rejected" in verification)
     return {
         **{key: clean(value, 160) if isinstance(value := flat.get(key), str) else value for key in FIELDS.split()},
         "owner_label": clean(owner_label(raw), 80),
-        "section": "NEEDS ATTENTION" if stuck or ((failed or issues) and recent) else "ACTIVE" if active else "RECENT",
+        "section": "NEEDS ATTENTION" if attention else "ACTIVE" if active else "RECENT",
         "failed": failed,
         "issues": issues,
         "title": clean(raw["identity"].get("title") or "", 160),

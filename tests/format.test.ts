@@ -1,5 +1,21 @@
 import { expect, test } from 'claude-code/testing'
-import { appearance, compact, cost, elapsed, relative, shownTokens, SLOW_AFTER, timestamp, tokens } from '../hooks/format'
+import {
+  appearance,
+  compact,
+  cost,
+  elapsed,
+  relative,
+  shownTokens,
+  SLOW_AFTER,
+  timestamp,
+  tokens,
+  ownerName,
+  rowDetail,
+  attentionKey,
+  fitLabel,
+  dashboard,
+  timeline
+} from '../hooks/format'
 
 test('compact observed tokens, money and unknowns', () => {
   expect([null, 0, 999, 12300, 84000, 3100000].map(compact)).toEqual(['—', '0', '999', '12.3k', '84k', '3.1M'])
@@ -7,21 +23,21 @@ test('compact observed tokens, money and unknowns', () => {
   expect(tokens({ in: 84000, cached: 3100000, out: 6600 })).toBe('84k in · 3.1M cached · 6.6k out')
   expect(shownTokens([])).toBe('—')
   expect(shownTokens([{ tokens: { in: null, out: null } }] as import('../types').Row[])).toBe('—')
-  expect(shownTokens([{ tokens: { in: 100, out: null } }] as import('../types').Row[])).toBe('100+')
+  expect(shownTokens([{ tokens: { in: 100, out: null } }] as import('../types').Row[])).toBe('100')
 })
 
 test('relative times, elapsed boundaries, future clock and missing dates', () => {
   const now = new Date(2026, 11, 19, 12).getTime() / 1000
   expect([0, 12, 59, 60, 240, 7200, 86400, -10].map(elapsed)).toEqual(['0s', '12s', '59s', '1m', '4m', '2h', '1d', '0s'])
-  expect(relative(now - 12, now)).toBe('12s')
+  expect(relative(now - 12, now)).toBe('12s ago')
+  expect(relative(now - 3600, now)).toBe('1h ago')
   expect(relative(now - 86400, now)).toBe('yesterday')
   expect(relative(new Date(2026, 11, 17, 12).getTime() / 1000, now)).toBe('Dec 17')
-  expect(relative(now + 10, now)).toBe('0s')
+  expect(relative(now + 10, now)).toBe('0s ago')
   expect(relative(null, now)).toBe('—')
   expect(timestamp(null)).toBe('—')
   expect(timestamp(now)).toContain('Dec 19')
 })
-
 
 test('command start thresholds, stuck precedence and surface icons', () => {
   const row = { state: 'running', current_since: 100, last_activity_at: 999, stuck: false } as import('../types').Row
@@ -32,8 +48,59 @@ test('command start thresholds, stuck precedence and surface icons', () => {
     expect(appearance({ ...r, stuck: true }, 820).color).toBe('error')
   }
   expect(appearance({ ...row, current_since: null, waiting_on: 'model' }, 999).color).toBe('claude')
-  const states = [row, { ...row, state: 'done' }, { ...row, failed: true }, { ...row, stuck: true },
-    { ...row, state: 'stopped' }, { ...row, state: 'queued' }, { ...row, state: 'unknown' }]
-  expect(states.map(r => appearance(r, 100, true).glyph)).toEqual(['⏳', '✅', '❌', '⚠️', '⏸', '🕓', '❓'])
-  expect(states.map(r => appearance(r, 100).glyph)).toEqual(['…', '✓', '×', '!', 'Ⅱ', '◷', '?'])
+  const states = [
+    row,
+    { ...row, state: 'done' },
+    { ...row, failed: true },
+    { ...row, stuck: true },
+    { ...row, state: 'stopped' },
+    { ...row, state: 'queued' },
+    { ...row, state: 'unknown' }
+  ]
+  expect(states.map((r) => appearance(r, 100, true).glyph)).toEqual(['⏳', '✅', '❌', '⚠️', '⏸', '🕓', '❓'])
+  expect(states.map((r) => appearance(r, 100).glyph)).toEqual(['…', '✓', '×', '!', 'Ⅱ', '◷', '?'])
+})
+
+test('finished descriptions, honest totals, owner labels and bounded timeline labels', () => {
+  const r = {
+    state: 'done',
+    issues: true,
+    failed: false,
+    stuck: false,
+    session_id: 'task',
+    host: 'Claude',
+    parent_id: '12345678-abcd-1234-abcd-123456789abc',
+    owner_label: '12345678-abcd-1234-abcd-123456789abc',
+    started_at: 100,
+    ended_at: 820,
+    harness: 'codex',
+    actual_model: 'gpt-6.1-sol',
+    tokens: { in: 2800000, out: 0 },
+    problems: ['6 of 48 commands failed']
+  } as import('../types').Row
+  expect(rowDetail(r, 900)).toBe('took 12m · codex · gpt-6.1-sol · 2.8M tok · 6 failed cmds')
+  expect(rowDetail({ ...r, started_at: null, issues: false, problems: [] }, 900)).toBe('codex · gpt-6.1-sol · 2.8M tok')
+  expect(rowDetail({ ...r, state: 'failed', failed: true }, 900)).toBe('failed · took 12m · codex · gpt-6.1-sol · 2.8M tok')
+  expect(appearance(r, 900, true).glyph).toBe('✅')
+  expect(appearance(r, 900).color).toBe('success')
+  expect(ownerName(r, 'another')).toBe('Claude session · 12345678')
+  expect(ownerName({ ...r, owner_label: 'Review' }, 'another')).toBe('Review')
+  expect(ownerName(r, r.parent_id!)).toBe('This session')
+  expect(attentionKey(r)).not.toBe(attentionKey({ ...r, ended_at: 1000 }))
+  expect(fitLabel('Short title')).toBe('Short title')
+  expect(fitLabel('A long title that needs an ellipsis')).toContain('…')
+  expect(fitLabel('iiiiiiiiiiiiiiiiiiii').length).toBeGreaterThan(fitLabel('MMMMMMMMMMMMMMMMMMMM').length)
+  const source = timeline([{ ...r, title: 'A long title that needs an ellipsis' }], 900)
+  expect(source).toContain('…</text>')
+  expect(source).toContain('12m · 2.8M')
+  expect(source.match(/<line /g)?.length).toBe(4)
+  expect(source).toContain('>now</text>')
+  expect(source).toContain('>-')
+  const empty = dashboard([], 900)
+  expect(empty).toContain('fill="#3f8f5b" opacity=".65">0')
+  const active = dashboard([{ ...r, state: 'running', section: 'NEEDS ATTENTION', usage_incomplete: true }], 900)
+  expect(active).toContain('fill="#c96442" opacity="1">1')
+  expect(active).toContain('fill="#b77b16" opacity="1">1')
+  expect(active).toContain('Tokens · shown sessions · input + output · incomplete</title>')
+  expect(active).not.toContain('2.8M+')
 })
