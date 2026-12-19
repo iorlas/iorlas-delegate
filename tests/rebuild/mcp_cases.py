@@ -111,14 +111,14 @@ class MCP(MCPFixture):
             reconciliations = 0
 
             @override
-            def list_all(self):
+            def list_all(self, *, observe: bool = False):
                 self.scans += 1
-                return super().list_all()
+                return super().list_all(observe=observe)
 
             @override
-            def reconcile(self, directory: Path, state: Session):
+            def reconcile(self, directory: Path, state: Session, *, persist: bool = True):
                 self.reconciliations += 1
-                return super().reconcile(directory, state)
+                return super().reconcile(directory, state, persist=persist)
 
         self.server.registry = registry = CountingRegistry()
         self.create(state="running")

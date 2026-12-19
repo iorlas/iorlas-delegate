@@ -9,6 +9,7 @@ import threading
 import time
 import uuid
 from collections.abc import Iterable, Mapping
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -20,7 +21,7 @@ from atomic_io import atomic_write_json, atomic_write_text
 from process_lock import ProcessLock
 from stream_proc import OwnedProcess, inspect_process, observe_owned
 
-from . import harnesses, hosts, lanes
+from . import harnesses, hosts, lanes, records
 from .jsonl import complete_records
 from .records import ProcessIdentity, Record, Session, SessionIdentity, SessionLaunch, updated, verification_record
 from .usage import token_counts, total_cost, total_usage, usage
@@ -109,9 +110,7 @@ def observation(raw: ProcessIdentity | None) -> str:
 
 @lru_cache(maxsize=1024)
 def delivery_state(path: Path, signature: tuple[int, int]) -> bool:
-    raw = json.loads(path.read_text())
-    if not isinstance(raw, dict) or not isinstance(raw.get("liveness"), dict):
-        raise ValueError("unsupported session format: expected nested parts")
+    raw = records.stored_session(json.loads(path.read_text()))
     return bool(raw["liveness"].get("delivered", True))
 
 
@@ -139,15 +138,7 @@ class Registry:
         return self.safe(directory / name)
 
     def read(self, directory: Path, name: str) -> Session:
-        raw = json.loads(self.file(directory, name).read_text())
-        if (
-            not isinstance(raw, dict)
-            or set(raw) != {"identity", "launch", "liveness", "result", "usage"}
-            or not all(isinstance(part, dict) for part in raw.values())
-            or any(raw[key].keys() - cls.__annotations__.keys() for key, cls in (("identity", SessionIdentity), ("launch", SessionLaunch)))
-        ):
-            raise ValueError("unsupported session format: expected nested parts")
-        return cast(Session, raw)
+        return records.stored_session(json.loads(self.file(directory, name).read_text()))
 
     def request(self, directory: Path) -> Request:
         return Request(**json.loads(self.file(directory, "request.json").read_text()))
@@ -234,7 +225,7 @@ class Registry:
         self.put(directory, "state.json", state)
         return state
 
-    def status(self, session: str) -> Session:
+    def status(self, session: str, *, observe: bool = False) -> Session:
         directory = self.path(session)
         result_path = self.file(directory, "result.json")
         try:
@@ -242,23 +233,21 @@ class Registry:
         except FileNotFoundError:
             result = None
         if result is None:
-            with _MUTEX, self.lock(directory):
+            with nullcontext() if observe else _MUTEX, nullcontext() if observe else self.lock(directory):
                 state = self.read(directory, "state.json")
                 result = self.read(directory, "result.json") if result_path.exists() else None
                 if result is None:
-                    self.reconcile(directory, state)
+                    self.reconcile(directory, state, persist=not observe)
         else:
             state = self.read(directory, "state.json")
         if result:
             state["liveness"]["state"] = result["liveness"]["state"]
         result = result or Session(identity={}, launch={}, liveness={}, result={}, usage={})
+        state["liveness"]["delivered"] = bool(state["liveness"].get("delivered", True))
         return Session(
             identity=state["identity"] | {"session_dir": str(directory)},
             launch=state["launch"],
-            liveness=state["liveness"]
-            | {
-                "delivered": bool(state["liveness"].get("delivered", True)),
-            },
+            liveness=state["liveness"],
             result=state["result"]
             | {
                 "transcript": result["result"].get("transcript", {"path": None, "unavailable": "no result recorded"}),
@@ -286,27 +275,27 @@ class Registry:
                 state["liveness"]["delivered"] = True
                 self.put(directory, "state.json", state)
 
-    def reconcile(self, directory: Path, state: Session) -> None:
-        """Called under the state lock. Absence differs from an unreadable identity."""
+    def reconcile(self, directory: Path, state: Session, *, persist: bool = True) -> None:
+        """Project custody; persistence requires the state lock."""
         if state["liveness"]["state"] == "interrupted":
             return
-        before = state["liveness"].copy()
+        before, now = state["liveness"].copy(), time.time()
         identities = [state["liveness"].get("supervisor") or state["liveness"].get("launcher")]
         if state["liveness"].get("verifier") or state["liveness"].get("worker"):
             identities.append(state["liveness"].get("verifier") or state["liveness"]["worker"])
         seen = [observation(raw) for raw in identities]
-        now = time.time()
         dead = any(kind in ("gone", "different_process") for kind in seen)
         grace = 2 if seen[0] == "gone" else 60
         if seen[0] == "different_process" or (dead and now - state["liveness"].setdefault("dead_since", now) >= grace):
             state["liveness"].update(state="interrupted")
-        elif "unknown" in seen or state["liveness"]["state"] in ("done", "failed", "stopped"):
+        elif "unknown" in seen or (dead and not persist) or state["liveness"]["state"] in TERMINAL:
             state["liveness"]["state"] = "unknown"
         if not dead:
             state["liveness"].pop("dead_since", None)
         if state["liveness"] != before:
             state["liveness"]["updated_at"] = now
-            self.put(directory, "state.json", state)
+            if persist:
+                self.put(directory, "state.json", state)
 
     def verification_phase(self, directory: Path) -> str:
         with _MUTEX, self.lock(directory):
@@ -329,23 +318,25 @@ class Registry:
     def parents(self) -> list[str]:
         return [p.name for p in self.directories(self.root / "sessions")]
 
-    def list(self, parent: str | None = None) -> list[Session]:
+    def list(self, parent: str | None = None, *, observe: bool = False) -> list[Session]:
         scoped = self if parent is None or parent == self.parent else Registry(parent)
-        return self.scan((scoped, p) for p in scoped.directories(scoped.base))
+        return self.scan(((scoped, p) for p in scoped.directories(scoped.base)), observe=observe)
 
-    def scan(self, directories: Iterable[tuple[Registry, Path]]) -> Records:
+    def scan(self, directories: Iterable[tuple[Registry, Path]], *, observe: bool = False) -> Records:
         rows = []
         for scoped, p in directories:
             if scoped.file(p, "state.json").is_file():
                 try:
-                    rows.append(scoped.status(p.name))
+                    rows.append(scoped.status(p.name, observe=observe))
+                except records.LegacyRecord:
+                    continue
                 except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
                     self.corrupt[p.name] = f"{type(exc).__name__}: {exc}"[:80]
         return rows
 
-    def list_all(self) -> Records:
+    def list_all(self, *, observe: bool = False) -> Records:
         self.corrupt = {}
-        return [record for parent in self.parents() for record in self.list(parent=parent)]
+        return [record for parent in self.parents() for record in self.list(parent=parent, observe=observe)]
 
     def recent(self, count: int = 10) -> tuple[Records, int]:
         """Read unfinished and undelivered records plus the newest published results."""
@@ -369,6 +360,8 @@ class Registry:
                 stat = state_path.stat()
                 if not delivery_state(state_path, (stat.st_mtime_ns, stat.st_size)):
                     selected.append((scoped, path))
+            except records.LegacyRecord:
+                continue
             except (OSError, ValueError, TypeError, AttributeError) as exc:
                 self.corrupt[path.name] = f"{type(exc).__name__}: {exc}"[:80]
         return self.scan(pending + selected), len(finished) - len(selected)

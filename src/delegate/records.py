@@ -216,6 +216,29 @@ class Session(TypedDict, total=False):
     usage: SessionUsage
 
 
+class LegacyRecord(ValueError):
+    """An obsolete stored schema, excluded from discovery without migration."""
+
+
+def stored_session(raw: object) -> Session:
+    if isinstance(raw, dict) and (
+        ({"state", "session_id"} & raw.keys() and raw.keys().isdisjoint(("identity", "launch", "liveness")))
+        or any(
+            isinstance(raw.get(part), dict) and fields & raw[part].keys()
+            for part, fields in (("identity", {"license_set"}), ("launch", {"license_name", "license_kind"}))
+        )
+    ):
+        raise LegacyRecord("legacy session format")
+    if (
+        not isinstance(raw, dict)
+        or set(raw) != {"identity", "launch", "liveness", "result", "usage"}
+        or not all(isinstance(part, dict) for part in raw.values())
+        or any(raw[key].keys() - cls.__annotations__.keys() for key, cls in (("identity", SessionIdentity), ("launch", SessionLaunch)))
+    ):
+        raise ValueError("unsupported session format: expected nested parts")
+    return cast(Session, raw)
+
+
 def wire_session(row: Session) -> Record:
     """Project nested storage onto the public CLI/console session shape."""
     flat: Record = {**row["identity"], **row["launch"], **row["liveness"], **row["result"], **row["usage"]}

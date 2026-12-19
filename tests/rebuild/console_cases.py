@@ -89,7 +89,7 @@ class Console(unittest.TestCase):
             self.registry.finish(directory, session_record(state=state))
         return directory
 
-    def test_corrupt_record_is_reported_not_fatal(self):
+    def test_corrupt_record_is_reported_and_legacy_is_skipped(self):
         good = self.create()
         for bad, text in (("truncated", '{"state": "do'), ("wrongtype", "[]"), ("flat", '{"state":"done"}')):
             directory = self.registry.path(bad)
@@ -97,7 +97,7 @@ class Console(unittest.TestCase):
             (directory / "state.json").write_text(text)
             data = self.overview()
             self.assertEqual([row["session_id"] for row in data["rows"]], [good.name])
-            self.assertIn(bad, data["corrupt"])
+            self.assertEqual(bad in data["corrupt"], bad != "flat")
 
     def write_activity(self, directory: Path, items: list[Record]):
         (directory / "activity.jsonl").write_text("".join(json.dumps(item) + "\n" for item in items))

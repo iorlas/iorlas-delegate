@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.162.0 - 2026-12-19
+
+- Delegate pane slice 1: feed snapshot command and Claude desktop mod table
+
 ## 0.161.0 - 2026-12-19
 
 - Three MCP tools: run absorbs resume, sessions becomes list (tools/list 1356 -> 1062 chars)

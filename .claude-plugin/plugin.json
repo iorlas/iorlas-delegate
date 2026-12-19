@@ -1,7 +1,7 @@
 {
   "name": "iorlas-delegate",
   "description": "Detached delegate sessions with role routing, quota fallback, transcripts, and MCP run/list/stop tools.",
-  "version": "0.161.0",
+  "version": "0.162.0",
   "author": {
     "name": "iorlas"
   },
@@ -22,5 +22,6 @@
         "exec /bin/sh \"$CLAUDE_PLUGIN_ROOT/launch.sh\""
       ]
     }
-  }
+  },
+  "hooks": "./hooks/hooks.json"
 }

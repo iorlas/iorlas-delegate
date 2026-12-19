@@ -35,6 +35,12 @@ setup() {
     [[ "$output" == *'bytecode:1'* ]]
 }
 
+@test "CLI arguments dispatch from an installed path with spaces" {
+    run env PATH="$launcher_path" /bin/sh "$project/launch.sh" feed snapshot
+    [ "$status" -eq 0 ]
+    [[ "$output" == *$'arg:python\narg:-B\narg:-m\narg:delegate\narg:feed\narg:snapshot' ]]
+}
+
 @test "cache key is stable and changes with lock contents or install path" {
     run env PATH="$launcher_path" /bin/sh "$project/launch.sh"
     [ "$status" -eq 0 ]

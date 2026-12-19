@@ -259,7 +259,7 @@ single-session results and task completion retain detailed diagnostics. The page
 
 Console API: `GET /api/spend?days=30` aggregates attempt tokens by day, role, model, harness and owner.
 `GET /api/ping` identifies the data root and plugin version; `GET /api/overview` returns limits, live sessions plus
-the newest 500 non-live sessions created within 30 days, speed medians and issues. Active sessions are always listed
+the newest 10 published sessions plus unfinished and undelivered sessions, speed medians and issues. Active sessions are always listed
 and do not consume the history cap; combined rows are newest first. `GET /api/session?id=<32 hex>&after=<line offset>` returns
 one row, the full answer, brief (up to 32,000 characters), incremental activity and Codex per-turn tokens.
 `POST /api/stop` accepts `{"session":"<id>"}` with the same-origin header; continuation stays with the calling AI.
@@ -270,3 +270,10 @@ Development setup: `just tools`, then `uv sync --locked`. Tool pins live in `.co
 Validate: `just check`; `just release-check` is the release gate.
 The regular gate checks Python, the launcher and the console, including coverage and a temporary build comparison.
 See [integration details](docs/dev/integrations.md) for readiness, attempt records, custody limitations and source provenance.
+
+### Claude pane
+
+Run `/delegate-pane` in Claude to open the read-only, all-owner session table (automatic in Desktop).
+It refreshes every three seconds; failed refreshes retain the last table.
+The installed plugin also provides `/bin/sh /path/to/plugin/launch.sh feed snapshot`: one compact JSON object,
+all retained sessions, no answer bodies. The MCP tool list is unchanged.
