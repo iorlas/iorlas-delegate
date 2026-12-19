@@ -24,11 +24,11 @@ it('keeps projections uncapped and anchors the rate at observation time', () => 
 it('loads spend only on opening, shows uncapped pace, and closes with focus restored', async () => {
   const load = vi.spyOn(api, 'spend').mockResolvedValue(spend);
   const data = { ...overview, quota: { codex: { at: 7200, reached: null, windows: [
-    { label: '5h', used: 60, window_minutes: 300, resets_at: 18000 },
+    { name: 'primary', used: 60, window_minutes: 300, resets_at: 18000 },
   ] } } } as Overview;
   render(<QuotaBar data={data} now={7200}/>);
   const button = screen.getByRole('button', { name: 'Quota' });
-  expect(button).toHaveTextContent('Codex · 5h · 40% left · runs out in 1h 20m');
+  expect(button).toHaveTextContent('Codex · 5 h · 40% left · runs out in 1h 20m');
   expect(screen.getByRole('progressbar')).toHaveValue(40);
   expect(load).not.toHaveBeenCalled();
   fireEvent.click(button);

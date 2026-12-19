@@ -3,6 +3,8 @@
 import math
 import os
 
+from any_agent.quota import QuotaWindow
+
 from .harnesses import ADAPTERS
 from .lanes import stripped
 from .records import Reading, Window
@@ -24,11 +26,32 @@ def snapshot() -> dict[str, Reading]:
                     "at": reading.at,
                     "reached": reading.reached,
                     "windows": [
-                        {"label": w.label, "used": w.used_percent, "resets_at": w.resets_at, "window_minutes": w.window_minutes}
+                        {
+                            "name": w.name,
+                            "used": w.used_percent,
+                            "resets_at": w.resets_at,
+                            "window_minutes": w.window_minutes,
+                        }
                         for w in reading.windows
                     ],
                 }
     return dict(sorted(found.items()))
+
+
+def label(window: Window) -> str:
+    return QuotaWindow(
+        name=window["name"],
+        used_percent=window["used"],
+        window_minutes=int(window["window_minutes"]),
+        resets_at=window["resets_at"],
+    ).label
+
+
+def projected(window: Window, at: float) -> float:
+    minutes, reset = window["window_minutes"], window["resets_at"]
+    if reset is None:
+        raise ValueError("missing reset")
+    return window["used"] / ((at - (reset - minutes * 60)) / (minutes * 60))
 
 
 def pace(window: Window, at: float, now: float) -> str:
@@ -44,5 +67,5 @@ def pace(window: Window, at: float, now: float) -> str:
         return "exhausted now"
     if elapsed < max(600, minutes * 3):
         return "gathering pace"
-    projected = used / (elapsed / (minutes * 60))
-    return "healthy" if projected < 80 else "watch" if projected <= 100 else "will-run-out"
+    value = projected(window, at)
+    return "healthy" if value < 80 else "watch" if value <= 100 else "will-run-out"

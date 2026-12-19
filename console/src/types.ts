@@ -11,7 +11,7 @@ export interface SessionRow {
   last_activity_at: number | null; usage_incomplete?: boolean | null; tokens: Tokens | null;
   commands: { total: number; failed: number }; problems: string[]; stuck: boolean; answered: boolean;
 }
-interface QuotaWindow { window_minutes: number; label: string; used: number; resets_at: number | null }
+interface QuotaWindow { window_minutes: number; name: string; used: number; resets_at: number | null }
 type Quota = Record<string, { windows: QuotaWindow[]; at: number; reached: string | null }> | null;
 interface Speed { model: string; harness: string; tokens_per_s: number | null; turns: number; window_days: number }
 export interface Issue { session: string; kind: 'quiet'|'failing'|'denied'|'crashed'|'expensive'|'limit'|'spawns'; text: string }

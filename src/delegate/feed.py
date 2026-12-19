@@ -3,7 +3,7 @@
 import time
 from pathlib import Path
 
-from . import console
+from . import console, quota
 from .evidence import verification_text
 from .records import ActivitySummary, Record, Session, wire_session
 from .registry import Registry, owner_label
@@ -67,6 +67,27 @@ def live_activity(raw: Session) -> Record:
     }
 
 
+def limits(now: float) -> list[Record]:
+    found: list[Record] = []
+    for source, reading in quota.snapshot().items():
+        for window in reading["windows"]:
+            health = quota.pace(window, reading["at"], now)
+            found.append(
+                {
+                    "name": window["name"],
+                    "used_pct": window["used"],
+                    "window_minutes": window["window_minutes"],
+                    "resets_at": window["resets_at"],
+                    "source": source,
+                    "at": reading["at"],
+                    "health": health,
+                    "projected_pct": quota.projected(window, reading["at"]) if health in {"healthy", "watch", "will-run-out"} else None,
+                    "stale": now - reading["at"] >= 300,
+                }
+            )
+    return found
+
+
 def snapshot() -> Record:
     now = time.time()
     registry = Registry()
@@ -82,5 +103,6 @@ def snapshot() -> Record:
         "seq": 0,
         "now": now,
         "rows": rows,
+        "limits": limits(now),
         "corrupt": [{"session_id": key, "error": "invalid_record"} for key in sorted(registry.corrupt)],
     }

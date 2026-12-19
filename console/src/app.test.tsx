@@ -191,9 +191,9 @@ it('distinguishes healthy, unavailable and stale quota without inventing headroo
   vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: 'test' });
   vi.spyOn(api, 'overview').mockResolvedValueOnce({ ...overview, quota: {} })
     .mockResolvedValueOnce({ ...overview, now: overview.now + 2, quota: { codex: { at: overview.now + 2, reached: null,
-      windows: [{ window_minutes: 10080, label: 'weekly', used: 41, resets_at: overview.now + 86400 }] } } })
+      windows: [{ window_minutes: 10080, name: 'primary', used: 41, resets_at: overview.now + 86400 }] } } })
     .mockResolvedValue({ ...overview, now: overview.now + 4, quota: { codex: { at: overview.now - 500, reached: null,
-      windows: [{ window_minutes: 10080, label: 'weekly', used: 41, resets_at: overview.now + 86400 }] } } });
+      windows: [{ window_minutes: 10080, name: 'primary', used: 41, resets_at: overview.now + 86400 }] } } });
   const { container, unmount } = render(<App/>);
   try {
     await act(() => vi.advanceTimersByTimeAsync(0));

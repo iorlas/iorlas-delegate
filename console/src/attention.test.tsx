@@ -82,8 +82,8 @@ it('keeps both quota meters visible with resets attached to their own window', a
 });
 it('shows each window the API returns under its own label, for any provider', async () => {
   vi.spyOn(api, 'overview').mockResolvedValue({ ...data, quota: { acme: { at: data.now, reached: null, windows: [
-    { window_minutes: 10080, label: '15 min', used: 30, resets_at: data.now + 900 },
-    { window_minutes: 10080, label: '5 h', used: 10, resets_at: null }] } } });
+    { window_minutes: 15, name: 'primary', used: 30, resets_at: data.now + 900 },
+    { window_minutes: 300, name: 'secondary', used: 10, resets_at: null }] } } });
   vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: 'test' });
   render(<App/>);
   const quota = await screen.findByRole('button', { name: 'Quota' });

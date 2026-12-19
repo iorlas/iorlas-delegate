@@ -110,3 +110,41 @@ test('finished descriptions, honest totals, owner labels and bounded timeline la
   expect(active).toContain('Tokens · shown sessions · input + output · incomplete</title>')
   expect(active).not.toContain('2.8M+')
 })
+
+test('limit ring geometry, pressure, health, stale and missing projection', () => {
+  const now = 1800000000
+  const limit: import('../types').Limit = {
+    name: 'primary', source: 'codex', used_pct: 62, window_minutes: 300, resets_at: now + 11400,
+    at: now, health: 'watch', projected_pct: 91, stale: false
+  }
+  const source = dashboard([], now, [limit])
+  expect(source).toContain('viewBox="0 0 680 130"')
+  expect(source).toContain('r="25"')
+  expect(source).toContain('pathLength="100" stroke-dasharray="62 100"')
+  expect(source).toContain('>62%</text>')
+  expect(source).toContain('codex · 5h')
+  expect(source).toContain('used 62% · resets in 3h 10m · projected 91% at reset')
+  expect(source.match(/height="64"/g)?.length).toBe(4)
+  for (const [health, color] of [['healthy', '#3f8f5b'], ['watch', '#b77b16'], ['will-run-out', '#c4453c'],
+    ['exhausted now', '#c4453c'], ['unknown', '#888888']] as const) {
+    expect(dashboard([], now, [{ ...limit, health }])).toContain(`stroke="${color}"`)
+  }
+  const stale = { ...limit, at: now - 600, stale: true, health: 'stale' as const, projected_pct: null }
+  const old = dashboard([], now, [stale])
+  expect(old).toContain('stroke="#888888"')
+  expect(old).toContain('opacity=".5"')
+  expect(old).toContain('stale 10m')
+  expect(old).not.toContain('projected')
+  const weekly = { ...limit, name: 'secondary', used_pct: 25, window_minutes: 10080, projected_pct: 101 }
+  const multiple = dashboard([], now, [limit, weekly])
+  expect(multiple).toContain('>25%</text>')
+  expect(multiple).toContain('codex · weekly')
+  expect(multiple).toContain('\ncodex · 5h · used 62%')
+  expect(dashboard([], now, [{ ...weekly, stale: true }, limit])).toContain('>62%</text>')
+  expect(dashboard([], now, [stale, { ...weekly, stale: true }])).toContain('>62%</text>')
+  expect(dashboard([], now, [{ ...limit, resets_at: null, projected_pct: null }])).toContain('reset unknown')
+  const empty = dashboard([], now, [])
+  expect(empty).not.toContain('<circle')
+  expect(empty).toContain('x="452" y="2" width="218"')
+  expect(empty.match(/height="64"/g)?.length).toBe(3)
+})
