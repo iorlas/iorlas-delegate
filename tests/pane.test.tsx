@@ -6,6 +6,7 @@ test('snapshot table on desktop and terminal; refresh, error, session end', asyn
   on('session.id', () => ({ value: 'test-session' }))
   const clock = mock.clock(on)
   let calls = 0
+  let refreshCalls = 0
   let fail = false
   on('command.register', () => ({ value: { command: 'delegate-pane' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
@@ -14,6 +15,11 @@ test('snapshot table on desktop and terminal; refresh, error, session end', asyn
   on('session.end', () => ({ sessionId: 'test-session' }))
   on('process.hookEnv', () => ({ value: {} }))
   on('process.run', (_, e) => {
+    if (e.argv.at(-1) === '--refresh') {
+      refreshCalls++
+      expect(e.argv.slice(-3)).toEqual(['feed', 'limits', '--refresh'])
+      return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     calls++
     expect(e.argv.slice(-2)).toEqual(['feed', 'snapshot'])
     return {
@@ -75,13 +81,17 @@ test('snapshot table on desktop and terminal; refresh, error, session end', asyn
     }
     fail = true
     await clock.advance(3000)
+    expect(refreshCalls).toBe(1)
     expect((await ui.find({ type: 'Text', text: /Updates unavailable/ }))?.text).toContain('retrying')
     await ui.unmount()
   }
+  await clock.advance(294000)
+  expect(refreshCalls).toBe(2)
   await $.session.end({ reason: 'clear', sessionId: 'test-session', resume: { id: 'test-session' } })
   const stopped = calls
   await clock.advance(6000)
   expect(calls).toBe(stopped)
+  expect(refreshCalls).toBe(2)
 })
 
 test('parent groups, calm history, inspected failures, accordion and narrow columns', async ($, on) => {

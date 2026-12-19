@@ -9,16 +9,19 @@ from typing import cast
 
 from verb_cli import FlagSpec, to_argparse
 
-from . import feed
+from . import feed, quota_refresh
 from .server import VERBS, Server
 
 
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="python -m delegate", description=__doc__)
     commands = root.add_subparsers(dest="command", required=True, help="delegate verb")
-    commands.add_parser("feed", help="read-only pane feed", description="Observe all retained sessions without writes.").add_argument(
-        "action", choices=["snapshot"], help="snapshot of all owners"
-    )
+    actions = commands.add_parser(
+        "feed", help="pane feed and limit refresh", description="Observe sessions or refresh cached native plan limits."
+    ).add_subparsers(dest="action", required=True)
+    actions.add_parser("snapshot", help="read-only snapshot of all owners", description="Observe all retained sessions without writes.")
+    limits = actions.add_parser("limits", help="refresh native plan limits", description="Collect native limits without inference.")
+    limits.add_argument("--refresh", action="store_true", required=True, help="collect live limits at most once per five minutes")
     for name, (required, properties, description) in VERBS.items():
         child = commands.add_parser(name, help=description, description=description)
         for key in properties:
@@ -44,6 +47,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     name, machine = args.pop("command"), args.pop("json", False)
     try:
         if name == "feed":
+            if args["action"] == "limits":
+                print(quota_refresh.refresh())
+                return 0
             print(json.dumps(feed.snapshot(), separators=(",", ":"), allow_nan=False))
             return 0
         if path := args.pop("brief_file", None):

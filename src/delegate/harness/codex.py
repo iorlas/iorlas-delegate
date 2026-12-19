@@ -4,19 +4,25 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import any_agent as agent
+from any_agent.harnesses import codex_quota
 from any_agent.policy_hook import PolicyHook, deny, hook_input
 from any_shell_policy import git_write, read_only_check
 
 from delegate.catalog import MODELS
-from delegate.harnesses import Adapter, Extras, Filters
+from delegate.harnesses import Adapter, Extras, Filters, QuotaReader
 
 if TYPE_CHECKING:
     from delegate.registry import Request
 
 HOOK_FLAG = "--codex"
+
+
+def quota_reader() -> QuotaReader | None:
+    reader = getattr(codex_quota, "read_fresh", None)
+    return cast("QuotaReader", reader) if callable(reader) else None
 
 
 def options(request: Request) -> Extras:
@@ -82,4 +88,6 @@ ADAPTER = Adapter(
     redact_formats=(r"sk-[A-Za-z0-9_-]{16,}",),
     hook_flag=HOOK_FLAG,
     hook=hook_main,
+    quota_reader=quota_reader,
+    quota_sources=("codex", "codex:codex_other", "codex:codex_review"),
 )

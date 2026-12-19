@@ -43,6 +43,7 @@ export const register: Register = (on) => {
   let timer: Timer | undefined
   let generation = 0
   let busy = false
+  let nativeLimits = false
   const stop = () => {
     timer?.cancel()
     timer = undefined
@@ -52,6 +53,21 @@ export const register: Register = (on) => {
     const opened = await next(e)
     if (!opened.value?.isPlaced || timer) return opened
     const current = ++generation
+    let hasCodex = false
+    let limitsBusy = false
+    const refreshLimits = async () => {
+      if (!nativeLimits || !hasCodex || limitsBusy || current !== generation) return
+      limitsBusy = true
+      try {
+        await $.process.run(['/bin/sh', `${$.plugin.root}/launch.sh`, 'feed', 'limits', '--refresh'], {
+          env: await $.process.hookEnv(), timeoutMs: 15000
+        })
+      } catch {
+        // Collection is optional; the snapshot's observation timestamp continues to show staleness.
+      } finally {
+        limitsBusy = false
+      }
+    }
     const refresh = async () => {
       if (busy) return
       busy = true
@@ -68,6 +84,7 @@ export const register: Register = (on) => {
         )
           throw Error('invalid snapshot')
         if (current === generation) {
+          hasCodex = snapshot.limits.some((limit: { source: string }) => limit.source === 'codex')
           const sampledTick = (await $.clock.now()) / 1000
           await update($, feed, () => ({ snapshot, error: false, tick: sampledTick }))
         }
@@ -83,8 +100,10 @@ export const register: Register = (on) => {
       if (current !== generation) return
       await update($, tick, () => currentTime)
       if (++seconds % 3 === 0) await refresh()
+      if (seconds % 300 === 0) void refreshLimits()
     })
     await refresh()
+    void refreshLimits()
     return opened
   })
   on('ui.close', { id: PANE }, async (_, e, next) => {
@@ -97,6 +116,7 @@ export const register: Register = (on) => {
     return next(e)
   })
   on('session.start', async ($, e, next) => {
+    nativeLimits = e.surface === 'desktop' || e.surface === 'terminal'
     await $.command.register({ name: 'delegate-pane', description: 'Show Delegate sessions' })
     if (e.surface === 'desktop' && e.isInteractive) await $.ui.open({ id: PANE, title: 'Delegate' })
     return next(e)

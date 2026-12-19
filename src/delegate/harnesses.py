@@ -16,6 +16,12 @@ from .lanes import PRESENCE, login_env
 if TYPE_CHECKING:
     from .registry import Request
 
+type QuotaReader = Callable[[Mapping[str, str]], tuple[agent.QuotaReading, ...]]
+
+
+def no_quota_reader() -> QuotaReader | None:
+    return None
+
 
 class Extras(TypedDict, total=False):
     access_policy: agent.AccessPolicy
@@ -54,6 +60,8 @@ class Adapter:
     redact_formats: tuple[str, ...] = ()
     hook_flag: str = ""
     hook: Callable[[Filters], int] | None = None
+    quota_reader: Callable[[], QuotaReader | None] = no_quota_reader
+    quota_sources: tuple[str, ...] = ()
 
     def make(self, env: Mapping[str, str], root: Path | None = None) -> agent.Harness:
         return self.factory(env, root)

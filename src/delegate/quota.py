@@ -5,6 +5,7 @@ import os
 
 from any_agent.quota import QuotaWindow
 
+from . import quota_refresh
 from .harnesses import ADAPTERS
 from .lanes import stripped
 from .records import Reading, Window
@@ -22,19 +23,10 @@ def snapshot() -> dict[str, Reading]:
             continue
         for reading in readings:
             if reading.source not in found or reading.at > found[reading.source]["at"]:
-                found[reading.source] = {
-                    "at": reading.at,
-                    "reached": reading.reached,
-                    "windows": [
-                        {
-                            "name": w.name,
-                            "used": w.used_percent,
-                            "resets_at": w.resets_at,
-                            "window_minutes": w.window_minutes,
-                        }
-                        for w in reading.windows
-                    ],
-                }
+                found[reading.source] = quota_refresh.project(reading)
+    for source, reading in quota_refresh.load()[1].items():
+        if source not in found or reading["at"] > found[source]["at"]:
+            found[source] = reading
     return dict(sorted(found.items()))
 
 

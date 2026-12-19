@@ -286,7 +286,12 @@ Inspection persists across restarts in the plugin store; seen rows move to Compl
 Needs you comes first, then Working and Completed. Each group header shows its counts.
 Desktop shows Working / Need you / Tokens widgets and a six-hour session-start sparkline.
 Tokens are input + output for shown sessions (all retained rows, including folded history); the tooltip flags incomplete observations.
-No limit ring is shown: quota is not included in this snapshot feed.
+The limit ring shows observed Codex windows and retains stale/unknown states when evidence is unavailable.
+On desktop and terminal, an open pane requests native Codex quota refresh every five minutes when Codex quota exists.
+The separate `feed limits --refresh` command collects without inference; the three-second snapshot only reads local evidence.
+Refresh attempts share a five-minute, process-locked cache under the Delegate state directory, including failed attempts.
+Until the shelf pin provides `any_agent.harnesses.codex_quota.read_fresh`, refresh exits successfully with
+`fresh reader unavailable`. No credentials are read by Delegate.
 Sessions / Timeline switches between native rows and up to eight observed intervals (running first), with hover details on Desktop.
 Timeline omits rows without observed start/end times; the terminal uses text intervals.
 Rows show a status icon, task, elapsed duration or completion age, harness/model and tokens.
