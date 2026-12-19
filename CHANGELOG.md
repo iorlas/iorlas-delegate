@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.166.0 - 2026-12-19
+
+- Delegate pane slice 3b: sans text, calmer needs-you, readable labels, relative timeline
+
 ## 0.165.0 - 2026-12-19
 
 - Delegate pane slice 3: widget strip, rich ledger rows, timeline tab, current_since

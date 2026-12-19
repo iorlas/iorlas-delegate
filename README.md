@@ -41,7 +41,8 @@ Sandbox modes and enforcement differ by harness; see [Worker policy](docs/dev/in
 Codex build uses danger-full-access by default (`sandbox.codex = open`); `sandboxed` selects workspace-write with network disabled.
 Scout/think always use read-only. Fallback applies the same mode; resume retains the saved sandbox.
 The policy hook applies to every role, including read-only roles.
-Sessions and console Info expose the Codex sandbox; per-attempt receipts remain in Info’s Raw fields. Read-only roles are not a general isolation guarantee.
+Sessions and console Info expose the Codex sandbox; per-attempt receipts remain in Info’s Raw fields. Read-only roles are not a general
+isolation guarantee.
 
 Runs survive the MCP session. Tool results include the owner, transcript location or a reason it is missing,
 the activity file and a live-view link (`#session-id` opens that session).
@@ -50,13 +51,16 @@ The registry is durable under `~/.local/share/delegate` (XDG_DATA_HOME or DELEGA
 The owner is the calling session: `CLAUDE_CODE_SESSION_ID`, else `CODEX_THREAD_ID` (unverified), else `unscoped`;
 `run` takes an optional `owner` display name, otherwise the page shows host, folder and short id.
 
-Models: a fresh `run` takes a required `role` and an optional `model`, named by the user or selected for project escalation: an alias (`sol`, `luna`, `astra`, `sonnet`,
-`haiku`, `opus`, `fable`, `deepseek`, `grok`, `glm`, `opencode`, `pi`, `qwen`, `qwen-open`; case-insensitive), a cataloged model id, or `harness:model-id` for anything else.
+Models: a fresh `run` takes a required `role` and an optional `model`, named by the user or selected for project escalation: an alias
+(`sol`, `luna`, `astra`, `sonnet`,
+`haiku`, `opus`, `fable`, `deepseek`, `grok`, `glm`, `opencode`, `pi`, `qwen`, `qwen-open`; case-insensitive), a cataloged model id, or
+`harness:model-id` for anything else.
 The role sets permissions and effort. An explicit model runs only that model: an unready request fails before creating a session,
 with the readiness reason and upgrade advice when available. Quota failures stop without fallback.
 Role-only requests filter unready models and try the rest of the role's tier on unavailability or quota failure, never a lower tier.
 An unknown name returns the valid ones; `list` with `scope=models` lists the catalog with per-model readiness,
-tier membership, effective tier lists and sandbox mode per harness. Single-session results show the requested model next to the model that ran.
+tier membership, effective tier lists and sandbox mode per harness. Single-session results show the requested model next to the model that
+ran.
 The catalog is `CATALOG` in `routing.py`.
 
 Pi is an explicit lane: use `model="pi"` for its native provider/model or `model="pi:provider/model-id"` for a specific one.
@@ -221,7 +225,8 @@ The console shows Codex's reported plan limits, sessions by owner, activity, tok
 The server exits after an hour idle with no active worker. A finished worker also fires a macOS notification
 (`DELEGATE_NOTIFY=0` turns it off).
 No token: the page binds 127.0.0.1 only and refuses a foreign Host or Origin (that is what stops a web page in your browser from
-calling it). Anything beyond one local user belongs in a reverse proxy. The MCP app panel was dropped: Claude Desktop gives panels no way to call tools.
+calling it). Anything beyond one local user belongs in a reverse proxy. The MCP app panel was dropped: Claude Desktop gives panels no way to
+call tools.
 The CLI runs the same three verbs without an MCP host (from this checkout, prefix with `PYTHONPATH=src uv run --locked`):
 
 ```sh
@@ -275,10 +280,12 @@ See [integration details](docs/dev/integrations.md) for readiness, attempt recor
 
 Run `/delegate-pane` in Claude to open the read-only, all-owner session table (automatic in Desktop).
 Sessions are grouped by parent. Click a group to fold it, or a row to inspect its recorded details;
-Tab then Enter works too. Failed rows stay visible, and “+N older” reveals history beyond the newest five.
+Tab then Enter works too. Unseen attention rows stay visible; “+N older” reveals history beyond the newest five.
+Needs you covers stuck workers, failures within two hours, and rejected verification until inspected.
+Inspection persists across restarts in the plugin store; seen rows move to Completed.
 Needs you comes first, then Working and Completed. Each group header shows its counts.
 Desktop shows Working / Need you / Tokens widgets and a six-hour session-start sparkline.
-Tokens are input + output for the shown set (all retained rows, including folded history); “+” marks incomplete observations.
+Tokens are input + output for shown sessions (all retained rows, including folded history); the tooltip flags incomplete observations.
 No limit ring is shown: quota is not included in this snapshot feed.
 Sessions / Timeline switches between native rows and up to eight observed intervals (running first), with hover details on Desktop.
 Timeline omits rows without observed start/end times; the terminal uses text intervals.

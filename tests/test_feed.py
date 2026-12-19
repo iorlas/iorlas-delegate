@@ -87,7 +87,7 @@ class Feed(unittest.TestCase):
     def test_attention_age_and_snapshot_detail(self):
         now = 1800000000
         for state in ("done", "failed", "interrupted", "stopped", "running", "queued"):
-            for age in (86399, 86400, 86401):
+            for age in (7199, 7200, 7201, 86401):
                 with self.subTest(state=state, age=age):
                     raw = session_record(
                         parent_id="parent",
@@ -105,7 +105,8 @@ class Feed(unittest.TestCase):
                     with patch("delegate.feed.is_stuck", return_value=False):
                         result = feed.row(raw, now)
                     active = state in {"running", "queued"}
-                    self.assertEqual(result["section"], "ACTIVE" if active else "NEEDS ATTENTION" if age < 86400 else "RECENT")
+                    attention = state != "done" and age < 7200
+                    self.assertEqual(result["section"], "ACTIVE" if active else "NEEDS ATTENTION" if attention else "RECENT")
                     self.assertEqual(result["failed"], state in {"failed", "interrupted", "stopped"})
                     self.assertEqual(result["issues"], state == "done")
                     self.assertEqual(result["tokens"], {"in": 84000, "cached": 80000, "out": 12300, "reasoning": 1000})
@@ -116,7 +117,7 @@ class Feed(unittest.TestCase):
         self.assertEqual(feed.row(raw, 101)["section"], "RECENT")
         with patch("delegate.feed.verification_text", return_value="rejected"):
             self.assertEqual(feed.row(raw, 101)["section"], "NEEDS ATTENTION")
-            self.assertEqual(feed.row(raw, 86500)["section"], "RECENT")
+            self.assertEqual(feed.row(raw, 86500)["section"], "NEEDS ATTENTION")
 
     def test_live_waits_tail_cache_stuck_and_missing_log(self):
         now = time.time()
