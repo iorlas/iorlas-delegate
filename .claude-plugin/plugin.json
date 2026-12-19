@@ -22,5 +22,6 @@
         "exec /bin/sh \"$CLAUDE_PLUGIN_ROOT/launch.sh\""
       ]
     }
-  }
+  },
+  "hooks": "./hooks/hooks.json"
 }

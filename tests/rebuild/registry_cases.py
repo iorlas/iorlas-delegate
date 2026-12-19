@@ -138,15 +138,15 @@ class MachineRegistry(unittest.TestCase):
         self.assertEqual(public["harness"], self.request.harness)
         self.assertNotIn("liveness", public)
 
-    def test_old_flat_records_are_skipped_with_a_visible_format_reason(self):
+    def test_old_flat_records_are_skipped_silently(self):
         registry, directory = self.create()
         (directory / "state.json").write_text('{"state":"running","session_id":"old"}')
         self.assertEqual(registry.list(), [])
-        self.assertIn("unsupported session format", registry.corrupt[directory.name])
+        self.assertEqual(registry.corrupt, {})
         self.assertEqual(registry.recent(0), ([], 0))
-        self.assertIn("unsupported session format", registry.corrupt[directory.name])
+        self.assertEqual(registry.corrupt, {})
 
-    def test_old_binding_fields_are_skipped_with_a_visible_format_reason(self):
+    def test_old_binding_fields_are_skipped_silently(self):
         registry, directory = self.create()
         stored = json.loads((directory / "state.json").read_text())
         for part, current, old in (
@@ -159,7 +159,7 @@ class MachineRegistry(unittest.TestCase):
                 raw[part][old] = raw[part].pop(current)
                 (directory / "state.json").write_text(json.dumps(raw))
                 self.assertEqual(registry.list(), [])
-                self.assertIn("unsupported session format", registry.corrupt[directory.name])
+                self.assertEqual(registry.corrupt, {})
 
     def test_harness_validation_uses_shared_names(self):
         with patch.dict("delegate.harnesses.ADAPTERS", {"fixture": harnesses.ADAPTERS["claude"]}, clear=True):

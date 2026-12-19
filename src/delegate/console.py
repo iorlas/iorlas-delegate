@@ -16,11 +16,11 @@ from any_agent import RolloutTurn
 from any_agent.activity import decode
 
 from . import console_lanes, evidence, harnesses, quota, verification
+from .feed import row as session_row
 from .jsonl import complete_records
 from .launcher import launcher_name
 from .records import ActivitySummary, ConsoleRow, Counts, CurrentActivity, HistoryPage, Overview, Spend, SpendGroup, SpendRow, wire_session
 from .registry import Record, Registry, Session, owner_label
-from .stuck import is_stuck
 from .task_status import output_tail
 from .usage import token_counts, usage
 
@@ -285,6 +285,7 @@ class Data:
     def row(self, raw: Session) -> ConsoleRow:
         summary = self.summary(raw)
         flat = wire_session(raw)
+        shared = session_row(raw)
         tokens = raw["usage"].get("tokens") or {}
         shown = {k: tokens.get(k) for k in ("in", "cached", "out", "reasoning") if k != "reasoning" or "reasoning" in tokens}
         title = raw["identity"].get("title") or self.brief(raw, 60)
@@ -292,15 +293,12 @@ class Data:
             title = raw["liveness"]["reason"] + " · " + title
         return {
             **cast(ConsoleRow, {key: flat.get(key) for key in FIELDS}),
-            "owner_label": owner_label(raw),
+            **cast(ConsoleRow, {key: shared[key] for key in ("owner_label", "stop_requested", "stuck", "delivered")}),
             "verification": raw["result"].get("verification"),
             "verification_text": evidence.verification_text(raw),
             "owner": raw["identity"].get("owner") or None,
             "title": title,
-            "stop_requested": bool(raw["liveness"].get("stop_requested")),
-            "stuck": is_stuck(raw),
             "answered": bool(raw["result"].get("answer_preview")),
-            "delivered": bool(raw["liveness"].get("delivered")),
             "last_activity_at": summary["last_activity_at"] or raw["liveness"].get("started_at") or raw["liveness"]["created_at"],
             "usage_incomplete": cast(bool | None, raw["usage"].get("accounting", {}).get("usage_incomplete")),
             "tokens": shown if any(v is not None for v in tokens.values()) else None,

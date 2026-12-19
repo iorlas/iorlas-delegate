@@ -1,6 +1,7 @@
 """Run the MCP verbs locally, with shelf's flag projection."""
 
 import argparse
+import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -8,12 +9,16 @@ from typing import cast
 
 from verb_cli import FlagSpec, to_argparse
 
+from . import feed
 from .server import VERBS, Server
 
 
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="python -m delegate", description=__doc__)
     commands = root.add_subparsers(dest="command", required=True, help="delegate verb")
+    commands.add_parser("feed", help="read-only pane feed", description="Observe all retained sessions without writes.").add_argument(
+        "action", choices=["snapshot"], help="snapshot of all owners"
+    )
     for name, (required, properties, description) in VERBS.items():
         child = commands.add_parser(name, help=description, description=description)
         for key in properties:
@@ -38,6 +43,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = vars(parser().parse_args(argv))
     name, machine = args.pop("command"), args.pop("json", False)
     try:
+        if name == "feed":
+            print(json.dumps(feed.snapshot(), separators=(",", ":"), allow_nan=False))
+            return 0
         if path := args.pop("brief_file", None):
             args["brief"] = path.read_text(encoding="utf-8")
         result = Server().call(name, {k: v for k, v in args.items() if v is not None}, machine=machine)
