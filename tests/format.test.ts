@@ -9,6 +9,7 @@ import {
   SLOW_AFTER,
   timestamp,
   tokens,
+  waiting,
   ownerName,
   rowDetail,
   attentionKey,
@@ -59,6 +60,31 @@ test('command start thresholds, stuck precedence and surface icons', () => {
   ]
   expect(states.map((r) => appearance(r, 100, true).glyph)).toEqual(['⏳', '✅', '❌', '⚠️', '⏸', '🕓', '❓'])
   expect(states.map((r) => appearance(r, 100).glyph)).toEqual(['…', '✓', '×', '!', 'Ⅱ', '◷', '?'])
+})
+
+test('running activity omits unknown observations and tokens', () => {
+  const r = {
+    state: 'running', current: null, waiting_on: null, current_since: null, last_activity_at: 988,
+    harness: 'codex', model: 'sol', tokens: { in: null, cached: 123, out: null }
+  } as import('../types').Row
+  expect(rowDetail(r, 1000)).toEqual({ activity: 'thinking · last activity 12s ago', metadata: 'codex · sol' })
+  expect(waiting({ ...r, last_activity_at: null }, 1000)).toBe('thinking')
+  expect(waiting({ ...r, last_activity_at: 1001 }, 1000)).toBe('thinking · last activity 0s ago')
+  expect(waiting({ ...r, current_since: 100 }, 1000)).toBe('thinking · last activity 12s ago')
+  expect(appearance({ ...r, current_since: 100 }, 1000).color).toBe('claude')
+  expect(appearance({ ...r, stuck: true }, 1000).color).toBe('error')
+  for (const waiting_on of ['command', 'tool', 'model'] as const) {
+    expect(waiting({ ...r, waiting_on }, 1000)).toBe(`waiting on ${waiting_on}`)
+    expect(waiting({ ...r, waiting_on, current_since: 988 }, 1000)).toBe(`waiting on ${waiting_on} · 12s`)
+    expect(waiting({ ...r, waiting_on, current: 'pytest' }, 1000)).toBe('running pytest')
+    expect(waiting({ ...r, waiting_on, current: 'pytest', current_since: 988 }, 1000)).toBe('running pytest · 12s')
+  }
+  expect(waiting({ ...r, state: 'done' }, 1000)).toBe('')
+  for (const state of ['done', 'failed', 'stopped'])
+    expect(rowDetail({ ...r, state }, 1000).metadata).toBe('codex · sol · — tok')
+  for (const tokens of [{ in: 0, out: null }, { in: null, out: 0 }, { in: 100, out: 20 }])
+    expect(rowDetail({ ...r, tokens: { cached: null, reasoning: null, ...tokens } }, 1000).metadata)
+      .toBe(`codex · sol · ${tokens.in === 100 ? '120' : '0'} tok`)
 })
 
 test('finished descriptions, honest totals, owner labels and bounded timeline labels', () => {
