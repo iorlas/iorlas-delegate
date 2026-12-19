@@ -72,8 +72,7 @@ export const rowDetail = (r: Row, now: number) => {
         .filter(Boolean)
         .join(' · ')
   const failed = r.state === 'done' ? r.problems?.map((p) => /^(\d+) of \d+ commands failed$/.exec(p)?.[1]).find(Boolean) : null
-  return [
-    activity,
+  const metadata = [
     r.harness ?? '?',
     r.actual_model || r.model || 'default',
     `${compact(totalTokens(r))} tok`,
@@ -81,6 +80,7 @@ export const rowDetail = (r: Row, now: number) => {
   ]
     .filter(Boolean)
     .join(' · ')
+  return { activity, metadata }
 }
 const esc = (text: string) => text.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]!)
 const ink = '#62626c'

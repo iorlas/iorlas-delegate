@@ -133,6 +133,7 @@ export const register: Register = (on) => {
     const renderRow = (r: Row) => {
       const style = appearance(r, now, e.surface === 'desktop')
       const selected = state.selected === r.session_id
+      const detail = rowDetail(r, now)
       return (
         <Box flexDirection="column" paddingY="xs">
           <Button key={r.session_id} plain onPress={() => select(r.session_id)}>
@@ -156,9 +157,16 @@ export const register: Register = (on) => {
                     : relative(r.ended_at ?? r.updated_at ?? r.created_at, now)}
                 </Text>
               </Box>
-              <Text dimColor color={working(r) ? style.color : undefined} tabular wrap="truncate-end" maxLines={1}>
-                {rowDetail(r, now)}
-              </Text>
+              <Box flexDirection="row">
+                {detail.activity && (
+                  <Text color={working(r) ? style.color : undefined} dimColor={!working(r)} tabular wrap="truncate-end" maxLines={1}>
+                    {detail.activity}
+                  </Text>
+                )}
+                <Text dimColor tabular wrap="truncate-end" maxLines={1}>
+                  {detail.activity ? ' · ' : ''}{detail.metadata}
+                </Text>
+              </Box>
             </Box>
           </Button>
           {selected && (

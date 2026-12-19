@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.168.0 - 2026-12-19
+
+- Delegate pane 3d: readable running line, colour only on the activity segment
+
 ## 0.167.0 - 2026-12-19
 
 - Delegate pane slice 3c: current session open by default, quiet line, stale atom shapes dropped
