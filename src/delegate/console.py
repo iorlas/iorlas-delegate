@@ -285,7 +285,7 @@ class Data:
     def row(self, raw: Session) -> ConsoleRow:
         summary = self.summary(raw)
         flat = wire_session(raw)
-        shared = session_row(raw)
+        shared = session_row(raw, time.time())
         tokens = raw["usage"].get("tokens") or {}
         shown = {k: tokens.get(k) for k in ("in", "cached", "out", "reasoning") if k != "reasoning" or "reasoning" in tokens}
         title = raw["identity"].get("title") or self.brief(raw, 60)
