@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.161.0 - 2026-12-19
+
+- Three MCP tools: run absorbs resume, sessions becomes list (tools/list 1356 -> 1062 chars)
+
 ## 0.160.0 - 2026-12-18
 
 - Sign-in hints for Grok and GLM name the OpenCode login, not the vendor CLI
