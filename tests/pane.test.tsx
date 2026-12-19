@@ -303,6 +303,50 @@ test('local command clock, wait colours and session cancellation', async ($, on)
   await ui.unmount()
 })
 
+test('thinking rows keep activity colour and omit unknown segments on both surfaces', async ($, on) => {
+  mock.store(on)
+  mock.clock(on)
+  on('session.id', () => ({ value: 'test-session' }))
+  const now = 1800000000
+  const rows = ['recent', 'missing', 'long', 'stuck', 'command', 'tool', 'done'].map((kind) => ({
+    session_id: kind, parent_id: 'test-session', host: 'Claude', title: kind,
+    state: kind === 'done' ? 'done' : 'running', section: kind === 'done' ? 'RECENT' : 'ACTIVE',
+    started_at: now - 800, ended_at: kind === 'done' ? now : null, stuck: kind === 'stuck',
+    last_activity_at: kind === 'missing' ? null : now - (kind === 'stuck' ? 720 : kind === 'long' ? 599 : 12),
+    current: kind === 'command' ? 'pytest' : null, waiting_on: kind === 'tool' ? 'tool' : null,
+    current_since: null, harness: 'codex', model: 'sol', tokens: { in: null, out: null }, problems: []
+  }))
+  on('state.get', { key: 'feed' }, () => ({ value: { version: 1, value: {
+    shape: 'feed-6', value: { snapshot: { type: 'snapshot', now, rows, limits: [], corrupt: [] }, error: false, tick: 0 }
+  } } }))
+  for (const surface of ['desktop', 'terminal'] as const) {
+    const ui = await $.ui.mount({
+      plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface,
+      props: { title: 'Delegate', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} }
+    })
+    for (const activity of ['thinking · last activity 12s ago', 'thinking', 'thinking · last activity 9m ago',
+      'running pytest', 'waiting on tool']) {
+      const segment = await ui.find({ type: 'Text', text: activity })
+      expect(segment?.props.color).toBe('claude')
+      expect(segment?.props.dimColor).toBe(false)
+    }
+    expect((await ui.find({ type: 'Text', text: 'stuck · no activity 12m · thinking · last activity 12m ago' }))
+      ?.props.color).toBe('error')
+    for (const kind of ['recent', 'missing', 'long', 'stuck', 'command', 'tool']) {
+      const row = await ui.find({ key: kind })
+      expect(row?.text).toContain('codex · sol')
+      expect(row?.text).not.toContain('—')
+      expect(row?.text).not.toContain('tok')
+      expect(row?.text).not.toContain('Activity unavailable')
+    }
+    const metadata = await ui.find({ type: 'Text', text: ' · codex · sol' })
+    expect(metadata?.props.dimColor).toBe(true)
+    expect(metadata?.props.color).toBeUndefined()
+    expect((await ui.find({ key: 'done' }))?.text).toContain('— tok')
+    await ui.unmount()
+  }
+})
+
 test('tabs, bounded widgets, sparkline spacing, timeline intervals and surface icons', async ($, on) => {
   mock.store(on)
   on('session.id', () => ({ value: 'test-session' }))

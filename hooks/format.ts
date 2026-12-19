@@ -45,11 +45,13 @@ export const appearance = (r: Row, now: number, desktop = false) => {
   if (working(r)) return style('…', '⏳', r.waiting_on && age != null && age > SLOW_AFTER[r.waiting_on] ? 'warning' : 'claude', r.state)
   return r.state === 'done' ? style('✓', '✅', 'success', 'Completed') : style('?', '❓', 'warning', r.state)
 }
-export const waiting = (r: Row, now: number) =>
-  r.state === 'running'
-    ? `${r.current ? `running ${r.current}` : r.waiting_on ? `waiting on ${r.waiting_on}` : 'Activity unavailable'}` +
-      ` · ${r.current_since == null ? '—' : elapsed(now - r.current_since)}`
-    : ''
+export const waiting = (r: Row, now: number) => {
+  if (r.state !== 'running') return ''
+  if (!r.current && !r.waiting_on)
+    return 'thinking' + (r.last_activity_at == null ? '' : ` · last activity ${elapsed(now - r.last_activity_at)} ago`)
+  return (r.current ? `running ${r.current}` : `waiting on ${r.waiting_on}`) +
+    (r.current_since == null ? '' : ` · ${elapsed(now - r.current_since)}`)
+}
 export const totalTokens = (r: Row) => (r.tokens.in == null && r.tokens.out == null ? null : (r.tokens.in ?? 0) + (r.tokens.out ?? 0))
 export const shownTokens = (rows: Row[]) => {
   if (!rows.some((r) => totalTokens(r) != null)) return '—'
@@ -75,7 +77,7 @@ export const rowDetail = (r: Row, now: number) => {
   const metadata = [
     r.harness ?? '?',
     r.actual_model || r.model || 'default',
-    `${compact(totalTokens(r))} tok`,
+    r.state === 'running' && totalTokens(r) == null ? '' : `${compact(totalTokens(r))} tok`,
     failed ? `${failed} failed cmds` : ''
   ]
     .filter(Boolean)
