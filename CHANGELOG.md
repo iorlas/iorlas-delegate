@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.170.0 - 2026-12-19
+
+- Delegate pane 4b: thinking wording, no bare dash segments on running rows
+
 ## 0.169.0 - 2026-12-19
 
 - Delegate pane 4: limits in the feed, pace-coloured limit ring from existing Codex quota
