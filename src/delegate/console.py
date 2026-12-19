@@ -15,8 +15,7 @@ from typing import cast
 from any_agent import RolloutTurn
 from any_agent.activity import decode
 
-from . import console_lanes, evidence, harnesses, quota, verification
-from .feed import row as session_row
+from . import console_lanes, evidence, feed, harnesses, quota, verification
 from .jsonl import complete_records
 from .launcher import launcher_name
 from .records import ActivitySummary, ConsoleRow, Counts, CurrentActivity, HistoryPage, Overview, Spend, SpendGroup, SpendRow, wire_session
@@ -62,9 +61,9 @@ def activity(path: Path, after: int = 0) -> tuple[list[Record], int]:
 
 
 @lru_cache(maxsize=1024)
-def activity_summary(path: Path, signature: tuple[int, int]) -> ActivitySummary:
+def activity_summary(path: Path, signature: tuple[int, int], *, tail_bytes: int | None = None) -> ActivitySummary:
     """Only a compact summary is retained, keyed by activity mtime and size, rather than every session's full log."""
-    records, _ = complete_records(path)
+    records, _ = complete_records(path, tail_bytes=tail_bytes)
     items = [item for _, item in records]
     latest = {item["id"]: item for item in items if item.get("k") in ("command", "tool") and item.get("id")}
     running = [item for item in latest.values() if item.get("s") == "running"]
@@ -285,7 +284,7 @@ class Data:
     def row(self, raw: Session) -> ConsoleRow:
         summary = self.summary(raw)
         flat = wire_session(raw)
-        shared = session_row(raw, time.time())
+        shared = feed.row(raw, time.time())
         tokens = raw["usage"].get("tokens") or {}
         shown = {k: tokens.get(k) for k in ("in", "cached", "out", "reasoning") if k != "reasoning" or "reasoning" in tokens}
         title = raw["identity"].get("title") or self.brief(raw, 60)

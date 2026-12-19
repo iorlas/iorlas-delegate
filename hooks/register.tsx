@@ -1,18 +1,15 @@
 import { atom, read, update } from 'claude-code'
 import type { Register, Timer } from 'claude-code'
 import type { Feed, Row, View } from '../types'
-import { compact, cost, elapsed, relative, timestamp, tokens } from './format'
+import { appearance, compact, cost, counts, elapsed, relative, timestamp, tokens, working } from './format'
 
 const PANE = 'delegate'
-const feed = atom({ plugin: 'iorlas-delegate', key: 'feed' } as const, { snapshot: null, error: false } as Feed, { shape: 'feed-2' })
+const feed = atom({ plugin: 'iorlas-delegate', key: 'feed' } as const, { snapshot: null, error: false, tick: 0 } as Feed, { shape: 'feed-3' })
 const view = atom({ plugin: 'iorlas-delegate', key: 'view' } as const,
   { groups: {}, older: {}, selected: null } as View, { shape: 'view-1' })
 const groupKey = (r: Row) => JSON.stringify([r.host, r.parent_id ?? r.owner_label])
-const sections = ['ACTIVE', 'NEEDS ATTENTION', 'RECENT'] as const
-const appearance = (r: Row) => r.failed ? { glyph: '✕', color: 'error' as const } :
-  r.issues ? { glyph: '!', color: 'warning' as const } : r.state === 'done' ? { glyph: '✓', color: 'success' as const } :
-  r.state === 'queued' || r.state === 'launching' ? { glyph: '◌', color: 'warning' as const } :
-  { glyph: '●', color: r.section === 'ACTIVE' ? 'claude' as const : 'warning' as const }
+const tick = atom({ plugin: 'iorlas-delegate', key: 'tick' } as const, 0)
+const sections = [['NEEDS ATTENTION', 'NEEDS YOU'], ['ACTIVE', 'WORKING'], ['RECENT', 'COMPLETED']] as const
 
 export const register: Register = on => {
   let timer: Timer | undefined
@@ -31,12 +28,21 @@ export const register: Register = on => {
         if (result.exitCode || result.isStdoutTruncated) throw Error('snapshot unavailable')
         const snapshot = JSON.parse(result.stdout)
         if (snapshot.type !== 'snapshot' || !Array.isArray(snapshot.rows) || !Array.isArray(snapshot.corrupt)) throw Error('invalid snapshot')
-        if (current === generation) await update($, feed, () => ({ snapshot, error: false }))
+        if (current === generation) {
+          const sampledTick = await $.clock.now() / 1000
+          await update($, feed, () => ({ snapshot, error: false, tick: sampledTick }))
+        }
       } catch {
         if (current === generation) await update($, feed, old => ({ ...old, error: true }))
       } finally { busy = false }
     }
-    timer = $.clock.every(3000, refresh)
+    let seconds = 0
+    timer = $.clock.every(1000, async () => {
+      const currentTime = await $.clock.now() / 1000
+      if (current !== generation) return
+      await update($, tick, () => currentTime)
+      if (++seconds % 3 === 0) await refresh()
+    })
     await refresh()
     return opened
   })
@@ -58,7 +64,9 @@ export const register: Register = on => {
   })
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
-    const { snapshot: snap, error } = await read($, feed)
+    const { snapshot: snap, error, tick: sampledTick } = await read($, feed)
+    const frame = await read($, tick)
+    const now = (snap?.now ?? 0) + Math.max(0, frame - sampledTick)
     const state = await read($, view)
     const rows = snap?.rows ?? []
     const groups = new Map<string, Row[]>()
@@ -71,23 +79,24 @@ export const register: Register = on => {
     const worker = e.props.bodyColumns >= 78
     const time = e.props.bodyColumns >= 44
     const renderRow = (r: Row) => {
-      const style = appearance(r)
+      const style = appearance(r, now, Math.floor(frame))
       const selected = state.selected === r.session_id
       return <Box flexDirection="column">
         <Button key={r.session_id} plain onPress={() => select(r.session_id)}><Box flexDirection="column">
           <Box flexDirection="row" gap={1}>
             <Box flexGrow={1} flexShrink={1} minWidth={0}><Text wrap="truncate-end" maxLines={1} weight={selected ? 'semibold' : 'regular'}>{selected ? '▾ ' : ''}{r.title || r.session_id.slice(0, 8)}</Text></Box>
-            <Box width={16} flexShrink={0}><Text color={style.color}>{style.glyph} {r.issues ? 'done · issues' : r.state}</Text></Box>
+            <Box width={20} flexShrink={0}><Text color={style.color} wrap="truncate-end" maxLines={1}>{style.glyph} {style.label}</Text></Box>
             {worker && <Box width={22} flexShrink={0}><Text dimColor wrap="truncate-end" maxLines={1}>{r.harness ?? '?'} / {r.actual_model || r.model || 'default'}</Text></Box>}
-            {time && <Box width={9} flexShrink={0} alignItems="flex-end"><Text dimColor tabular>{r.section === 'ACTIVE' ? r.started_at == null && r.created_at == null ? '—' : elapsed(snap!.now - (r.started_at ?? r.created_at!)) : relative(r.ended_at ?? r.updated_at ?? r.created_at, snap!.now)}</Text></Box>}
+            {time && <Box width={18} flexShrink={0} alignItems="flex-end"><Text color={working(r) ? style.color : undefined} dimColor={!working(r)} tabular>{r.stuck ? `no activity ${r.last_activity_at == null ? '—' : elapsed(now - r.last_activity_at)}` : working(r) ? r.last_activity_at == null ? '—' : elapsed(now - r.last_activity_at) : relative(r.ended_at ?? r.updated_at ?? r.created_at, now)}</Text></Box>}
           </Box>
+          {working(r) && <Text color={style.color} wrap="truncate-end" maxLines={1}>{r.stuck && !time ? `no activity ${r.last_activity_at == null ? '—' : elapsed(now - r.last_activity_at)}` : r.current || (r.waiting_on ? `Waiting on ${r.waiting_on}` : 'Activity unavailable')}</Text>}
           <Text dimColor tabular wrap="truncate-end" maxLines={1}>{tokens(r.tokens)} · {cost(r.cost_usd)}</Text>
         </Box></Button>
         {selected && <Box flexDirection="column" borderStyle="round" borderColor={style.color} padding={1}>
           <Text color={style.color}>{style.glyph} {r.state} · {r.harness ?? '—'} / {r.actual_model || r.model || 'default'}</Text>
           <Text dimColor>Requested alias: {r.requested || '—'} · ID {r.session_id.slice(0, 8)}</Text>
           <Text tabular>Started {timestamp(r.started_at)} · ended {timestamp(r.ended_at)}</Text>
-          <Text tabular>Duration {r.started_at == null || r.ended_at == null && r.section !== 'ACTIVE' ? '—' : elapsed((r.ended_at ?? snap!.now) - r.started_at)}</Text>
+          <Text tabular>Duration {r.started_at == null || r.ended_at == null && r.section !== 'ACTIVE' ? '—' : elapsed((r.ended_at ?? now) - r.started_at)}</Text>
           <Text tabular>{tokens(r.tokens)} · {compact(r.tokens.reasoning)} reasoning{r.usage_incomplete ? ' · incomplete' : ''}</Text>
           <Text tabular>Cost {cost(r.cost_usd)} · {r.cost_source}</Text>
           {r.problems.slice(0, 5).map(problem => <Text color="warning">{problem}</Text>)}
@@ -98,28 +107,26 @@ export const register: Register = on => {
       </Box>
     }
     return <Box flexDirection="column" mono gap={1}>
-      <Text weight="semibold">{rows.length} sessions · {rows.filter(r => r.state === 'running').length} running · {rows.filter(r => r.section === 'NEEDS ATTENTION').length} needs you</Text>
+      <Text weight="semibold">{e.surface === 'desktop' ? '🟢 ' : ''}{counts(rows)}</Text>
+      {time && <Text dimColor>TIME · working: since activity · others: age</Text>}
       {error && <Text color="error">Updates unavailable · retrying every 3s</Text>}
       {!snap && !error && <Text dimColor>Loading Delegate sessions…</Text>}
       {snap?.rows.length === 0 && <Text dimColor>No Delegate sessions yet.</Text>}
       {!!snap?.corrupt.length && <Text dimColor>{snap.corrupt.length} session records could not be read</Text>}
       {[...groups].map(([key, members]) => {
-        const running = members.filter(r => r.state === 'running').length
-        const failed = members.filter(r => r.failed).length
-        const done = members.filter(r => r.state === 'done').length
         const open = state.groups[key] ?? members.some(r => r.state === 'running' || r.failed)
         return <Box flexDirection="column">
           <Button key={`group:${key}`} plain onPress={() => update($, view, old => ({ ...old, groups: { ...old.groups, [key]: !open } }))}>
-            <Text weight="semibold" wrap="truncate-end" maxLines={1}>{open ? '▾' : '▸'} {members[0]!.owner_label || 'Unknown owner'} · {running} running · {failed} failed · {done} done</Text>
+            <Text weight="semibold" wrap="truncate-end" maxLines={1}>{open ? '▾' : '▸'} {members[0]!.owner_label || 'Unknown owner'} · {counts(members)}</Text>
           </Button>
-          {sections.map(section => {
+          {sections.map(([section, label]) => {
             const all = members.filter(r => r.section === section).sort((a, b) =>
               (section === 'ACTIVE' ? (a.created_at ?? 0) - (b.created_at ?? 0) :
                 (b.ended_at ?? b.updated_at ?? b.created_at ?? 0) - (a.ended_at ?? a.updated_at ?? a.created_at ?? 0)) || a.session_id.localeCompare(b.session_id))
-            const visible = all.filter((r, i) => r.failed || open && (section !== 'RECENT' || state.older[key] || i < 5))
+            const visible = all.filter((r, i) => r.failed || r.section === 'NEEDS ATTENTION' || open && (section !== 'RECENT' || state.older[key] || i < 5))
             const hidden = all.length - visible.length
             return visible.length > 0 && <Box flexDirection="column">
-              <Text dimColor>{section} · {all.length}</Text>
+              <Text dimColor>{label} · {all.length}</Text>
               {visible.map(renderRow)}
               {open && section === 'RECENT' && hidden > 0 && <Button key={`older:${key}`} plain label={`+${hidden} older`} onPress={() => update($, view, old => ({ ...old, older: { ...old.older, [key]: true } }))} />}
             </Box>
