@@ -274,6 +274,12 @@ See [integration details](docs/dev/integrations.md) for readiness, attempt recor
 ### Claude pane
 
 Run `/delegate-pane` in Claude to open the read-only, all-owner session table (automatic in Desktop).
+Sessions are grouped by parent. Click a group to fold it, or a row to inspect its recorded details;
+Tab then Enter works too. Failed rows stay visible, and “+N older” reveals history beyond the newest five.
+Times, tokens and reported costs are compact; unknown observations show “—”.
 It refreshes every three seconds; failed refreshes retain the last table.
+Arrow keys scroll rather than select rows. Close details by clicking again or using Close details;
+Esc also closes details in the terminal (Desktop does not expose that key hook).
+Run native pane/formatter tests with `uv run --locked python dev/check_pane.py` (requires Claude Code).
 The installed plugin also provides `/bin/sh /path/to/plugin/launch.sh feed snapshot`: one compact JSON object,
 all retained sessions, no answer bodies. The MCP tool list is unchanged.

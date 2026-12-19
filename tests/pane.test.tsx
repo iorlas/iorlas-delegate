@@ -13,7 +13,7 @@ test('snapshot table on desktop and terminal; refresh, error, session end', asyn
   on('process.run', (_, e) => {
     calls++
     expect(e.argv.slice(-2)).toEqual(['feed', 'snapshot'])
-    return { value: { exitCode: fail ? 1 : 0, stdout: JSON.stringify({ type: 'snapshot', now: 1800000000, corrupt: [{}], rows: ['running', 'done', 'failed'].map((state, n) => ({ session_id: `s${n}`, state, title: `Task ${state}`, harness: 'codex', model: 'sol', created_at: 1799999900, problems: [], verification_text: '' })) }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    return { value: { exitCode: fail ? 1 : 0, stdout: JSON.stringify({ type: 'snapshot', now: 1800000000, corrupt: [{}], rows: ['running', 'done', 'failed'].map((state, n) => ({ session_id: `s${n}`, parent_id: 'parent', host: 'Claude', owner_label: 'Console review', section: state === 'running' ? 'ACTIVE' : state === 'failed' ? 'NEEDS ATTENTION' : 'RECENT', failed: state === 'failed', issues: false, tokens: { in: 84000, cached: 3100000, out: 6600, reasoning: null }, cost_usd: null, state, title: `Task ${state}`, harness: 'codex', model: 'sol', created_at: 1799999900, problems: [], verification_text: '' })) }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   for (const surface of ['desktop', 'terminal'] as const) {
@@ -29,4 +29,87 @@ test('snapshot table on desktop and terminal; refresh, error, session end', asyn
   const stopped = calls
   await clock.advance(6000)
   expect(calls).toBe(stopped)
+})
+
+test('parent groups, calm history, pinned failures, accordion and narrow columns', async ($, on) => {
+  const clock = mock.clock(on)
+  const now = 1800000000
+  const row = (session_id: string, parent_id: string, state = 'done', extra = {}) => ({
+    session_id, parent_id, host: 'Claude', owner_label: parent_id === 'review' ? 'Console review' : 'Archive',
+    title: `Task ${session_id}`, state, section: state === 'running' ? 'ACTIVE' : state === 'failed' ? 'NEEDS ATTENTION' : 'RECENT',
+    failed: state === 'failed', issues: false, harness: 'codex', model: 'sol', actual_model: 'observed', requested: 'alias',
+    created_at: now - 200, started_at: now - 100, ended_at: now - 10, updated_at: now - 10,
+    tokens: { in: 84000, cached: 3100000, out: 6600, reasoning: 1000 }, cost_usd: 0.04, cost_source: 'harness',
+    problems: [], verification_text: 'recorded acceptance', ...extra,
+  })
+  const rows = [row('run-full-id', 'review', 'running'), row('fail-full-id', 'review', 'failed'),
+    row('old-fail', 'review', 'failed', { section: 'RECENT', ended_at: now - 90000 }),
+    row('old-issues', 'archive', 'done', { issues: true, problems: ['recorded issue'], ended_at: now - 90000 }),
+    row('queued', 'waiting', 'queued', { section: 'ACTIVE', owner_label: 'Waiting' }),
+    ...Array.from({ length: 8 }, (_, i) => row(`done${i}`, 'review', 'done', { ended_at: now - i }))]
+  let calls = 0
+  on('command.register', () => ({ value: { command: 'delegate-pane' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.close', () => ({ value: undefined }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('process.hookEnv', () => ({ value: {} }))
+  on('process.run', () => {
+    calls++
+    return { value: { exitCode: 0, stdout: JSON.stringify({ type: 'snapshot', now, rows, corrupt: [] }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  for (const surface of ['desktop', 'terminal'] as const) {
+    const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface, props: { title: 'Delegate', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} } })
+    const review = 'group:["Claude","review"]'
+    const archive = 'group:["Claude","archive"]'
+    expect((await ui.find({ key: review }))?.text).toContain('▾ Console review · 1 running · 2 failed · 8 done')
+    expect((await ui.find({ key: archive }))?.text).toContain('▸ Archive')
+    expect((await ui.find({ type: 'Text', text: /13 sessions/ }))?.text).toBe('13 sessions · 1 running · 1 needs you')
+    expect((await ui.find({ key: 'group:["Claude","waiting"]' }))?.text).toContain('▸ Waiting')
+    expect(await ui.find({ key: 'queued' })).toBeUndefined()
+    expect(await ui.find({ key: 'old-issues' })).toBeUndefined()
+    expect(await ui.find({ key: 'done4' })).toBeDefined()
+    expect(!!(await ui.find({ key: 'done5' }))).toBe(surface === 'terminal')
+    expect(await ui.find({ key: 'old-fail' })).toBeDefined()
+    if (surface === 'desktop') expect((await ui.find({ key: 'older:["Claude","review"]' }))?.text).toBe('+3 older')
+    await ui.press({ key: review })
+    expect(await ui.find({ key: 'run-full-id' })).toBeUndefined()
+    expect(await ui.find({ key: 'fail-full-id' })).toBeDefined()
+    expect(await ui.find({ key: 'old-fail' })).toBeDefined()
+    await ui.press({ key: review })
+    if (surface === 'desktop') await ui.press({ key: 'older:["Claude","review"]' })
+    expect(await ui.find({ key: 'done7' })).toBeDefined()
+    expect(await ui.find({ key: 'older:["Claude","review"]' })).toBeUndefined()
+    await ui.press({ key: 'run-full-id' })
+    expect((await ui.find({ type: 'Text', text: /Requested alias/ }))?.text).toContain('alias')
+    expect((await ui.find({ type: 'Text', text: /Cost \$0.04/ }))?.text).toContain('harness')
+    expect((await ui.find({ type: 'Text', text: /reasoning/ }))?.text).toContain('1k reasoning')
+    expect((await ui.find({ type: 'Text', text: /Started / }))?.text).toContain('ended')
+    expect((await ui.find({ type: 'Text', text: /Verification:/ }))?.text).toContain('recorded acceptance')
+    await clock.advance(3000)
+    expect(await ui.find({ key: 'close:run-full-id' })).toBeDefined()
+    await ui.press({ key: 'fail-full-id' })
+    expect(await ui.find({ key: 'close:run-full-id' })).toBeUndefined()
+    expect(await ui.find({ key: 'close:fail-full-id' })).toBeDefined()
+    await ui.press({ key: 'fail-full-id' })
+    expect(await ui.find({ type: 'Text', text: /Requested alias/ })).toBeUndefined()
+    await ui.press({ key: archive })
+    expect(await ui.find({ key: 'old-issues' })).toBeDefined()
+    expect((await ui.findAll({ type: 'Text', text: /NEEDS ATTENTION/ }))).toHaveLength(1)
+    await ui.press({ key: 'old-issues' })
+    expect((await ui.find({ type: 'Text', text: 'recorded issue' }))?.text).toBe('recorded issue')
+    await ui.press({ key: 'close:old-issues' })
+    await ui.press({ key: archive })
+    // Restore history for the next attached surface; atoms are session scoped.
+    await ui.unmount()
+  }
+  for (const width of [100, 60, 30]) {
+    const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface: 'desktop', props: { title: 'Delegate', isFocused: false, bodyColumns: width, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} } })
+    expect(!!(await ui.find({ type: 'Text', text: 'codex / observed' }))).toBe(width >= 78)
+    expect(!!(await ui.find({ type: 'Text', text: '1m' }))).toBe(width >= 44)
+    expect(await ui.find({ type: 'Text', text: 'Task run-full-id' })).toBeDefined()
+    await ui.unmount()
+  }
+  // Inspecting never launches detail commands or acknowledges results.
+  expect(calls).toBe(3)
 })
