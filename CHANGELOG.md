@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.164.0 - 2026-12-19
+
+- Delegate pane slice 2b: live timers, waiting-on, stuck, Claude Code group names
+
 ## 0.163.0 - 2026-12-19
 
 - Delegate pane slice 2: grouped sessions, humanized numbers and times, inline details
