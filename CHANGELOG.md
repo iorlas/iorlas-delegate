@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.163.0 - 2026-12-19
+
+- Delegate pane slice 2: grouped sessions, humanized numbers and times, inline details
+
 ## 0.162.0 - 2026-12-19
 
 - Delegate pane slice 1: feed snapshot command and Claude desktop mod table
