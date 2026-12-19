@@ -276,9 +276,16 @@ See [integration details](docs/dev/integrations.md) for readiness, attempt recor
 Run `/delegate-pane` in Claude to open the read-only, all-owner session table (automatic in Desktop).
 Sessions are grouped by parent. Click a group to fold it, or a row to inspect its recorded details;
 Tab then Enter works too. Failed rows stay visible, and “+N older” reveals history beyond the newest five.
-Needs you comes first, then Working and Completed. The header counts each group.
-Working rows show a command/tool name and time since activity, ticking locally every second; other times show age.
-Model waits over 10s and command/tool waits over 60s turn amber; stuck workers show red “no activity”.
+Needs you comes first, then Working and Completed. Each group header shows its counts.
+Desktop shows Working / Need you / Tokens widgets and a six-hour session-start sparkline.
+Tokens are input + output for the shown set (all retained rows, including folded history); “+” marks incomplete observations.
+No limit ring is shown: quota is not included in this snapshot feed.
+Sessions / Timeline switches between native rows and up to eight observed intervals (running first), with hover details on Desktop.
+Timeline omits rows without observed start/end times; the terminal uses text intervals.
+Rows show a status icon, task, elapsed duration or completion age, harness/model and tokens.
+Running rows show a command/tool name and time since that command started, ticking locally every second.
+Retry/fallback badges appear when more than one attempt is recorded; expanded details show the attempt count.
+Model waits over 10s and command/tool waits over 60s turn amber; workers with ten minutes of inactivity show red “stuck · no activity”.
 Current activity logs cannot identify model waits; these stay unknown. Tokens and reported costs are compact; missing observations show “—”.
 It refreshes every three seconds; failed refreshes retain the last table.
 Arrow keys scroll rather than select rows. Close details by clicking again or using Close details;

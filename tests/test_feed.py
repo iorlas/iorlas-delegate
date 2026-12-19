@@ -68,7 +68,8 @@ class Feed(unittest.TestCase):
         keys = (
             "session_id parent_id host owner_label title state phase harness model actual_model requested "
             "created_at started_at ended_at updated_at stop_requested delivered stuck resumable tokens "
-            "usage_incomplete cost_usd cost_source problems verification_text section failed issues last_activity_at waiting_on current"
+            "usage_incomplete cost_usd cost_source problems verification_text section failed issues "
+            "last_activity_at waiting_on current current_since attempts"
         )
         self.assertEqual(set(row), set(keys.split()))
         self.assertEqual([r["state"] for r in snap["rows"][-3:]], ["done", "failed", "running"])
@@ -133,6 +134,8 @@ class Feed(unittest.TestCase):
         missing = feed.row(raw, now)
         self.assertIsNone(missing["waiting_on"])
         self.assertIsNone(missing["current"])
+        self.assertIsNone(missing["current_since"])
+        self.assertEqual(missing["attempts"], 0)
         self.assertEqual(missing["last_activity_at"], now - 900)
         self.assertTrue(missing["stuck"])
         self.assertEqual(missing["section"], "NEEDS ATTENTION")
@@ -154,6 +157,7 @@ class Feed(unittest.TestCase):
                 result = feed.row(raw, now)
                 self.assertEqual(result["last_activity_at"], now - 20)
                 self.assertEqual(result["waiting_on"], wait)
+                self.assertEqual(result["current_since"], now - 20 if wait else None)
                 self.assertNotIn("synthetic", json.dumps(result))
                 self.assertNotIn("\n", str(result["current"] or ""))
                 self.assertLessEqual(len(str(result["current"] or "")), 120)
@@ -164,3 +168,38 @@ class Feed(unittest.TestCase):
         raw["liveness"]["state"] = "done"
         with patch("delegate.console.activity_summary", side_effect=AssertionError("history log read")):
             self.assertNotIn("waiting_on", feed.row(raw, now))
+
+    def test_command_start_survives_later_activity_and_attempts(self):
+        directory = Registry("activity").path("start")
+        directory.mkdir(parents=True)
+        raw = session_record(
+            session_dir=str(directory),
+            parent_id="activity",
+            state="running",
+            started_at=100,
+            harness="codex",
+            attempts=[session_record(state="failed"), session_record(state="done")],
+        )
+        path = directory / "activity.jsonl"
+        path.write_text(
+            "\n".join(
+                json.dumps(event)
+                for event in [
+                    {"k": "command", "s": "running", "id": "a", "at": 110, "t": "pytest tests/"},
+                    {"k": "message", "at": 190, "t": "working"},
+                ]
+            )
+            + "\n"
+        )
+        result = feed.row(raw, 200)
+        self.assertEqual(result["current_since"], 110)
+        self.assertEqual(result["last_activity_at"], 190)
+        self.assertEqual(result["attempts"], 2)
+        path.write_text(path.read_text() + json.dumps({"k": "command", "s": "done", "id": "a", "at": 110, "d": 90000}) + "\n")
+        self.assertIsNone(feed.row(raw, 201)["current_since"])
+        path.write_text(json.dumps({"k": "tool", "s": "running", "id": "b", "n": "read_file"}) + "\n")
+        self.assertIsNone(feed.row(raw, 201)["current_since"])
+        for state in ("queued", "done", "failed"):
+            raw["liveness"]["state"] = state
+            with patch("delegate.console.activity_summary", side_effect=AssertionError("inactive log read")):
+                self.assertNotIn("current_since", feed.row(raw, 201))

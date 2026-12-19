@@ -64,7 +64,7 @@ test('parent groups, calm history, pinned failures, accordion and narrow columns
     const archive = 'group:["Claude","archive"]'
     expect((await ui.find({ key: review }))?.text).toContain('▾ Console review · 1 need you · 1 working · 9 done')
     expect((await ui.find({ key: archive }))?.text).toContain('▸ Archive')
-    expect((await ui.find({ type: 'Text', text: /1 need you · 2 working · 10 done/ }))?.text).toContain('1 need you · 2 working · 10 done')
+    expect(await ui.find(surface === 'desktop' ? { type: 'Svg' } : { type: 'Text', text: /1 need you · 2 working · 10 done/ })).toBeDefined()
     expect((await ui.find({ key: 'group:["Claude","waiting"]' }))?.text).toContain('▸ Waiting')
     expect(await ui.find({ key: 'queued' })).toBeUndefined()
     expect(await ui.find({ key: 'old-issues' })).toBeUndefined()
@@ -105,8 +105,8 @@ test('parent groups, calm history, pinned failures, accordion and narrow columns
   }
   for (const width of [100, 60, 30]) {
     const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface: 'desktop', props: { title: 'Delegate', isFocused: false, bodyColumns: width, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} } })
-    expect(!!(await ui.find({ type: 'Text', text: 'codex / observed' }))).toBe(width >= 78)
-    expect(!!(await ui.find({ type: 'Text', text: '1m' }))).toBe(width >= 44)
+    expect(await ui.find({ type: 'Text', text: /codex \/ observed/ })).toBeDefined()
+    expect(!!(await ui.find({ type: 'Text', text: '1m' }))).toBe(true)
     expect(await ui.find({ type: 'Text', text: 'Task run-full-id' })).toBeDefined()
     await ui.unmount()
   }
@@ -115,7 +115,7 @@ test('parent groups, calm history, pinned failures, accordion and narrow columns
 })
 
 
-test('local activity clock, wait colours, spinner and session cancellation', async ($, on) => {
+test('local command clock, wait colours and session cancellation', async ($, on) => {
   const clock = mock.clock(on)
   const now = 1800000000
   let calls = 0
@@ -131,25 +131,113 @@ test('local activity clock, wait colours, spinner and session cancellation', asy
       ['model', 'command', 'tool', 'stuck'].map((kind, i) => ({ session_id: kind, parent_id: 'p', host: 'Claude',
         owner_label: 'Live', title: kind, state: 'running', section: i === 3 ? 'NEEDS ATTENTION' : 'ACTIVE',
         stuck: i === 3, waiting_on: kind === 'stuck' ? null : kind, last_activity_at: now - [10, 60, 61, 720][i],
-        current: `current ${kind}`, tokens: {}, problems: [] })) }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+        current_since: now - [10, 60, 61, 720][i], current: `current ${kind}`, tokens: {}, problems: [] })) }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface: 'terminal',
     props: { title: 'Delegate', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} } })
-  expect((await ui.find({ type: 'Text', text: '1 need you · 3 working · 0 done' }))?.text).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /1 need you · 3 working · 0 done/ }))?.text).toBeDefined()
   for (const label of ['NEEDS YOU · 1', 'WORKING · 3']) expect(await ui.find({ type: 'Text', text: label })).toBeDefined()
-  expect((await ui.find({ type: 'Text', text: '⠋ Working · model' }))?.props.color).toBe('claude')
-  expect((await ui.find({ type: 'Text', text: '⠋ Working · tool' }))?.props.color).toBe('warning')
-  expect((await ui.find({ type: 'Text', text: '⚠ stuck' }))?.props.color).toBe('error')
-  expect((await ui.find({ type: 'Text', text: 'no activity 12m' }))?.props.color).toBe('error')
+  expect((await ui.find({ type: 'Text', text: /running current model · 10s/ }))?.props.color).toBe('claude')
+  expect((await ui.find({ type: 'Text', text: /running current tool · 1m/ }))?.props.color).toBe('warning')
+  expect((await ui.find({ type: 'Text', text: '!' }))?.props.color).toBe('error')
+  expect((await ui.find({ type: 'Text', text: /stuck · no activity 12m/ }))?.props.color).toBe('error')
   await clock.advance(1000)
   expect(calls).toBe(1)
-  expect((await ui.find({ type: 'Text', text: '⠙ Working · model' }))?.props.color).toBe('warning')
-  expect((await ui.find({ type: 'Text', text: '⠙ Working · command' }))?.props.color).toBe('warning')
-  expect(await ui.find({ type: 'Text', text: '11s' })).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /running current model · 11s/ }))?.props.color).toBe('warning')
+  expect((await ui.find({ type: 'Text', text: /running current command · 1m/ }))?.props.color).toBe('warning')
+  expect(await ui.find({ type: 'Text', text: /running current model · 11s/ })).toBeDefined()
   await $.session.end({ reason: 'clear', sessionId: 'test-session', resume: { id: 'test-session' } })
   await clock.advance(6000)
   expect(calls).toBe(1)
-  expect(await ui.find({ type: 'Text', text: '⠙ Working · model' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /running current model · 11s/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('tabs, bounded widgets, sparkline spacing, timeline intervals and surface icons', async ($, on) => {
+  const clock = mock.clock(on)
+  const now = 1800000000
+  const states = ['running', 'done', 'failed', 'running', 'stopped', 'queued', 'unknown', 'done', 'done', 'done']
+  const rows = states.map((state, i) => ({
+    session_id: `lane${i}`, parent_id: 'p', host: 'Claude', owner_label: 'Fleet', title: `Lane ${i} <&`, state,
+    section: state === 'running' ? 'ACTIVE' : state === 'done' ? 'RECENT' : 'NEEDS ATTENTION',
+    failed: state === 'failed', stuck: i === 3, attempts: i === 0 ? 2 : 1,
+    started_at: now - (i + 1) * 100, ended_at: state === 'running' ? null : now - 10,
+    current: 'pytest tests/', current_since: now - 1200, waiting_on: 'command',
+    tokens: { in: 100, cached: 10, out: 20 }, problems: [],
+  }))
+  on('command.register', () => ({ value: { command: 'delegate-pane' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('process.hookEnv', () => ({ value: {} }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: JSON.stringify({ type: 'snapshot', now, rows, corrupt: [] }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  for (const surface of ['desktop', 'terminal'] as const) {
+    const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface,
+      props: { title: 'Delegate', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} } })
+    expect((await ui.find({ type: 'Text', text: /^Sessions$/ }))?.props.weight).toBe('semibold')
+    expect((await ui.find({ type: 'Text', text: /^Sessions$/ }))?.props.color).toBe('claude')
+    const glyphs = surface === 'desktop' ? ['⏳ 🔁', '✅', '❌', '⚠️', '⏸', '🕓', '❓'] : ['… ↻', '✓', '×', '!', 'Ⅱ', '◷', '?']
+    const texts = (await ui.findAll({ type: 'Text' })).map(element => element.text)
+    for (const text of glyphs) expect(texts).toContain(text)
+    expect((await ui.find({ type: 'Text', text: /running pytest tests\/ · 20m/ }))?.props.dimColor).toBe(true)
+    if (surface === 'desktop') {
+      const widget = (await ui.find({ type: 'Svg' }))!
+      expect(widget.props.height).toBe(130)
+      const source = String(widget.props.source)
+      expect(source).toContain('Tokens · shown set · in + out')
+      expect(source).not.toContain('sample')
+      const labelY = Number(/y="(\d+)" font-size="12">Session starts/.exec(source)![1])
+      const barsY = [...source.matchAll(/<rect x="[\d.]+" y="([\d.]+)" width="18"/g)].map(m => Number(m[1]))
+      expect(barsY.length).toBe(24)
+      expect(Math.min(...barsY)).toBeGreaterThan(labelY + 10)
+    } else expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+    await ui.press({ key: 'tab:Timeline' })
+    expect(await ui.find({ key: 'lane0' })).toBeUndefined()
+    expect((await ui.find({ type: 'Text', text: /^Timeline$/ }))?.props.weight).toBe('semibold')
+    expect(await ui.find({ type: 'Text', text: '+2 more sessions' })).toBeDefined()
+    for (const drawing of await ui.findAll({ type: 'Svg' })) {
+      expect(Number(drawing.props.height)).toBeLessThanOrEqual(290)
+      expect(Number(drawing.props.width)).toBeLessThanOrEqual(680)
+      expect(drawing.props.isInteractive).toBe(true)
+      expect(drawing.props.source).toContain(`viewBox="0 0 ${drawing.props.width} ${drawing.props.height}"`)
+    }
+    if (surface === 'desktop') {
+      const drawings = await ui.findAll({ type: 'Svg' })
+      expect(drawings.length).toBe(2)
+      const source = String(drawings[1].props.source)
+      expect(source).toContain('&lt;&amp;')
+      expect(source.match(/<g>/g)?.length).toBe(8)
+      expect(source).toContain('<animate')
+      await clock.advance(1000)
+      expect(String((await ui.findAll({ type: 'Svg' }))[1].props.source)).not.toBe(source)
+    }
+    await ui.press({ key: 'tab:Sessions' })
+    expect(await ui.find({ key: 'lane0' })).toBeDefined()
+    await ui.unmount()
+  }
+})
+
+test('section failures draw a safe error line and leave tabs usable', async ($, on) => {
+  const clock = mock.clock(on)
+  let brokenTimeline = false
+  on('command.register', () => ({ value: { command: 'delegate-pane' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('process.hookEnv', () => ({ value: {} }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: JSON.stringify({ type: 'snapshot', now: 1000, corrupt: [], rows: [{
+    session_id: 'broken', parent_id: 'p', state: 'running', section: 'ACTIVE',
+    title: brokenTimeline ? {} : 'Task', tokens: null, started_at: 100,
+  }] }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface: 'desktop',
+    props: { title: 'Delegate', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} } })
+  for (const text of ['Widgets unavailable', 'Sessions unavailable']) expect((await ui.find({ type: 'Text', text }))?.props.color).toBe('error')
+  await ui.press({ key: 'tab:Timeline' })
+  expect(await ui.find({ type: 'Svg' })).toBeDefined()
+  brokenTimeline = true
+  await clock.advance(3000)
+  expect((await ui.find({ type: 'Text', text: 'Timeline unavailable' }))?.props.color).toBe('error')
+  expect(await ui.find({ key: 'tab:Sessions' })).toBeDefined()
   await ui.unmount()
 })
