@@ -22,11 +22,12 @@ import {
 } from './format'
 
 const PANE = 'delegate'
+// Shape is the persisted value contract: mismatches read the initial value, never migrate old snapshots or view state.
 const feed = atom({ plugin: 'iorlas-delegate', key: 'feed' } as const, { snapshot: null, error: false, tick: 0 } as Feed, {
-  shape: 'feed-4'
+  shape: 'feed-5'
 })
 const view = atom({ plugin: 'iorlas-delegate', key: 'view' } as const, { groups: {}, older: {}, selected: null, tab: 'Sessions' } as View, {
-  shape: 'view-2'
+  shape: 'view-3'
 })
 const groupKey = (r: Row) => JSON.stringify([r.host, r.parent_id ?? r.owner_label])
 const tick = atom({ plugin: 'iorlas-delegate', key: 'tick' } as const, 0)
@@ -115,6 +116,8 @@ export const register: Register = (on) => {
     const rows = (snap?.rows ?? []).map((r) =>
       r.section === 'NEEDS ATTENTION' && seen[attentionKey(r)] ? { ...r, section: 'RECENT' as const } : r
     )
+    const quiet = !!snap && rows.length > 0 && !rows.some((r) => working(r) || r.section === 'NEEDS ATTENTION')
+    const finished = rows.reduce<number | null>((last, r) => (r.ended_at == null ? last : Math.max(last ?? r.ended_at, r.ended_at)), null)
     const select = async (id: string) => {
       const row = rows.find((r) => r.session_id === id)
       if (row?.section === 'NEEDS ATTENTION') {
@@ -203,7 +206,10 @@ export const register: Register = (on) => {
             {[...groups].map(([key, members]) => {
               const open =
                 state.groups[key] ??
-                members.some((r) => r.state === 'running' || r.section === 'NEEDS ATTENTION' || r.session_id === state.selected)
+                members.some(
+                  (r) =>
+                    r.parent_id === sessionId || r.state === 'running' || r.section === 'NEEDS ATTENTION' || r.session_id === state.selected
+                )
               return (
                 <Box flexDirection="column">
                   <Button
@@ -313,6 +319,7 @@ export const register: Register = (on) => {
             </Button>
           ))}
         </Box>
+        {quiet && <Text dimColor>All quiet{finished == null ? '' : ` · last session finished ${relative(finished, now)}`}</Text>}
         {error && <Text color="error">Updates unavailable · retrying every 3s</Text>}
         {!snap && !error && <Text dimColor>Loading Delegate sessions…</Text>}
         {snap?.rows.length === 0 && <Text dimColor>No Delegate sessions yet.</Text>}
