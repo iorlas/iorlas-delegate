@@ -485,3 +485,113 @@ test('stored inspections hydrate, all attention kinds move to completed, final r
     await ui.unmount()
   }
 })
+
+test('quiet current-session history opens newest five, other history folds and users can toggle', async ($, on) => {
+  mock.store(on)
+  mock.clock(on)
+  on('session.id', () => ({ value: 'test-session' }))
+  const now = 1800000000
+  const rows = Array.from({ length: 7 }, (_, i) => ({
+    session_id: `quiet${i}`,
+    parent_id: i === 6 ? 'archive' : 'test-session',
+    host: 'Claude',
+    owner_label: 'Archive',
+    title: `Quiet ${i}`,
+    state: 'done',
+    section: 'RECENT',
+    ended_at: now - 60 - i,
+    tokens: {},
+    problems: []
+  }))
+  const snapshot = { type: 'snapshot', now, rows, corrupt: [] }
+  on('state.get', { key: 'feed' }, () => ({
+    value: { value: { shape: 'feed-5', value: { snapshot, error: false, tick: 0 } }, version: 1 }
+  }))
+  for (const surface of ['desktop', 'terminal'] as const) {
+    const ui = await $.ui.mount({
+      plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface,
+      props: { title: 'Delegate', isFocused: true, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} }
+    })
+    const current = 'group:["Claude","test-session"]'
+    const archive = 'group:["Claude","archive"]'
+    expect((await ui.find({ key: current }))?.text).toContain('▾ This session')
+    expect((await ui.find({ key: archive }))?.text).toContain('▸ Archive')
+    for (let i = 0; i < 5; i++) expect(await ui.find({ key: `quiet${i}` })).toBeDefined()
+    expect(!!(await ui.find({ key: 'quiet5' }))).toBe(surface === 'terminal')
+    expect(await ui.find({ key: 'quiet6' })).toBeUndefined()
+    const calm = await ui.find({ type: 'Text', text: 'All quiet · last session finished 1m ago' })
+    expect(calm?.props.dimColor).toBe(true)
+    await ui.press({ key: current })
+    expect(await ui.find({ key: 'quiet0' })).toBeUndefined()
+    await ui.press({ key: current })
+    if (surface === 'desktop') await ui.press({ key: 'older:["Claude","test-session"]' })
+    expect(await ui.find({ key: 'quiet5' })).toBeDefined()
+    await ui.press({ key: current })
+    expect(await ui.find({ key: 'quiet0' })).toBeUndefined()
+    await ui.press({ key: current })
+    await ui.press({ key: archive })
+    await ui.press({ key: 'quiet6' })
+    expect(await ui.find({ key: 'close:quiet6' })).toBeDefined()
+    await ui.press({ key: 'close:quiet6' })
+    await ui.press({ key: archive })
+    await ui.unmount()
+  }
+})
+
+test('quiet summary waits for a nonempty loaded snapshot and zero working and attention', async ($, on) => {
+  mock.store(on)
+  mock.clock(on)
+  on('session.id', () => ({ value: 'test-session' }))
+  let snapshot = null
+  on('state.get', { key: 'feed' }, () => ({
+    value: { value: { shape: 'feed-5', value: { snapshot, error: false, tick: 0 } }, version: 1 }
+  }))
+  const mount = () => $.ui.mount({
+    plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface: 'terminal',
+    props: { title: 'Delegate', isFocused: true, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} }
+  })
+  let ui = await mount()
+  expect(await ui.find({ type: 'Text', text: /Loading Delegate/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /All quiet/ })).toBeUndefined()
+  for (const kind of ['empty', 'running', 'queued', 'launching', 'verifying', 'attention', 'quiet', 'unknown-end']) {
+    const rows = kind === 'empty' ? [] : [{
+      session_id: 'row', parent_id: 'p', title: 'Row', tokens: {}, problems: [],
+      state: ['running', 'queued', 'launching', 'verifying'].includes(kind) ? kind : 'done',
+      section: kind === 'attention' ? 'NEEDS ATTENTION' : kind === 'quiet' || kind === 'unknown-end' ? 'RECENT' : 'ACTIVE',
+      ended_at: kind === 'unknown-end' ? null : 940
+    }]
+    snapshot = { type: 'snapshot', now: 1000, rows, corrupt: [] }
+    await ui.unmount()
+    ui = await mount()
+    expect(!!(await ui.find({ type: 'Text', text: /All quiet/ }))).toBe(kind === 'quiet' || kind === 'unknown-end')
+    if (kind === 'quiet') expect(await ui.find({ type: 'Text', text: 'All quiet · last session finished 1m ago' })).toBeDefined()
+    if (kind === 'unknown-end') expect(await ui.find({ type: 'Text', text: 'All quiet' })).toBeDefined()
+  }
+  await ui.unmount()
+})
+
+test('older feed and view shapes never render their stale snapshot or navigation', async ($, on) => {
+  mock.store(on)
+  mock.clock(on)
+  on('session.id', () => ({ value: 'test-session' }))
+  on('state.get', { key: 'feed' }, () => ({ value: { version: 1, value: {
+    shape: 'feed-4', value: {
+      snapshot: { type: 'snapshot', now: 1000, corrupt: [], rows: [{ session_id: 'stale', title: 'OLD Needs you 15' }] },
+      error: true, tick: 0
+    }
+  } } }))
+  on('state.get', { key: 'view' }, () => ({ value: { version: 1, value: {
+    shape: 'view-2', value: { groups: { stale: false }, older: { stale: true }, selected: 'stale', tab: 'Timeline' }
+  } } }))
+  for (const surface of ['desktop', 'terminal'] as const) {
+    const ui = await $.ui.mount({
+      plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface,
+      props: { title: 'Delegate', isFocused: true, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} }
+    })
+    expect(await ui.find({ type: 'Text', text: /Loading Delegate/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /OLD Needs you 15|Updates unavailable|All quiet/ })).toBeUndefined()
+    expect((await ui.find({ type: 'Text', text: /^Sessions$/ }))?.props.weight).toBe('semibold')
+    expect(await ui.find({ type: 'Text', text: 'Widgets unavailable' })).toBeUndefined()
+    await ui.unmount()
+  }
+})
