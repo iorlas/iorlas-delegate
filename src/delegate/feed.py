@@ -1,9 +1,11 @@
 """Read-only, all-owner pane projection; never expose worker bodies or bindings."""
 
 import time
+from pathlib import Path
 
+from . import console
 from .evidence import verification_text
-from .records import Record, Session, wire_session
+from .records import ActivitySummary, Record, Session, wire_session
 from .registry import Registry, owner_label
 from .stuck import is_stuck
 from .task_status import clean, resumable
@@ -23,16 +25,19 @@ def row(raw: Session, now: float) -> Record:
     issues = state == "done" and bool(problems or "rejected" in verification)
     live = raw["liveness"]
     recent = now - (live.get("ended_at") or live.get("updated_at") or live.get("created_at") or 0) < 86400
+    activity = live_activity(raw) if active else {}
+    stuck = is_stuck(raw, now)
     return {
         **{key: clean(value, 160) if isinstance(value := flat.get(key), str) else value for key in FIELDS.split()},
         "owner_label": clean(owner_label(raw), 80),
-        "section": "ACTIVE" if active else "NEEDS ATTENTION" if (failed or issues) and recent else "RECENT",
+        "section": "NEEDS ATTENTION" if stuck or ((failed or issues) and recent) else "ACTIVE" if active else "RECENT",
         "failed": failed,
         "issues": issues,
         "title": clean(raw["identity"].get("title") or "", 160),
         "stop_requested": bool(raw["liveness"].get("stop_requested")),
         "delivered": bool(raw["liveness"].get("delivered")),
-        "stuck": is_stuck(raw),
+        "stuck": stuck,
+        **activity,
         "resumable": resumable(raw),
         "tokens": {key: raw["usage"].get("tokens", {}).get(key) for key in ("in", "cached", "out", "reasoning")},
         "usage_incomplete": raw["usage"].get("accounting", {}).get("usage_incomplete"),
@@ -40,6 +45,22 @@ def row(raw: Session, now: float) -> Record:
         "cost_source": "harness" if amount is not None else "unknown",
         "problems": [clean(problem, 240) for problem in problems[:5]],
         "verification_text": clean(verification, 240),
+    }
+
+
+def live_activity(raw: Session) -> Record:
+    path = Path(raw["identity"]["session_dir"]) / "activity.jsonl"
+    summary: ActivitySummary
+    try:
+        summary = console.activity_summary(path, console.stamp(path), tail_bytes=65536)
+    except OSError:
+        summary = {}
+    current = summary.get("current")
+    return {
+        "last_activity_at": summary.get("last_activity_at") or raw["liveness"].get("started_at") or raw["liveness"].get("created_at"),
+        "waiting_on": current["kind"] if current else None,
+        # Tool arguments can be worker prompts. Show only their name.
+        "current": clean(current["text"] if current["kind"] == "command" else current["name"], 120) if current else None,
     }
 
 

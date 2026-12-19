@@ -2,6 +2,8 @@
 
 import io
 import json
+import os
+import time
 import unittest
 from unittest.mock import patch
 
@@ -10,12 +12,13 @@ from sessions import session_record
 
 from delegate import feed
 from delegate.__main__ import main
+from delegate.console import activity_summary
 from delegate.registry import Registry
 
 
 class Feed(unittest.TestCase):
     def test_all_owners_shape_publication_redaction_and_no_writes(self):
-        for n in range(559):
+        for n in range(560):
             directory = Registry(f"owner{n % 2}").path(f"s{n:03}")
             directory.mkdir(parents=True)
             raw = session_record(
@@ -60,12 +63,12 @@ class Feed(unittest.TestCase):
         self.assertEqual(text.count("\n"), 1)
         self.assertEqual(set(snap), {"type", "seq", "now", "rows", "corrupt"})
         self.assertEqual(snap["corrupt"], [{"session_id": name, "error": "invalid_record"} for name in ("broken", "invalid")])
-        self.assertEqual([r["session_id"] for r in snap["rows"]], [f"s{n:03}" for n in reversed(range(559))])
+        self.assertEqual([r["session_id"] for r in snap["rows"]], [f"s{n:03}" for n in reversed(range(560))])
         row = snap["rows"][-1]
         keys = (
             "session_id parent_id host owner_label title state phase harness model actual_model requested "
             "created_at started_at ended_at updated_at stop_requested delivered stuck resumable tokens "
-            "usage_incomplete cost_usd cost_source problems verification_text section failed issues"
+            "usage_incomplete cost_usd cost_source problems verification_text section failed issues last_activity_at waiting_on current"
         )
         self.assertEqual(set(row), set(keys.split()))
         self.assertEqual([r["state"] for r in snap["rows"][-3:]], ["done", "failed", "running"])
@@ -98,7 +101,8 @@ class Feed(unittest.TestCase):
                         requested="sol",
                         tokens={"in": 84000, "cached": 80000, "out": 12300, "reasoning": 1000},
                     )
-                    result = feed.row(raw, now)
+                    with patch("delegate.feed.is_stuck", return_value=False):
+                        result = feed.row(raw, now)
                     active = state in {"running", "queued"}
                     self.assertEqual(result["section"], "ACTIVE" if active else "NEEDS ATTENTION" if age < 86400 else "RECENT")
                     self.assertEqual(result["failed"], state in {"failed", "interrupted", "stopped"})
@@ -112,3 +116,51 @@ class Feed(unittest.TestCase):
         with patch("delegate.feed.verification_text", return_value="rejected"):
             self.assertEqual(feed.row(raw, 101)["section"], "NEEDS ATTENTION")
             self.assertEqual(feed.row(raw, 86500)["section"], "RECENT")
+
+    def test_live_waits_tail_cache_stuck_and_missing_log(self):
+        now = time.time()
+        directory = Registry("activity").path("live")
+        directory.mkdir(parents=True)
+        raw = session_record(
+            session_id="live",
+            parent_id="activity",
+            session_dir=str(directory),
+            state="running",
+            harness="codex",
+            created_at=now - 1000,
+            started_at=now - 900,
+        )
+        missing = feed.row(raw, now)
+        self.assertIsNone(missing["waiting_on"])
+        self.assertIsNone(missing["current"])
+        self.assertEqual(missing["last_activity_at"], now - 900)
+        self.assertTrue(missing["stuck"])
+        self.assertEqual(missing["section"], "NEEDS ATTENTION")
+        path = directory / "activity.jsonl"
+
+        for kind, wait in (("think", None), ("command", "command"), ("tool", "tool"), ("message", None)):
+            with self.subTest(kind=kind):
+                event = {
+                    "k": kind,
+                    "s": "running",
+                    "id": "a",
+                    "at": now - 20,
+                    "t": "synthetic body" if kind != "command" else "pytest\n--token=synthetic-value " + "x" * 140,
+                    "n": "read_file",
+                }
+                path.write_text("x" * 70000 + "\n" + json.dumps(event) + "\n")
+                os.utime(path, (now - 20, now - 20))
+                activity_summary.cache_clear()
+                result = feed.row(raw, now)
+                self.assertEqual(result["last_activity_at"], now - 20)
+                self.assertEqual(result["waiting_on"], wait)
+                self.assertNotIn("synthetic", json.dumps(result))
+                self.assertNotIn("\n", str(result["current"] or ""))
+                self.assertLessEqual(len(str(result["current"] or "")), 120)
+                self.assertEqual(result["current"], "read_file" if kind == "tool" else result["current"])
+                hits = activity_summary.cache_info().hits
+                feed.row(raw, now)
+                self.assertEqual(activity_summary.cache_info().hits, hits + 1)
+        raw["liveness"]["state"] = "done"
+        with patch("delegate.console.activity_summary", side_effect=AssertionError("history log read")):
+            self.assertNotIn("waiting_on", feed.row(raw, now))

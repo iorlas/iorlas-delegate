@@ -38,7 +38,7 @@ test('parent groups, calm history, pinned failures, accordion and narrow columns
     session_id, parent_id, host: 'Claude', owner_label: parent_id === 'review' ? 'Console review' : 'Archive',
     title: `Task ${session_id}`, state, section: state === 'running' ? 'ACTIVE' : state === 'failed' ? 'NEEDS ATTENTION' : 'RECENT',
     failed: state === 'failed', issues: false, harness: 'codex', model: 'sol', actual_model: 'observed', requested: 'alias',
-    created_at: now - 200, started_at: now - 100, ended_at: now - 10, updated_at: now - 10,
+    created_at: now - 200, started_at: now - 100, last_activity_at: now - 100, ended_at: now - 10, updated_at: now - 10,
     tokens: { in: 84000, cached: 3100000, out: 6600, reasoning: 1000 }, cost_usd: 0.04, cost_source: 'harness',
     problems: [], verification_text: 'recorded acceptance', ...extra,
   })
@@ -62,9 +62,9 @@ test('parent groups, calm history, pinned failures, accordion and narrow columns
     const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface, props: { title: 'Delegate', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} } })
     const review = 'group:["Claude","review"]'
     const archive = 'group:["Claude","archive"]'
-    expect((await ui.find({ key: review }))?.text).toContain('▾ Console review · 1 running · 2 failed · 8 done')
+    expect((await ui.find({ key: review }))?.text).toContain('▾ Console review · 1 need you · 1 working · 9 done')
     expect((await ui.find({ key: archive }))?.text).toContain('▸ Archive')
-    expect((await ui.find({ type: 'Text', text: /13 sessions/ }))?.text).toBe('13 sessions · 1 running · 1 needs you')
+    expect((await ui.find({ type: 'Text', text: /1 need you · 2 working · 10 done/ }))?.text).toContain('1 need you · 2 working · 10 done')
     expect((await ui.find({ key: 'group:["Claude","waiting"]' }))?.text).toContain('▸ Waiting')
     expect(await ui.find({ key: 'queued' })).toBeUndefined()
     expect(await ui.find({ key: 'old-issues' })).toBeUndefined()
@@ -95,7 +95,7 @@ test('parent groups, calm history, pinned failures, accordion and narrow columns
     expect(await ui.find({ type: 'Text', text: /Requested alias/ })).toBeUndefined()
     await ui.press({ key: archive })
     expect(await ui.find({ key: 'old-issues' })).toBeDefined()
-    expect((await ui.findAll({ type: 'Text', text: /NEEDS ATTENTION/ }))).toHaveLength(1)
+    expect((await ui.findAll({ type: 'Text', text: /NEEDS YOU/ }))).toHaveLength(1)
     await ui.press({ key: 'old-issues' })
     expect((await ui.find({ type: 'Text', text: 'recorded issue' }))?.text).toBe('recorded issue')
     await ui.press({ key: 'close:old-issues' })
@@ -112,4 +112,44 @@ test('parent groups, calm history, pinned failures, accordion and narrow columns
   }
   // Inspecting never launches detail commands or acknowledges results.
   expect(calls).toBe(3)
+})
+
+
+test('local activity clock, wait colours, spinner and session cancellation', async ($, on) => {
+  const clock = mock.clock(on)
+  const now = 1800000000
+  let calls = 0
+  on('command.register', () => ({ value: { command: 'delegate-pane' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.end', () => ({ sessionId: 'test-session' }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.close', () => ({ value: undefined }))
+  on('process.hookEnv', () => ({ value: {} }))
+  on('process.run', () => {
+    calls++
+    return { value: { exitCode: 0, stdout: JSON.stringify({ type: 'snapshot', now, corrupt: [], rows:
+      ['model', 'command', 'tool', 'stuck'].map((kind, i) => ({ session_id: kind, parent_id: 'p', host: 'Claude',
+        owner_label: 'Live', title: kind, state: 'running', section: i === 3 ? 'NEEDS ATTENTION' : 'ACTIVE',
+        stuck: i === 3, waiting_on: kind === 'stuck' ? null : kind, last_activity_at: now - [10, 60, 61, 720][i],
+        current: `current ${kind}`, tokens: {}, problems: [] })) }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface: 'terminal',
+    props: { title: 'Delegate', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} } })
+  expect((await ui.find({ type: 'Text', text: '1 need you · 3 working · 0 done' }))?.text).toBeDefined()
+  for (const label of ['NEEDS YOU · 1', 'WORKING · 3']) expect(await ui.find({ type: 'Text', text: label })).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: '⠋ Working · model' }))?.props.color).toBe('claude')
+  expect((await ui.find({ type: 'Text', text: '⠋ Working · tool' }))?.props.color).toBe('warning')
+  expect((await ui.find({ type: 'Text', text: '⚠ stuck' }))?.props.color).toBe('error')
+  expect((await ui.find({ type: 'Text', text: 'no activity 12m' }))?.props.color).toBe('error')
+  await clock.advance(1000)
+  expect(calls).toBe(1)
+  expect((await ui.find({ type: 'Text', text: '⠙ Working · model' }))?.props.color).toBe('warning')
+  expect((await ui.find({ type: 'Text', text: '⠙ Working · command' }))?.props.color).toBe('warning')
+  expect(await ui.find({ type: 'Text', text: '11s' })).toBeDefined()
+  await $.session.end({ reason: 'clear', sessionId: 'test-session', resume: { id: 'test-session' } })
+  await clock.advance(6000)
+  expect(calls).toBe(1)
+  expect(await ui.find({ type: 'Text', text: '⠙ Working · model' })).toBeDefined()
+  await ui.unmount()
 })

@@ -276,7 +276,10 @@ See [integration details](docs/dev/integrations.md) for readiness, attempt recor
 Run `/delegate-pane` in Claude to open the read-only, all-owner session table (automatic in Desktop).
 Sessions are grouped by parent. Click a group to fold it, or a row to inspect its recorded details;
 Tab then Enter works too. Failed rows stay visible, and “+N older” reveals history beyond the newest five.
-Times, tokens and reported costs are compact; unknown observations show “—”.
+Needs you comes first, then Working and Completed. The header counts each group.
+Working rows show a command/tool name and time since activity, ticking locally every second; other times show age.
+Model waits over 10s and command/tool waits over 60s turn amber; stuck workers show red “no activity”.
+Current activity logs cannot identify model waits; these stay unknown. Tokens and reported costs are compact; missing observations show “—”.
 It refreshes every three seconds; failed refreshes retain the last table.
 Arrow keys scroll rather than select rows. Close details by clicking again or using Close details;
 Esc also closes details in the terminal (Desktop does not expose that key hook).
