@@ -335,13 +335,13 @@ class MachineRegistry(unittest.TestCase):
         for parent in ("parent_a", "parent_b"):
             registry, directory = self.create(parent)
             registry.finish(directory, session_record(state="done"))
-        command = [sys.executable, "-m", "delegate", "sessions"]
+        command = [sys.executable, "-m", "delegate", "list"]
         run = invoke(subprocess.run, [*command, "--all", "--json"], capture_output=True, text=True, env=dict(os.environ), timeout=HANG_CAP)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual({r["parent_id"] for r in json.loads(run.stdout)}, {"parent_a", "parent_b"})
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
-            self.assertEqual(main(["sessions", "--json"]), 0)
+            self.assertEqual(main(["list", "--json"]), 0)
         self.assertEqual({r["parent_id"] for r in json.loads(output.getvalue())}, {"parent_a"})
 
     def test_cli_stop_survivors_are_visible_and_nonzero(self):

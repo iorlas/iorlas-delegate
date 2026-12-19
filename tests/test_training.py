@@ -223,7 +223,7 @@ class Training(unittest.TestCase):
                 patch("delegate.server.observation", return_value="gone"),
                 patch.object(routing, "select", side_effect=RuntimeError("must retain original binding")),
             ):
-                self.assertEqual(server.resume({"session": directory.name}, [row]), ("resumed", "Resumed"))
+                self.assertEqual(server.run({"session": directory.name}, [row]), ("resumed", "Resumed"))
             resumed = launch.call_args.args[0]
             self.assertEqual((resumed.harness, resumed.model, resumed.lane_name), (request.harness, request.model, request.lane_name))
             self.rule["allow_training"] = False
@@ -234,7 +234,7 @@ class Training(unittest.TestCase):
                 patch.object(server, "launch") as launch,
                 self.assertRaisesRegex(ValueError, "opaque-model.*training unknown"),
             ):
-                server.resume({"session": directory.name}, [row])
+                server.run({"session": directory.name}, [row])
             launch.assert_not_called()
             with self.assertRaisesRegex(ValueError, "training unknown"):
                 projects.admit(resumed, routing.settings()[3])

@@ -16,7 +16,7 @@ Fresh Claude launches format the internal attempt UUID with dashes for the vendo
 Installed, supported, login-ready models qualify; Pi instead admits an exact CLI pin with provider login unverified.
 DeepSeek also requires the exact zero-price model check. Release evidence uses any-agent’s bounded public lookup
 and one-hour cache (including offline misses); it never changes admission.
-`sessions scope=models` groups installed/latest/behind/upgrade advice by CLI, sharing OpenCode profiles. Pinned harnesses show their pin and pinned install command instead of latest/behind advice.
+`list scope=models` groups installed/latest/behind/upgrade advice by CLI, sharing OpenCode profiles. Pinned harnesses show their pin and pinned install command instead of latest/behind advice.
 Attempts and results retain `harness_version` (stream evidence first, readiness fallback) and typed `harness_update` evidence.
 Unsupported-model failures retain the vendor error and report the installed CLI, exact upgrade command and retry advice.
 Readiness is checked again before each launch;
@@ -42,7 +42,7 @@ it does not reroute. Generic OpenCode has an empty model suggestion (native defa
 All shelf sources share the immutable
 `any-agent-v0.40.0` tag: it contains app-dirs 0.3.0, atomic-io 0.5.0, child-env 0.5.0,
 process-lock 0.7.0, stream-proc 0.20.1 and any-shell-policy 0.2.2, keeping workspace dependency sources coherent.
-Any-agent's `run` uses `harness.limits` from `Limits.for_harness`; results, tasks and console retain the hung detail, while sessions lists `hung`.
+Any-agent's `run` uses `harness.limits` from `Limits.for_harness`; results, tasks and console retain the hung detail, while `list` shows `hung`.
 
 ## Project lanes (Stage 1)
 
@@ -223,8 +223,8 @@ after `just release-check`, before release changes; working native CLI logins ar
 
 `server.VERBS` owns the names, required arguments, parameter schemas and byte-stable descriptions.
 Each name selects its same-named `Server` handler; `Server.call` performs shared validation, execution and rendering.
-The CLI projects those schemas through shelf `verb-cli` 0.8.0, adding brief-file input, positional session IDs,
-scope flags and JSON rendering. No MCP host is needed. The former CLI-only `--parent` flag is removed; default scope
+The CLI projects those schemas through shelf `verb-cli` 0.8.0, adding brief-file input, positional IDs for list/stop,
+`run --session ID`, scope flags and JSON rendering. No MCP host is needed. The former CLI-only `--parent` flag is removed; default scope
 uses the detected parent, and `--all` includes every parent. Unresolved stops fail on both surfaces.
 
 `verbs.App` owns a FastMCP transport and generates schemas from annotated signatures; its public API does not offer
@@ -288,7 +288,7 @@ and closes it on completion or cancellation. Each worker is launched through `ho
 lock and execs the harness with the descriptor inherited; a slot is free only when both files are unlocked. Supervisor SIGKILL
 therefore keeps the slot until the last process holding that descriptor exits. Lock files remain as empty coordination points,
 without PID records or stale-lock cleanup.
-While queued, `state=launching` retains the existing `reason` field; sessions, tasks and console expose it.
+While queued, `state=launching` retains the existing `reason` field; `list`, tasks and console expose it.
 The watchdog starts only inside `agent.run`, after acquisition. Waiting never advances the fallback queue.
 Stop marks a queued session for cancellation; its supervisor observes that flag on the next poll and publishes `stopped`.
 No providers configured means no concurrency cap. Ordering is not guaranteed FIFO.
@@ -302,7 +302,7 @@ The JSON console API and Host/Origin-protected loopback page read the same regis
 MCP EOF or termination leaves the detached page listener and each finite supervisor running.
 Stop validates native PID/start/boot identity through stream-proc; unknown identity is never permission to signal.
 A missing result never means success. Strong custody after supervisor SIGKILL remains a shelf limitation.
-Gone workers get up to 60 seconds for a matching supervisor to finalize; when the supervisor is gone too, the registry grace is two seconds. `server.Server.resume` also rejects a matching supervisor or a surviving/unknown harness worker.
+Gone workers get up to 60 seconds for a matching supervisor to finalize; when the supervisor is gone too, the registry grace is two seconds. `server.Server._resume` also rejects a matching supervisor or a surviving/unknown harness worker.
 
 Evidence uses any-agent's `Timeline(output_cap=1500)`: finished command records carry `out` (tail), `out_cut`, and
 `reason`, classified from the full reported output before truncation. Codex supplies combined stdout/stderr as seen by the AI;
@@ -330,7 +330,7 @@ MCP list file metadata follows the session filter described in the [README](../.
 The [README](../../README.md#completion) owns the host workflow.
 The server implements [July 2026 discovery and capability negotiation](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)
 and the [Tasks extension](https://modelcontextprotocol.io/extensions/tasks/overview).
-`run`/`resume` return `resultType: "task"` only with the per-request tasks capability.
+`run` (fresh or with `session`) returns `resultType: "task"` only with the per-request tasks capability.
 `tasks/get` and `tasks/cancel` require that capability on every request; its absence returns -32021
 with `data.requiredCapabilities.extensions` identifying the Tasks extension.
 `tasks/get` projects registry state: queued/running/unknown are working, done is completed,
@@ -348,7 +348,7 @@ The stdio reader dispatches tool calls to eight workers and cancellation to a se
 EOF drains calls for up to 600 seconds, then answers unfinished requests with an internal error.
 `DELEGATE_TRACE=1` logs only sanitized request timing and protocol metadata to stderr.
 
-Terminal `tasks/get` and single-session `sessions` reads durably set `state.json.delivered` after constructing
+Terminal `tasks/get` and single-session `list` reads durably set `state.json.delivered` after constructing
 the result. Task creation, listings, cancellation and console reads never acknowledge results.
 Registry and console rows expose `delivered: bool`; outstanding terminal rows bypass MCP list recency limits.
 Acknowledgement changes neither the result marker nor task timestamps, so repeated polls replay the same result.
@@ -363,7 +363,7 @@ the unbraced variable leaves path expansion to the shell instead of embedding a 
 A changed `transportFingerprint` preventing task rebinding across upgrades remains an unverified hypothesis (delegate-7amd).
 This can only help across upgrades: same-version Reconnect already failed on 0.135.0, so it does not establish a fix for that failure.
 
-`stuck.is_stuck` serves sessions, task status messages and the console JSON `stuck` boolean.
+`stuck.is_stuck` serves `list`, task status messages and the console JSON `stuck` boolean.
 Active sessions qualify after ten minutes without activity, capped at 90% of the harness silence limit
 (first-event limit while launching). Provider queues never qualify. `DELEGATE_STUCK_AFTER_S` overrides
 this diagnostic threshold. Activity-file mtime falls back to start/creation time; long tool calls can appear stuck.

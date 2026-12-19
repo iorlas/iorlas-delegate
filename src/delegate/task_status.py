@@ -185,6 +185,10 @@ def recent(rows: list[Session], all_rows: bool = False) -> tuple[list[Session], 
     return shown, len(rows) - len(shown)
 
 
+def resumable(row: Session) -> bool:
+    return row["liveness"]["state"] in TERMINAL and bool(row["result"].get("vendor_ref"))
+
+
 def session_line(row: Session) -> str:
     row = updated(row, liveness={"state": "stuck" if is_stuck(row) else row["liveness"]["state"]})
     model = row["result"].get("actual_model") or row["launch"]["model"] or "default"
@@ -196,6 +200,7 @@ def session_line(row: Session) -> str:
     problem = reason or next(iter(row["result"].get("problems") or []), "")
     problem = row["liveness"].get("reason") or " ".join(problem.split())[:60]
     text = f"{row['identity']['session_id'][:8]} {row['liveness']['state']} {model} · {title} · {usage}"
+    text += " · resumable" if resumable(row) else ""
     text += f" · sandbox: {row['launch']['sandbox']}" if row["launch"].get("sandbox") else ""
     text += " · " + verification_text(row, short=True) if row["identity"].get("role") == "build" else ""
     text += " · outstanding" if row["liveness"]["state"] in TERMINAL and not row["liveness"].get("delivered") else ""

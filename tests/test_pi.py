@@ -124,7 +124,7 @@ class Pi(unittest.TestCase):
             patch("delegate.harnesses.Adapter.ready", autospec=True, side_effect=ready),
             patch.object(server.web, "start", return_value=""),
         ):
-            result = server.call("sessions", {"scope": "models"})
+            result = server.call("list", {"scope": "models"})
         text = result["content"][0]["text"]
         self.assertIn("pi: open", text)
         self.assertIn("pi = pi/native (explicit only; ready; provider login unverified)", text)

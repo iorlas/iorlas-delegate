@@ -310,7 +310,7 @@ class Evidence(unittest.TestCase):
                 patch.object(server.registry, "list_all", return_value=[*rows, old, other]),
             ):
                 for scope, first, count in (("this", "0", 10), ("all", "other", 47)):
-                    result = server.call("sessions", {"scope": scope})
+                    result = server.call("list", {"scope": scope})
                     text = result["content"][0]["text"]
                     self.assertIn(f"Sessions:\n{first} done", text)
                     if scope == "this":
@@ -319,7 +319,7 @@ class Evidence(unittest.TestCase):
                     self.assertEqual("old done" in text, scope == "all")
                     self.assertEqual(len(result["_meta"]["delegate/files"]), count)
                     self.assertEqual(result["_meta"]["delegate/files"][0]["session"], first)
-                self.assertIn("No sessions\n+1 older; scope=all for more", server.sessions({}, [old])[1])
+                self.assertIn("No sessions\n+1 older; scope=all for more", server.list({}, [old])[1])
 
     def test_list_rows_keep_only_compact_diagnostics(self):
         row = session_record(
@@ -363,7 +363,7 @@ class Evidence(unittest.TestCase):
             patch.object(server.registry, "list", return_value=rows),
             patch.object(server.registry, "list_all", return_value=rows),
         ):
-            result = server.call("sessions", {})
+            result = server.call("list", {})
         self.assertFalse(result["isError"])
         text = result["content"][0]["text"]
         self.assertEqual(text.count("read_only"), 10)

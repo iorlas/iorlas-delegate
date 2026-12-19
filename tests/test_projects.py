@@ -252,13 +252,13 @@ class ProjectRouting(ProjectFixtures):
             patch("delegate.routing.select", side_effect=RuntimeError("must retain model")),
             patch("delegate.server.observation", return_value="gone"),
         ):
-            self.assertEqual(server.resume({"session": directory.name}, [row]), ("resumed", "Resumed"))
+            self.assertEqual(server.run({"session": directory.name}, [row]), ("resumed", "Resumed"))
         resumed = launch.call_args.args[0]
         self.assertEqual((resumed.harness, resumed.model, resumed.lane_name), (request.harness, request.model, ""))
         self.assertEqual((resumed.resume, resumed.fallback), (vendor_ref, ()))
         self.policy({"think": {"tier": ["sonnet"], "escalate": []}})
         with patch.object(server, "launch") as launch, self.assertRaisesRegex(ValueError, "role think refuses model opus"):
-            server.resume({"session": directory.name}, [row])
+            server.run({"session": directory.name}, [row])
         launch.assert_not_called()
         with self.assertRaisesRegex(ValueError, "refuses model opus"):
             projects.admit(resumed, routing.settings()[3])

@@ -32,7 +32,7 @@ reason = "React/TypeScript console built with Vite and tested with Vitest is fro
 claim = "cli"
 where = "src/delegate/__main__.py:54"
 decided_by = "agent"
-reason = "Argparse exposes sessions and stop through python -m delegate, in addition to the stdio MCP entrypoint."
+reason = "Argparse exposes run, list and stop through python -m delegate, in addition to the stdio MCP entrypoint."
 
 [[profile.classified]]
 claim = "stores-data"

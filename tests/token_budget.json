@@ -1,10 +1,10 @@
 {
   "tools": {
     "chars": {
-      "max": 1356
+      "max": 1062
     },
     "tokens_estimate": {
-      "max": 339.0,
+      "max": 265.5,
       "note": "Characters / 4; estimate, not tokenizer tokens."
     }
   }

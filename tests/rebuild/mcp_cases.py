@@ -38,7 +38,7 @@ TASK_META: Record = {"io.modelcontextprotocol/clientCapabilities": {"extensions"
 NATIVE = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "fixture"}
 
 
-class MCP(unittest.TestCase):
+class MCPFixture(unittest.TestCase):
     @override
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -84,6 +84,8 @@ class MCP(unittest.TestCase):
     def spawn_fixture(self, request: Request) -> str:
         return self.registry.create(request).name
 
+
+class MCP(MCPFixture):
     def test_corrupt_record_is_listed_and_isolated(self):
         _, good = self.create()
         for bad, text in (("truncated", '{"state": "do'), ("wrongtype", "[]")):
@@ -91,14 +93,14 @@ class MCP(unittest.TestCase):
                 directory = self.registry.path(bad)
                 directory.mkdir()
                 (directory / "state.json").write_text(text)
-                listing = self.server.call("sessions", {"scope": "all"})
+                listing = self.server.call("list", {"scope": "all"})
                 self.assertFalse(listing["isError"])
                 body = listing["content"][0]["text"]
                 self.assertIn(good.name[:8], body)
                 self.assertRegex(body, rf"corrupt: {bad}: \w+")
-                one = self.server.call("sessions", {"session": good.name})
+                one = self.server.call("list", {"session": good.name})
                 self.assertFalse(one["isError"])
-                for tool in ("sessions", "stop"):
+                for tool in ("list", "stop"):
                     broken = self.server.call(tool, {"session": bad})
                     self.assertTrue(broken["isError"])
                     self.assertIn(f"corrupt: {bad}", broken["content"][0]["text"])
@@ -121,9 +123,9 @@ class MCP(unittest.TestCase):
         self.server.registry = registry = CountingRegistry()
         self.create(state="running")
         for name, args in (
-            ("sessions", dict[str, str]()),
-            ("sessions", {"scope": "all"}),
-            ("sessions", {"scope": "models"}),
+            ("list", dict[str, str]()),
+            ("list", {"scope": "all"}),
+            ("list", {"scope": "models"}),
             ("invalid", dict[str, str]()),
         ):
             with self.subTest(name=name, args=args), patch("delegate.server.models_text", return_value="models"):
@@ -139,9 +141,9 @@ class MCP(unittest.TestCase):
         with patch.object(upgrade, "version", return_value=(9, 8, 7)):
             self.assertEqual(self.server.handle({"method": "initialize"})["serverInfo"]["version"], "9.8.7")
         tools = self.server.handle({"method": "tools/list"})["tools"]
-        self.assertEqual({t["name"] for t in tools}, {"run", "sessions", "stop", "resume"})
+        self.assertEqual({t["name"] for t in tools}, {"run", "list", "stop"})
         self.create()
-        result = self.server.call("sessions", {})
+        result = self.server.call("list", {})
         self.assertNotIn("structuredContent", result)
         self.assertEqual(len(result["content"]), 1)
         self.assertIn("Live view: ", result["content"][0]["text"])
@@ -169,7 +171,7 @@ class MCP(unittest.TestCase):
         self.assertEqual(len(task["taskId"]), 32)
         self.assertEqual(plain["resultType"], "complete")
         self.assertIn("Live view:", plain["content"][0]["text"])
-        self.assertIn("Call sessions for status.", plain["content"][0]["text"])
+        self.assertIn("Call list for status.", plain["content"][0]["text"])
         for removed in ("Notify:", "Watch:", "WARNING:", "Finished since"):
             self.assertNotIn(removed, plain["content"][0]["text"])
         self.assertFalse(list(self.registry.base.glob("*watch*")))
@@ -242,7 +244,7 @@ class MCP(unittest.TestCase):
                 marker = (directory / "result.json").read_bytes()
                 restarted = Server()
                 with patch.object(restarted.web, "start", return_value=""):
-                    listing = restarted.call("sessions", {})["content"][0]["text"]
+                    listing = restarted.call("list", {})["content"][0]["text"]
                 self.assertIn(directory.name[:8], listing)
                 self.assertIn("outstanding", listing)
                 self.assertFalse(scoped.status(directory.name)["liveness"]["delivered"])
@@ -272,16 +274,16 @@ class MCP(unittest.TestCase):
     def test_only_terminal_single_session_read_acknowledges(self):
         scoped, directory = self.create(state="running")
         self.assertIs(scoped.read(directory, "state.json")["liveness"]["delivered"], False)
-        self.server.call("sessions", {"session": directory.name})
+        self.server.call("list", {"session": directory.name})
         self.assertFalse(scoped.status(directory.name)["liveness"]["delivered"])
         scoped.finish(directory, session_record(state="done", summary={"text": "answer"}))
         self.server.cancel(directory.name)
         self.assertFalse(scoped.status(directory.name)["liveness"]["delivered"])
-        first = self.server.call("sessions", {"session": directory.name})
+        first = self.server.call("list", {"session": directory.name})
         self.assertFalse(first["isError"])
         self.assertIn("answer", first["content"][0]["text"])
         self.assertTrue(scoped.status(directory.name)["liveness"]["delivered"])
-        self.assertEqual(self.server.call("sessions", {"session": directory.name}), first)
+        self.assertEqual(self.server.call("list", {"session": directory.name}), first)
 
     def test_task_cancel_uses_stop_and_resume_creates_a_new_task(self):
         _, directory = self.create(state="running")
@@ -292,7 +294,7 @@ class MCP(unittest.TestCase):
         self.registry.finish(directory, session_record(state="done", vendor_ref="vendor-1"))
         with patch("delegate.worker.spawn", side_effect=self.spawn_fixture):
             task = self.server.handle(
-                {"method": "tools/call", "params": {"name": "resume", "arguments": {"session": directory.name}, "_meta": TASK_META}}
+                {"method": "tools/call", "params": {"name": "run", "arguments": {"session": directory.name}, "_meta": TASK_META}}
             )
         self.assertEqual(task["resultType"], "task")
         self.assertNotEqual(task["taskId"], directory.name)
@@ -330,7 +332,7 @@ class MCP(unittest.TestCase):
                     with patch("delegate.worker.spawn", side_effect=self.spawn_fixture):
                         arguments = {"session": previous.name}
                         task = self.server.handle(
-                            {"method": "tools/call", "params": {"name": "resume", "arguments": arguments, "_meta": TASK_META}}
+                            {"method": "tools/call", "params": {"name": "run", "arguments": arguments, "_meta": TASK_META}}
                         )
                     previous = registry.path(task["taskId"])
                     registry.update(previous, **session_record(state="interrupted", launcher=None))
@@ -381,24 +383,18 @@ class MCP(unittest.TestCase):
 
     def test_models_scope_lists_the_catalog_and_descriptions_stay_small(self):
         with patch("delegate.harnesses.Adapter.ready", return_value=(False, "not logged in", Readiness(state="not_ready"))):
-            result = self.server.call("sessions", {"scope": "models"})
+            result = self.server.call("list", {"scope": "models"})
         text = result["content"][0]["text"]
         self.assertIn("sol = codex/gpt-6.1-sol (mid/high; not logged in)", text)
         self.assertIn("Any other: harness:model-id", text)
         self.assertIn("high=[sol,opus,astra,fable]", text)
         for name, mode in routing.sandbox().items():
             self.assertIn(f"{name}: {mode}", text)
-        self.assertEqual(
-            VERBS["run"][2],
-            (
-                "scout=find facts; think=analyze/plan/review; both return text only. build=write any file, even reports. "
-                "Set model only if user-named. Pass cwd and owner. Show Live view. "
-                "Workers must not run git mutations."
-            ),
-        )
+        for clause in ("session=ID resumes it", "Fresh: brief+role+cwd+owner", "No worker git mutations"):
+            self.assertIn(clause, VERBS["run"][2])
         tools = self.server.handle({"method": "tools/list"})["tools"]
         self.assertEqual(tools[0]["inputSchema"]["properties"]["role"]["enum"], ["scout", "build", "think"])
-        self.assertIn("think=analyze/plan/review", VERBS["run"][2])
+        self.assertIn("think=analysis/plan/review", VERBS["run"][2])
 
     def test_models_scope_uses_local_overrides_and_model_specific_readiness(self):
         config = self.home / "config" / "delegate" / "models.json"
@@ -409,7 +405,7 @@ class MCP(unittest.TestCase):
             return m == "gpt-6.3-astra", "" if m == "gpt-6.3-astra" else "no login", Readiness(state="ready", executable="/x")
 
         with patch("delegate.harnesses.Adapter.ready", autospec=True, side_effect=fake):
-            result = self.server.call("sessions", {"scope": "models"})
+            result = self.server.call("list", {"scope": "models"})
         text = result["content"][0]["text"]
         self.assertIn("high=[astra,sol]", text)
         self.assertIn("codex: sandboxed", text)
@@ -421,7 +417,7 @@ class MCP(unittest.TestCase):
         _, a = self.create()
         _, b = self.create("parent_b")
         for scope, expected in [("this", {a.name}), ("all", {a.name, b.name})]:
-            result = self.server.call("sessions", {"scope": scope})
+            result = self.server.call("list", {"scope": scope})
             self.assertEqual({f["session"] for f in result["_meta"]["delegate/files"]}, expected)
             text = result["content"][0]["text"]
             self.assertIn(a.name[:8], text)
@@ -472,7 +468,7 @@ class MCP(unittest.TestCase):
             result = self.server.call("run", {"brief": "fixture", "role": "scout"})
             self.assertFalse(result["isError"], result)
             self.assertIn("Live view unavailable: port busy", result["content"][0]["text"])
-            self.assertIn("Call sessions for status.", result["content"][0]["text"])
+            self.assertIn("Call list for status.", result["content"][0]["text"])
             session = result["_meta"]["delegate/files"][0]["session"]
             with patch("delegate.worker.stop", return_value={"survivors": [], "uncertain": False}) as stop:
                 result = self.server.call("stop", {"session": session})
@@ -489,7 +485,7 @@ class MCP(unittest.TestCase):
                     patch("delegate.worker.spawn", side_effect=self.spawn_fixture) as launch,
                     patch("delegate.server.observation", return_value=kind),
                 ):
-                    result = self.server.call("resume", {"session": directory.name})
+                    result = self.server.call("run", {"session": directory.name})
                 self.assertEqual(result["isError"], refused, result)
                 if refused:
                     self.assertIn("supervisor still finalizing", result["content"][0]["text"])
@@ -501,7 +497,7 @@ class MCP(unittest.TestCase):
         _, directory = self.create("parent_b")
         for session in (directory.name[:8], directory.name[:12], directory.name):
             with self.subTest(session=session):
-                inspected = self.server.call("sessions", {"session": session})
+                inspected = self.server.call("list", {"session": session})
                 self.assertFalse(inspected["isError"], inspected)
                 self.assertIn(directory.name, inspected["content"][0]["text"])
                 self.assertEqual([r["session"] for r in inspected["_meta"]["delegate/files"]], [directory.name])
@@ -514,7 +510,7 @@ class MCP(unittest.TestCase):
             return self.spawn_fixture(request)
 
         with patch.object(self.server, "launch", side_effect=launch_fixture) as launch:
-            resumed = self.server.call("resume", {"session": directory.name[:8]})
+            resumed = self.server.call("run", {"session": directory.name[:8]})
         self.assertFalse(resumed["isError"], resumed)
         self.assertEqual(launch.call_args.args[0].resume, "vendor-1")
 
@@ -524,7 +520,7 @@ class MCP(unittest.TestCase):
             with patch("delegate.registry.uuid.uuid4", return_value=UUID(session)):
                 self.create(parent)
         with patch.object(self.server, "launch") as launch, patch("delegate.worker.stop") as stop:
-            for tool in ("sessions", "stop", "resume"):
+            for tool in ("list", "stop", "run"):
                 for session in ("12345678", "87654321", "1234567"):
                     with self.subTest(tool=tool, session=session):
                         result = self.server.call(tool, {"session": session})
@@ -555,7 +551,7 @@ class MCP(unittest.TestCase):
             patch.object(self.server, "launch") as launch,
         ):
             self.assertEqual(registry.status(directory.name)["liveness"]["state"], "interrupted")
-            result = self.server.call("resume", {"session": directory.name})
+            result = self.server.call("run", {"session": directory.name})
         self.assertTrue(result["isError"])
         self.assertIn("worker still active or identity unknown", result["content"][0]["text"])
         launch.assert_not_called()
@@ -572,7 +568,7 @@ class MCP(unittest.TestCase):
             patch.object(self.server, "launch", side_effect=launch_fixture) as launch,
             patch("delegate.routing.select", side_effect=AssertionError("resume must not reroute")),
         ):
-            result = self.server.call("resume", {"session": directory.name, "brief": "continue here"})
+            result = self.server.call("run", {"session": directory.name, "brief": "continue here"})
         self.assertFalse(result["isError"])
         request, text = launch.call_args.args
         self.assertEqual((request.resume, text), ("vendor-1", f"Original brief: {directory / 'brief.txt'}\ncontinue here"))
@@ -581,7 +577,7 @@ class MCP(unittest.TestCase):
         self.assertEqual(request.owner, "")
         _, active = self.create(state="running")
         with patch.object(self.server, "launch") as launch:
-            self.assertTrue(self.server.call("resume", {"session": active.name})["isError"])
+            self.assertTrue(self.server.call("run", {"session": active.name})["isError"])
             launch.assert_not_called()
 
     def test_resume_admission_serializes_duplicate_requests(self):
@@ -592,8 +588,8 @@ class MCP(unittest.TestCase):
             return directory.name
 
         with patch.object(self.server, "launch", side_effect=launch) as launching:
-            first = self.server.call("resume", {"session": original.name})
-            second = self.server.call("resume", {"session": original.name})
+            first = self.server.call("run", {"session": original.name})
+            second = self.server.call("run", {"session": original.name})
         self.assertFalse(first["isError"])
         self.assertTrue(second["isError"])
         self.assertEqual(launching.call_count, 1)
@@ -607,7 +603,7 @@ class MCP(unittest.TestCase):
         scoped.update(original, **session_record(resumed_by=active.name))
         with patch.object(self.server, "launch") as launch:
             with self.assertRaisesRegex(ValueError, "previous resume is still active or unknown"):
-                self.server.resume({"session": original.name}, rows)
+                self.server.run({"session": original.name}, rows)
             launch.assert_not_called()
 
     def test_resume_is_forwarded_to_real_harness_launch_spec(self):
@@ -660,7 +656,7 @@ class MCP(unittest.TestCase):
         transcript = directory / "transcript.jsonl"
         transcript.write_text("vendor transcript")
         self.registry.finish(directory, session_record(state="done", transcript={"path": str(transcript), "unavailable": None}))
-        result = self.server.call("sessions", {})
+        result = self.server.call("list", {})
         self.assertNotIn(str(transcript), result["content"][0]["text"])
         self.assertEqual(result["_meta"]["delegate/files"][0]["transcript"]["path"], str(transcript))
 
@@ -765,11 +761,11 @@ with patch('delegate.registry.identity',return_value={NATIVE!r}), patch('delegat
             return json.loads(stdout.readline())["result"]
 
         self.assertIn("serverInfo", call("initialize"))
-        self.assertEqual(len(call("tools/list")["tools"]), 4)
+        self.assertEqual(len(call("tools/list")["tools"]), 3)
         result = call("tools/call", {"name": "run", "arguments": {"brief": "do work", "role": "scout", "model": "claude:fake"}})
         session = result["_meta"]["delegate/files"][0]["session"]
         for scope in ("all", "this"):
-            self.assertIn(session[:8], call("tools/call", {"name": "sessions", "arguments": {"scope": scope}})["content"][0]["text"])
+            self.assertIn(session[:8], call("tools/call", {"name": "list", "arguments": {"scope": scope}})["content"][0]["text"])
         self.assertFalse(call("tools/call", {"name": "stop", "arguments": {"session": session}})["isError"])
         stdin.write(
             json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tasks/get", "params": {"taskId": "f" * 32, "_meta": TASK_META}}) + "\n"
@@ -836,7 +832,7 @@ with patch('delegate.registry.identity',return_value={NATIVE!r}), patch('delegat
             self.assertEqual(routed.call_args.args[0]["title"], "task")
             self.assertEqual(routed.call_args.args[0]["model"], "claude:model")
             self.registry.finish(self.registry.path(selected), session_record(state="done", vendor_ref="native", launcher=None))
-            code, resumed, error = self.cli(["resume", selected[:8], "--brief", "continue"])
+            code, resumed, error = self.cli(["run", "--session", selected[:8], "--brief", "continue"])
             self.assertEqual((code, error), (0, ""))
             new = self.registry.read(self.registry.path(selected), "state.json")["liveness"]["resumed_by"]
             self.assertIn(self.server.web.url + "#" + new, resumed)
@@ -844,15 +840,18 @@ with patch('delegate.registry.identity',return_value={NATIVE!r}), patch('delegat
 
     def test_cli_inspection_models_and_failures(self):
         _, directory = self.create()
-        code, output, error = self.cli(["sessions", directory.name[:8], "--json"])
+        code, output, error = self.cli(["list", directory.name[:8], "--json"])
         self.assertEqual((code, error), (0, ""))
         self.assertEqual(json.loads(output)["session_id"], directory.name)
         with patch("delegate.server.models_text", return_value="catalog"):
-            self.assertIn("catalog", self.cli(["sessions", "--models"])[1])
+            self.assertIn("catalog", self.cli(["list", "--models"])[1])
         for argv in (
             ["run", "--role", "scout", "--brief-file", str(self.home / "absent")],
             ["run", "--role", "scout", "--brief", " "],
-            ["resume", "missing", "--brief", "continue"],
+            ["run", "--role", "scout"],
+            ["run", "--brief", "go"],
+            ["run"],
+            ["run", "--session", "missing", "--brief", "continue"],
         ):
             with self.subTest(argv=argv):
                 code, output, error = self.cli(argv)
@@ -860,9 +859,8 @@ with patch('delegate.registry.identity',return_value={NATIVE!r}), patch('delegat
                 self.assertEqual(output, "")
                 self.assertTrue(error)
         for argv in (
-            ["run", "--role", "scout"],
             ["run", "--role", "scout", "--brief", "a", "--brief-file", "b"],
-            ["sessions", "--all", "--models"],
+            ["list", "--all", "--models"],
         ):
             with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as invalid:
                 self.cli(argv)
