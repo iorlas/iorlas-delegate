@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.167.0 - 2026-12-19
+
+- Delegate pane slice 3c: current session open by default, quiet line, stale atom shapes dropped
+
 ## 0.166.0 - 2026-12-19
 
 - Delegate pane slice 3b: sans text, calmer needs-you, readable labels, relative timeline
