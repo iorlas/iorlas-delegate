@@ -25,7 +25,7 @@ def row(raw: Session, now: float) -> Record:
     issues = state == "done" and bool(problems or "rejected" in verification)
     live = raw["liveness"]
     recent = now - (live.get("ended_at") or live.get("updated_at") or live.get("created_at") or 0) < 86400
-    activity = live_activity(raw) if active else {}
+    activity = live_activity(raw) if state == "running" else {}
     stuck = is_stuck(raw, now)
     return {
         **{key: clean(value, 160) if isinstance(value := flat.get(key), str) else value for key in FIELDS.split()},
@@ -37,6 +37,7 @@ def row(raw: Session, now: float) -> Record:
         "stop_requested": bool(raw["liveness"].get("stop_requested")),
         "delivered": bool(raw["liveness"].get("delivered")),
         "stuck": stuck,
+        "attempts": len(raw["result"].get("attempts", [])),
         **activity,
         "resumable": resumable(raw),
         "tokens": {key: raw["usage"].get("tokens", {}).get(key) for key in ("in", "cached", "out", "reasoning")},
@@ -59,6 +60,7 @@ def live_activity(raw: Session) -> Record:
     return {
         "last_activity_at": summary.get("last_activity_at") or raw["liveness"].get("started_at") or raw["liveness"].get("created_at"),
         "waiting_on": current["kind"] if current else None,
+        "current_since": current["at"] or None if current else None,
         # Tool arguments can be worker prompts. Show only their name.
         "current": clean(current["text"] if current["kind"] == "command" else current["name"], 120) if current else None,
     }

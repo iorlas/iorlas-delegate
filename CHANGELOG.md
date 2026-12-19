@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.165.0 - 2026-12-19
+
+- Delegate pane slice 3: widget strip, rich ledger rows, timeline tab, current_since
+
 ## 0.164.0 - 2026-12-19
 
 - Delegate pane slice 2b: live timers, waiting-on, stuck, Claude Code group names
