@@ -224,7 +224,7 @@ test('local command clock, wait colours and session cancellation', async ($, on)
           type: 'snapshot',
           now,
           corrupt: [],
-          rows: ['model', 'command', 'tool', 'stuck'].map((kind, i) => ({
+          rows: ['model', 'command', 'tool', 'stuck', 'waiting'].map((kind, i) => ({
             session_id: kind,
             parent_id: 'p',
             host: 'Claude',
@@ -233,11 +233,14 @@ test('local command clock, wait colours and session cancellation', async ($, on)
             state: 'running',
             section: i === 3 ? 'NEEDS ATTENTION' : 'ACTIVE',
             stuck: i === 3,
-            waiting_on: kind === 'stuck' ? null : kind,
-            last_activity_at: now - [10, 60, 61, 720][i],
-            current_since: now - [10, 60, 61, 720][i],
-            current: `current ${kind}`,
-            tokens: {},
+            waiting_on: kind === 'stuck' ? null : kind === 'waiting' ? 'command' : kind,
+            last_activity_at: now - [10, 60, 61, 720, 60][i],
+            current_since: now - [10, 60, 61, 720, 60][i],
+            started_at: now - 30 - i,
+            current: kind === 'waiting' ? null : `current ${kind}`,
+            harness: 'codex',
+            model: 'sol',
+            tokens: { in: 1000, out: 200 },
             problems: []
           }))
         }),
@@ -255,8 +258,18 @@ test('local command clock, wait colours and session cancellation', async ($, on)
     surface: 'terminal',
     props: { title: 'Delegate', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} }
   })
-  expect((await ui.find({ type: 'Text', text: /1 need you · 3 working · 0 done/ }))?.text).toBeDefined()
-  for (const label of ['NEEDS YOU · 1', 'WORKING · 3']) expect(await ui.find({ type: 'Text', text: label })).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /1 need you · 4 working · 0 done/ }))?.text).toBeDefined()
+  for (const label of ['NEEDS YOU · 1', 'WORKING · 4']) expect(await ui.find({ type: 'Text', text: label })).toBeDefined()
+  for (const activity of ['running current model · 10s', 'running current command · 1m', 'waiting on command · 1m']) {
+    const segment = await ui.find({ type: 'Text', text: activity })
+    expect(segment?.props.color).toBe('claude')
+    expect(segment?.props.dimColor).toBe(false)
+    expect(segment?.text).toBe(activity)
+  }
+  const metadata = await ui.find({ type: 'Text', text: ' · codex · sol · 1.2k tok' })
+  expect(metadata?.props.dimColor).toBe(true)
+  expect(metadata?.props.color).toBeUndefined()
+  expect((await ui.find({ type: 'Text', text: '30s' }))?.props.color).toBe('claude')
   expect((await ui.find({ type: 'Text', text: /running current model · 10s/ }))?.props.color).toBe('claude')
   expect((await ui.find({ type: 'Text', text: /running current tool · 1m/ }))?.props.color).toBe('warning')
   expect((await ui.find({ type: 'Text', text: '!' }))?.props.color).toBe('error')
@@ -265,6 +278,9 @@ test('local command clock, wait colours and session cancellation', async ($, on)
   expect(calls).toBe(1)
   expect((await ui.find({ type: 'Text', text: /running current model · 11s/ }))?.props.color).toBe('warning')
   expect((await ui.find({ type: 'Text', text: /running current command · 1m/ }))?.props.color).toBe('warning')
+  expect((await ui.find({ type: 'Text', text: 'waiting on command · 1m' }))?.props.color).toBe('warning')
+  expect((await ui.find({ type: 'Text', text: 'waiting on command · 1m' }))?.props.dimColor).toBe(false)
+  expect((await ui.find({ type: 'Text', text: '32s' }))?.props.color).toBe('warning')
   expect(await ui.find({ type: 'Text', text: /running current model · 11s/ })).toBeDefined()
   await $.session.end({ reason: 'clear', sessionId: 'test-session', resume: { id: 'test-session' } })
   await clock.advance(6000)
@@ -328,7 +344,7 @@ test('tabs, bounded widgets, sparkline spacing, timeline intervals and surface i
     const glyphs = surface === 'desktop' ? ['⏳ 🔁', '✅', '❌', '⚠️', '⏸', '🕓', '❓'] : ['… ↻', '✓', '×', '!', 'Ⅱ', '◷', '?']
     const texts = (await ui.findAll({ type: 'Text' })).map((element) => element.text)
     for (const text of glyphs) expect(texts).toContain(text)
-    expect((await ui.find({ type: 'Text', text: /running pytest tests\/ · 20m/ }))?.props.dimColor).toBe(true)
+    expect((await ui.find({ type: 'Text', text: /running pytest tests\/ · 20m/ }))?.props.dimColor).toBe(false)
     if (surface === 'desktop') {
       const widget = (await ui.find({ type: 'Svg' }))!
       expect(widget.props.height).toBe(130)
@@ -478,7 +494,8 @@ test('stored inspections hydrate, all attention kinds move to completed, final r
     expect(await ui.find({ type: 'Text', text: /NEEDS YOU/ })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: 'COMPLETED · 3' })).toBeDefined()
     const final = (await ui.find({ key: 'rejected' }))!
-    expect(final.text).toContain('took 13m · codex · sol · 120 tok')
+    expect(final.text).toContain('took 13m')
+    expect(final.text).toContain('codex · sol · 120 tok')
     expect((await ui.findAll({ type: 'Box' })).some((box) => box.props.paddingY === 'xs')).toBe(true)
     // Native card rows grow around both lines; no fixed-height list clips the last row.
     expect((await ui.findAll({ type: 'Box' })).some((box) => box.props.height != null)).toBe(false)

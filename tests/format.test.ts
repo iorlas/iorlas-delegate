@@ -78,9 +78,15 @@ test('finished descriptions, honest totals, owner labels and bounded timeline la
     tokens: { in: 2800000, out: 0 },
     problems: ['6 of 48 commands failed']
   } as import('../types').Row
-  expect(rowDetail(r, 900)).toBe('took 12m · codex · gpt-6.1-sol · 2.8M tok · 6 failed cmds')
-  expect(rowDetail({ ...r, started_at: null, issues: false, problems: [] }, 900)).toBe('codex · gpt-6.1-sol · 2.8M tok')
-  expect(rowDetail({ ...r, state: 'failed', failed: true }, 900)).toBe('failed · took 12m · codex · gpt-6.1-sol · 2.8M tok')
+  expect(rowDetail(r, 900)).toEqual({ activity: 'took 12m', metadata: 'codex · gpt-6.1-sol · 2.8M tok · 6 failed cmds' })
+  expect(rowDetail({ ...r, started_at: null, issues: false, problems: [] }, 900)).toEqual({
+    activity: '',
+    metadata: 'codex · gpt-6.1-sol · 2.8M tok'
+  })
+  expect(rowDetail({ ...r, state: 'failed', failed: true }, 900)).toEqual({
+    activity: 'failed · took 12m',
+    metadata: 'codex · gpt-6.1-sol · 2.8M tok'
+  })
   expect(appearance(r, 900, true).glyph).toBe('✅')
   expect(appearance(r, 900).color).toBe('success')
   expect(ownerName(r, 'another')).toBe('Claude session · 12345678')
