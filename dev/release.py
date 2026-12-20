@@ -9,14 +9,16 @@ import json
 import re
 import subprocess
 import sys
+from contextlib import nullcontext
 from datetime import date
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / ".claude-plugin" / "plugin.json"
 CHANGELOG = ROOT / "CHANGELOG.md"
 MARKET = Path.home() / "Workspaces" / "iorlas-marketplace"
-MARKET_JSON = MARKET / ".claude-plugin" / "marketplace.json"
+MARKET_JSON = ".claude-plugin/marketplace.json"
 NAME = "iorlas-delegate"
 SIGNATURE = "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
 
@@ -57,6 +59,39 @@ def read(*args: str) -> str:
     return run("git", *args, mutate=False)
 
 
+def marketplace_main(dry: bool = False) -> str:
+    git("-C", str(MARKET), "fetch", "origin", "main", dry=dry)
+    return read("-C", str(MARKET), "show", f"origin/main:{MARKET_JSON}")
+
+
+def publish_marketplace(old: str, new: str, dry: bool = False) -> None:
+    git("-C", str(MARKET), "fetch", "origin", "main", dry=dry)
+    with TemporaryDirectory(prefix="release-marketplace-") if not dry else nullcontext("<temporary-directory>") as tmp:
+        work = Path(tmp) / "marketplace"
+        args = ("-C", str(work))
+        try:
+            git("-C", str(MARKET), "worktree", "add", "--detach", str(work), "origin/main", dry=dry)
+            if not dry:
+                path = work / MARKET_JSON
+                path.write_text(bump_version(path.read_text(), old, new, NAME))
+            git(*args, "commit", "-m", f"{NAME} {new}", "--", MARKET_JSON, dry=dry)
+            try:
+                git(*args, "push", "origin", "HEAD:main", dry=dry)
+            except SystemExit as exc:
+                if not any(reason in str(exc) for reason in ("(non-fast-forward)", "(fetch first)")):
+                    raise
+                git(*args, "fetch", "origin", "main")
+                git(*args, "rebase", "origin/main")
+                git(*args, "push", "origin", "HEAD:main")
+        finally:
+            if dry or work.exists():
+                git("-C", str(MARKET), "worktree", "remove", "--force", str(work), dry=dry)
+    if not dry:
+        plugins = json.loads(marketplace_main())["plugins"]
+        if not any(p["name"] == NAME and p.get("version") == new for p in plugins):
+            sys.exit(f"marketplace verification failed: origin/main entry {NAME} is not at {new}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("version")
@@ -74,12 +109,12 @@ def main() -> None:
     branch = read("rev-parse", "--abbrev-ref", "HEAD")
     if branch == "main":
         refuse("release from a feature branch, not main")
-    read("fetch", "origin", "main")
+    git("fetch", "origin", "main", dry=dry)
     read("merge-base", "--is-ancestor", "origin/main", "HEAD")
     if read("rev-parse", "HEAD") != read("ls-remote", "origin", f"refs/heads/{branch}").split("\t")[0]:
         refuse(f"push {branch} first: HEAD differs from origin/{branch}")
     old = json.loads(PLUGIN.read_text())["version"]
-    market = MARKET_JSON.read_text()
+    market = marketplace_main(dry)
     bump_version(market, old, new, NAME)  # fail before any change if the entry is not at the old version
     if f"v{new}" in read("tag", "--list"):
         sys.exit(f"tag v{new} exists")
@@ -103,10 +138,7 @@ def main() -> None:
     git("fetch", "origin", "main", dry=dry)
     git("tag", f"v{new}", "origin/main", dry=dry)
     git("push", "origin", f"v{new}", dry=dry)
-    if not dry:
-        MARKET_JSON.write_text(bump_version(market, old, new, NAME))
-    git("-C", str(MARKET), "commit", "-m", f"{NAME} {new}", "--", str(MARKET_JSON.relative_to(MARKET)), dry=dry)
-    git("-C", str(MARKET), "push", dry=dry)
+    publish_marketplace(old, new, dry)
     print("done (dry run)" if dry else f"released {new}")
 
 
