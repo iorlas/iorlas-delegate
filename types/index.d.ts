@@ -2,7 +2,8 @@ export type Row = {
   session_id: string; parent_id: string | null; host: string | null; owner_label: string; title: string; state: string
   attempts: number; reason: string; current_since?: number | null; stuck: boolean
   last_activity_at?: number | null; waiting_on?: 'model' | 'command' | 'tool' | null; current?: string | null
-  section: 'ACTIVE' | 'NEEDS ATTENTION' | 'RECENT'; failed: boolean; issues: boolean
+  alert: { level: 'good' | 'watch' | 'problem'; why: string | null }
+  section: 'Needs you' | 'Working' | 'Since you left' | 'Earlier'; failed: boolean; issues: boolean
   harness: string | null; model: string | null; actual_model: string | null; requested: string | null
   created_at: number | null; started_at: number | null; ended_at: number | null; updated_at: number | null
   tokens: { in: number | null; cached: number | null; out: number | null;
@@ -14,10 +15,13 @@ export type Limit = {
   pace: 'healthy' | 'watch' | 'will-run-out' | 'unknown' | 'gathering pace' | 'exhausted now'
   projected_pct: number | null; fresh: boolean; age: number
 }
-export type Snapshot = { type: 'snapshot'; now: number; rows: Row[]; limits: Limit[]; corrupt: unknown[] }
+export type Verdict = { level: 'blind' | 'problem' | 'watch' | 'working' | 'clear'; headline: string;
+  reasons: { text: string; session_id: string | null }[] }
+export type Snapshot = { type: 'snapshot'; now: number; rows: Row[]; limits: Limit[]; corrupt: unknown[];
+  verdict: Verdict; blind: Verdict; expires_at: number }
 export type Feed = { snapshot: Snapshot | null; error: boolean; tick: number }
 export type View = {
-  groups: Record<string, boolean>; older: Record<string, boolean>; selected: string | null; tab: 'Sessions' | 'Timeline' }
+  earlier: boolean; selected: string | null; tab: 'Sessions' | 'Timeline' }
 declare module 'claude-code' {
   interface PluginState { 'iorlas-delegate': { feed: Shaped<Feed>; view: Shaped<View>; tick: Shaped<number> } }
 }

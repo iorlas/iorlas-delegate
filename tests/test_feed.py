@@ -8,7 +8,7 @@ import sys
 import time
 import unittest
 from pathlib import Path
-from typing import cast
+from typing import cast, override
 from unittest.mock import patch
 
 import hermetic  # noqa: F401
@@ -94,23 +94,25 @@ print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
         measured = json.loads(timed.stdout)
         self.assertEqual(measured["rows"], 560)
         self.assertLess(measured["seconds"], 0.5)
+        print(f"560-session feed: {measured['seconds']:.3f}s")
         text = out.getvalue()
         snap = json.loads(text)
         self.assertEqual(text.count("\n"), 1)
-        self.assertEqual(set(snap), {"type", "seq", "now", "rows", "limits", "corrupt"})
+        self.assertEqual(set(snap), {"type", "seq", "now", "rows", "limits", "corrupt", "verdict", "blind", "expires_at"})
         self.assertEqual(snap["limits"], [])
         self.assertEqual(snap["corrupt"], [{"session_id": name, "error": "invalid_record"} for name in ("broken", "invalid")])
-        self.assertEqual([r["session_id"] for r in snap["rows"]], [f"s{n:03}" for n in reversed(range(560))])
-        row = snap["rows"][-1]
+        self.assertEqual({r["session_id"] for r in snap["rows"]}, {f"s{n:03}" for n in range(560)})
+        row = next(r for r in snap["rows"] if r["session_id"] == "s000")
         keys = (
             "session_id parent_id host owner_label title state phase harness model actual_model requested "
             "created_at started_at ended_at updated_at stop_requested delivered stuck resumable tokens "
             "usage_incomplete cost_usd cost_source problems verification_text section failed issues "
-            "last_activity_at waiting_on current current_since attempts reason"
+            "last_activity_at waiting_on current current_since attempts reason alert"
         )
         self.assertEqual(set(row), set(keys.split()))
-        self.assertEqual([r["state"] for r in snap["rows"][-3:]], ["done", "failed", "running"])
-        self.assertEqual(snap["rows"][-4]["state"], "unknown")  # unpublished done is never completion
+        self.assertEqual(
+            next(r for r in snap["rows"] if r["session_id"] == "s003")["state"], "unknown"
+        )  # unpublished done is never completion
         self.assertIsNone(row["cost_usd"])
         self.assertEqual(row["cost_source"], "unknown")
         self.assertEqual(row["tokens"], dict.fromkeys(("in", "cached", "out", "reasoning", "fresh", "new")))
@@ -119,7 +121,9 @@ print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
         self.assertLessEqual(len(row["title"]), 160)
         self.assertEqual(before, {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in root.rglob("*") if p.is_file()})
         with patch("delegate.registry.observation", return_value="gone"):
-            self.assertEqual(json.loads(json.dumps(feed.snapshot()))["rows"][-1]["state"], "unknown")
+            self.assertEqual(
+                next(r for r in json.loads(json.dumps(feed.snapshot()))["rows"] if r["session_id"] == "s000")["state"], "unknown"
+            )
 
     def test_attention_age_and_snapshot_detail(self):
         now = 1800000000
@@ -127,6 +131,8 @@ print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
             for age in (7199, 7200, 7201, 86401):
                 with self.subTest(state=state, age=age):
                     raw = session_record(
+                        session_id="synthetic",
+                        delivered=True,
                         parent_id="parent",
                         session_dir=str(Registry("parent").path("synthetic")),
                         harness="codex",
@@ -141,9 +147,12 @@ print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
                     )
                     with patch("delegate.feed.is_stuck", return_value=False):
                         result = feed.row(raw, now)
+                    json.loads(json.dumps(feed.project([result], [], now)))
                     active = state in {"running", "queued"}
                     attention = state in {"failed", "interrupted", "unknown"}
-                    self.assertEqual(result["section"], "ACTIVE" if active else "NEEDS ATTENTION" if attention else "RECENT")
+                    self.assertEqual(
+                        result["section"], "Needs you" if active or attention else "Since you left" if age <= 86400 else "Earlier"
+                    )
                     self.assertEqual(result["failed"], state in {"failed", "interrupted", "unknown"})
                     self.assertEqual(result["issues"], state == "done")
                     self.assertEqual(
@@ -152,11 +161,11 @@ print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
                     self.assertEqual(result["requested"], "sol")
 
     def test_clean_completion_and_rejected_verification(self):
-        raw = session_record(parent_id="parent", state="done", ended_at=100, problems=[])
-        self.assertEqual(feed.row(raw, 101)["section"], "RECENT")
+        raw = session_record(session_id="done", parent_id="parent", state="done", delivered=True, ended_at=100, problems=[])
+        self.assertEqual(json.loads(json.dumps(feed.project([feed.row(raw, 101)], [], 101)))["verdict"]["level"], "clear")
         with patch("delegate.feed.verification_text", return_value="rejected"):
-            self.assertEqual(feed.row(raw, 101)["section"], "NEEDS ATTENTION")
-            self.assertEqual(feed.row(raw, 86500)["section"], "NEEDS ATTENTION")
+            self.assertEqual(json.loads(json.dumps(feed.project([feed.row(raw, 101)], [], 101)))["verdict"]["level"], "problem")
+            self.assertEqual(json.loads(json.dumps(feed.project([feed.row(raw, 86500)], [], 86500)))["verdict"]["level"], "problem")
 
     def test_live_waits_tail_cache_stuck_and_missing_log(self):
         now = time.time()
@@ -178,7 +187,8 @@ print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
         self.assertEqual(missing["attempts"], 0)
         self.assertEqual(missing["last_activity_at"], now - 900)
         self.assertTrue(missing["stuck"])
-        self.assertEqual(missing["section"], "NEEDS ATTENTION")
+        json.loads(json.dumps(feed.project([missing], [], now)))
+        self.assertEqual(missing["section"], "Needs you")
         path = directory / "activity.jsonl"
 
         for kind, wait in (("think", None), ("command", "command"), ("tool", "tool"), ("message", None)):
@@ -316,13 +326,13 @@ print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
         fixture = json.loads((Path(__file__).parent / "fixtures/pane.json").read_text())
         failed = []
         for row in fixture["rows"]:
-            raw = session_record(parent_id=row["parent_id"], state=row["state"], tokens=row["tokens"])
+            raw = session_record(session_id=row["session_id"], parent_id=row["parent_id"], state=row["state"], tokens=row["tokens"])
             projected = feed.row(raw, fixture["now"])
             self.assertEqual(projected["tokens"], row["tokens"])
-            self.assertEqual(projected["section"], row["section"])
+            json.loads(json.dumps(feed.project([projected], [], fixture["now"])))
             if row["state"] == "failed":
                 failed.append(row)
-                self.assertEqual(projected["section"], "NEEDS ATTENTION")
+                self.assertEqual(projected["section"], "Needs you")
         self.assertEqual(len(failed), 4)
         limit = fixture["limits"][0]
         window: Window = {
@@ -357,3 +367,129 @@ print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
             self.assertTrue(quota.fresh(window, 100, 100 + threshold - 1))
             self.assertFalse(quota.fresh(window, 100, 100 + threshold))
             self.assertFalse(quota.fresh(window, 100, 99))
+
+
+class Verdict(unittest.TestCase):
+    @override
+    def setUp(self):
+        self.fixture = json.loads((Path(__file__).parent / "fixtures/pane.json").read_text())
+        self.now = self.fixture["now"]
+
+    def row(self, **changes: object) -> Record:
+        return cast(
+            Record,
+            {
+                **self.fixture["rows"][0],
+                "session_id": "sample",
+                "title": str(changes.get("session_id", "task")),
+                "state": "done",
+                "failed": False,
+                "stuck": False,
+                "delivered": True,
+                "verification_text": "",
+                "created_at": self.now - 120,
+                "started_at": self.now - 100,
+                "ended_at": self.now - 60,
+                "updated_at": self.now - 60,
+                "last_activity_at": self.now - 1,
+                **changes,
+            },
+        )
+
+    def test_real_fixture_verdict_is_reproducible(self):
+        d = self.fixture
+        result = json.loads(json.dumps(feed.project(d["rows"], d["limits"], d["now"])))
+        self.assertEqual(result["verdict"], d["verdict"])
+        self.assertEqual(result["verdict"]["level"], "problem")
+        reasons = result["verdict"]["reasons"]
+        self.assertEqual(
+            [r["text"] for r in reasons], ["Codex runs dry before reset", "Grok: 3 of 3 starts failed", "2 results never collected"]
+        )
+        self.assertEqual(sum(r["alert"]["level"] == "watch" for r in d["rows"]), 6)
+        self.assertNotIn("All quiet", result["verdict"]["headline"])
+
+    def test_alert_boundaries(self):
+        for field, thresholds in [
+            ("started_at", [(1799, "good"), (1800, "watch"), (3599, "watch"), (3600, "problem")]),
+            ("last_activity_at", [(179, "good"), (180, "watch"), (599, "watch")]),
+        ]:
+            for age, expected in thresholds:
+                r = self.row(state="running", ended_at=None, **{field: self.now - age})
+                self.assertEqual(feed.alert(r, self.now, frozenset())["level"], expected)
+        for age, expected in [(599, "good"), (600, "watch"), (1799, "watch"), (1800, "problem")]:
+            r = self.row(state="queued", created_at=self.now - age, started_at=None)
+            self.assertEqual(feed.alert(r, self.now, frozenset())["level"], expected)
+        r = self.row(state="running", stuck=True)
+        self.assertEqual(feed.alert(r, self.now, frozenset({"sample"}))["level"], "problem")
+
+    def test_failures_ack_stop_and_short_starts(self):
+        for state in ["failed", "interrupted", "unknown"]:
+            r = self.row(state=state, failed=True, ended_at=self.now - 90000, started_at=self.now - 90100)
+            self.assertEqual(feed.alert(r, self.now, frozenset())["level"], "problem")
+            self.assertEqual(feed.alert(r, self.now, frozenset({"sample"}))["level"], "good")
+            self.assertEqual(feed.alert({**r, "stop_requested": True}, self.now, frozenset())["level"], "good")
+        for seconds, incoming, expected in [(29, None, "watch"), (29, 0, "watch"), (30, 0, "problem"), (29, 1, "problem")]:
+            r = self.row(
+                state="failed", failed=True, started_at=self.now - seconds, ended_at=self.now, tokens={"in": incoming, "out": None}
+            )
+            self.assertEqual(feed.alert(r, self.now, frozenset())["level"], expected)
+        r = self.row(verification_text="✗ rejected")
+        self.assertEqual(feed.alert(r, self.now, frozenset())["level"], "problem")
+        self.assertEqual(feed.alert(r, self.now, frozenset({"sample"}))["level"], "good")
+        self.assertEqual(feed.alert(self.row(state="stopped", failed=True), self.now, frozenset())["level"], "good")
+
+    def test_retries_same_title_and_parent_only_within_six_hours(self):
+        for count, failures, expected in [(2, 0, "good"), (3, 0, "watch"), (5, 0, "problem"), (3, 2, "problem")]:
+            rows = [
+                self.row(session_id=f"r{i}", title="task", failed=i < failures, state="failed" if i < failures else "done")
+                for i in range(count)
+            ]
+            json.loads(json.dumps(feed.project(rows, [], self.now)))
+            self.assertEqual(feed.signal(rows[-1])["level"], expected)
+        rows = [
+            self.row(session_id="a", title="task"),
+            self.row(session_id="b", title="task"),
+            self.row(session_id="c", title="task", parent_id="other"),
+            self.row(session_id="d", title="task", created_at=self.now - 21601),
+        ]
+        json.loads(json.dumps(feed.project(rows, [], self.now)))
+        self.assertTrue(all(feed.signal(r)["level"] == "good" for r in rows))
+
+    def test_clear_working_idle_open_work_limits_and_reason_cap(self):
+        rows = [self.row()]
+        clear = json.loads(json.dumps(feed.project(rows, [], self.now)))["verdict"]
+        self.assertEqual(clear["level"], "clear")
+        self.assertTrue(clear["headline"].startswith("Idle "))
+        working = json.loads(json.dumps(feed.project([self.row(state="running", ended_at=None)], [], self.now)))["verdict"]
+        self.assertEqual(working["headline"], "1 working · all moving · longest 1m")
+        self.assertEqual(working["level"], "working")
+        watch = json.loads(json.dumps(feed.project([self.row(delivered=False)], [], self.now)))["verdict"]
+        self.assertEqual(watch["level"], "watch")
+        rejected = json.loads(json.dumps(feed.project([self.row(delivered=False, verification_text="✗ rejected")], [], self.now)))
+        self.assertEqual(rejected["verdict"]["level"], "problem")
+        self.assertIn("verification rejected", rejected["verdict"]["reasons"][0]["text"])
+        for projected, expected in [(79.9, "clear"), (80, "watch"), (100, "watch"), (100.1, "problem")]:
+            w = {**self.fixture["limits"][0], "projected_pct": projected}
+            self.assertEqual(json.loads(json.dumps(feed.project([self.row()], [w], self.now)))["verdict"]["level"], expected)
+        w = {**self.fixture["limits"][0], "projected_pct": None, "pace": "exhausted now"}
+        self.assertEqual(json.loads(json.dumps(feed.project([], [w], self.now)))["verdict"]["level"], "problem")
+        rows = [self.row(session_id=f"fail{i}", title=f"task{i}", harness=f"h{i}", failed=True, state="failed") for i in range(10)]
+        self.assertEqual(len(json.loads(json.dumps(feed.project(rows, [], self.now)))["verdict"]["reasons"]), 3)
+
+    def test_flat_order_since_boundary_corrupt_and_cli_arguments(self):
+        rows = [
+            self.row(session_id="earlier", ended_at=self.now - 300),
+            self.row(session_id="since"),
+            self.row(session_id="working", state="running", ended_at=None),
+            self.row(session_id="watch", state="queued", created_at=self.now - 600),
+            self.row(session_id="problem", state="running", stuck=True),
+        ]
+        result = json.loads(json.dumps(feed.project(rows, [], self.now, since=self.now - 100)))
+        self.assertEqual([r["session_id"] for r in rows], ["problem", "watch", "working", "since", "earlier"])
+        self.assertEqual([r["section"] for r in rows], ["Needs you", "Needs you", "Working", "Since you left", "Earlier"])
+        self.assertIn("as of", result["blind"]["headline"])
+        self.assertEqual(result["expires_at"], self.now + 15)
+        self.assertEqual(json.loads(json.dumps(feed.project([], [], self.now, corrupt=["broken"])))["verdict"]["level"], "blind")
+        with patch.object(feed, "snapshot", return_value=result) as snapshot, patch("sys.stdout", new_callable=io.StringIO):
+            self.assertEqual(main(["feed", "snapshot", "--since", "123", "--ack", "a,b"]), 0)
+        snapshot.assert_called_once_with(123, frozenset({"a", "b"}))
