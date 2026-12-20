@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.177.0 - 2026-12-20
+
+- Pane: current-session context and cost from the mod API; persisted command counts feed failure ratios
+
 ## 0.176.0 - 2026-12-20
 
 - release.py: marketplace bump on a detached origin/main worktree, verified on origin
