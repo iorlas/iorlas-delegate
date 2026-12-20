@@ -89,7 +89,7 @@ def validate(name: object, args: object) -> tuple[str, dict[str, str]]:
 def models_text() -> str:
     """The catalog with readiness, for `list scope=models`: costs tokens only when asked."""
     env = dict(os.environ)
-    effective, sandbox, _providers, _training = routing.settings(env)
+    effective, sandbox, _providers, _training, caps = routing.settings(env)
     lines: list[str] = []
     versions: dict[str, HarnessVersion] = {}
     for alias, (harness, model) in routing.CATALOG.items():
@@ -102,6 +102,8 @@ def models_text() -> str:
         kind = adapter.cli.kind
         versions.setdefault(kind, probe.harness_version or harness_version(kind, probe.version, None))
         status = ("ready; " + why if why else "ready") if ok else why or "not ready"
+        if (cap := caps.resolve(harness, model)) is not None:
+            status += f"; context={cap}"
         if advisory:
             status += "; " + advisory
         lines.append(f"{alias} = {harness}/{model or 'native'} ({tier}; {status})")

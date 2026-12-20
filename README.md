@@ -67,6 +67,22 @@ Pi is an explicit lane: use `model="pi"` for its native provider/model or `model
 It is absent from default tiers. Qwen aliases are explicit-only in machine tiers; project policy can admit role-only routing.
 Pi readiness and access limits are documented under [Pi integration](docs/dev/integrations.md#pi-integration).
 
+### Worker context caps
+
+In `~/.config/delegate/models.json` (or the configured Delegate config directory):
+
+```json
+{"context": {"default": "250k", "harness": {"claude": "1M"}, "model": {"sonnet": 250000}}}
+```
+
+Unset = inherit: Delegate passes nothing. Lookup is model > harness > default; values are integer tokens or
+`k`/`M` strings. Model keys accept aliases, cataloged IDs or `harness:model-id`. Unknown keys and values below
+Claude's 100000-token minimum fail. Currently only Claude accepts explicit context overrides; `default` applies
+only to Claude. Codex retains its existing 250000-token trigger. OpenCode profiles and Pi await per-launch channels.
+Claude receives `CLAUDE_CODE_AUTO_COMPACT_WINDOW` as plain integer tokens in the child environment after scrubbing,
+for fresh and resumed workers. Harness global settings and the owner's sessions are untouched.
+`list scope=models` shows `context=<tokens>` when set.
+
 ### Project policy
 
 Machine-local `projects.json`, beside `models.json` and `lanes.json`, sets model order and permissions per role:
