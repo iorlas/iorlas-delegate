@@ -16,6 +16,10 @@ with tempfile.TemporaryDirectory(prefix="delegate-pane-") as directory:
     (target / ".claude-plugin").mkdir()
     shutil.copyfile(root / ".claude-plugin/plugin.json", target / ".claude-plugin/plugin.json")
     (target / "tests").mkdir()
+    # Native modules accept code only; wrap the one JSON fixture in a temporary module.
+    (target / "tests/fixtures").mkdir()
+    fixture = (root / "tests/fixtures/pane.json").read_text()
+    (target / "tests/fixtures/pane.ts").write_text("export default " + fixture)
     for test in (root / "tests").glob("*.test.ts*"):
         shutil.copyfile(test, target / "tests" / test.name)
     # Fixed arguments and our own temporary directory; no user command input.

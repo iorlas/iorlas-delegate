@@ -1,3 +1,4 @@
+import fixture from './fixtures/pane'
 import { expect, mock, test } from 'claude-code/testing'
 import { attentionKey } from '../hooks/format'
 
@@ -24,7 +25,7 @@ test('snapshot table on desktop and terminal; refresh, error, session end', asyn
           now: 1800000000,
           corrupt: [{}],
           limits: [{ name: 'secondary', source: 'codex', used_pct: 62, window_minutes: 10080,
-            resets_at: 1800003600, at: 1800000000, health: 'watch', projected_pct: 91, stale: false }],
+            resets_at: 1800003600, at: 1800000000, pace: 'watch', projected_pct: 91, fresh: true, age: 0 }],
           rows: ['running', 'done', 'failed'].map((state, n) => ({
             session_id: `s${n}`,
             parent_id: 'parent',
@@ -33,7 +34,7 @@ test('snapshot table on desktop and terminal; refresh, error, session end', asyn
             section: state === 'running' ? 'ACTIVE' : state === 'failed' ? 'NEEDS ATTENTION' : 'RECENT',
             failed: state === 'failed',
             issues: false,
-            tokens: { in: 84000, cached: 3100000, out: 6600, reasoning: null },
+            tokens: { in: 84000, cached: 3100000, out: 6600, reasoning: null, fresh: 0, new: 6600 },
             cost_usd: null,
             state,
             title: `Task ${state}`,
@@ -108,7 +109,7 @@ test('parent groups, calm history, inspected failures, accordion and narrow colu
     last_activity_at: now - 100,
     ended_at: now - 10,
     updated_at: now - 10,
-    tokens: { in: 84000, cached: 3100000, out: 6600, reasoning: 1000 },
+    tokens: { in: 84000, cached: 3100000, out: 6600, reasoning: 1000, fresh: 0, new: 6600 },
     cost_usd: 0.04,
     cost_source: 'harness',
     problems: [],
@@ -154,11 +155,12 @@ test('parent groups, calm history, inspected failures, accordion and narrow colu
     const review = 'group:["Claude","review"]'
     const archive = 'group:["Claude","archive"]'
     expect((await ui.find({ key: review }))?.text).toContain(
-      surface === 'desktop' ? '▾ Console review · 1 need you · 1 working · 9 done' : '▾ Console review · 0 need you · 1 working · 10 done'
+      surface === 'desktop' ? '▾ Console review · 1 need you · 1 working · 9 earlier'
+        : '▾ Console review · 0 need you · 1 working · 10 earlier'
     )
     expect((await ui.find({ key: archive }))?.text).toContain('▸ Archive')
     expect(
-      await ui.find(surface === 'desktop' ? { type: 'Svg' } : { type: 'Text', text: /0 need you · 2 working · 11 done/ })
+      await ui.find(surface === 'desktop' ? { type: 'Svg' } : { type: 'Text', text: /0 need you · 2 working · 11 earlier/ })
     ).toBeDefined()
     expect((await ui.find({ key: 'group:["Claude","waiting"]' }))?.text).toContain('▸ Waiting')
     expect(await ui.find({ key: 'queued' })).toBeUndefined()
@@ -191,7 +193,7 @@ test('parent groups, calm history, inspected failures, accordion and narrow colu
     await ui.press({ key: archive })
     expect(await ui.find({ key: 'old-issues' })).toBeDefined()
     expect(await ui.findAll({ type: 'Text', text: /NEEDS YOU/ })).toHaveLength(0)
-    expect((await ui.find({ type: 'Text', text: /6 failed cmds/ }))?.props.dimColor).toBe(true)
+    expect(await ui.find({ type: 'Text', text: /6 failed cmds/ })).toBeUndefined()
     expect((await ui.find({ key: 'old-issues' }))?.text).toContain(surface === 'desktop' ? '✅' : '✓')
     await ui.press({ key: 'old-issues' })
     expect((await ui.find({ type: 'Text', text: 'recorded issue' }))?.text).toBe('recorded issue')
@@ -209,7 +211,7 @@ test('parent groups, calm history, inspected failures, accordion and narrow colu
       props: { title: 'Delegate', isFocused: false, bodyColumns: width, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} }
     })
     expect(await ui.find({ type: 'Text', text: /codex · observed/ })).toBeDefined()
-    expect(!!(await ui.find({ type: 'Text', text: '1m' }))).toBe(true)
+    expect(!!(await ui.find({ type: 'Text', text: /^1m \d+s$/ }))).toBe(true)
     expect(await ui.find({ type: 'Text', text: 'Task run-full-id' })).toBeDefined()
     await ui.unmount()
   }
@@ -254,7 +256,7 @@ test('local command clock, wait colours and session cancellation', async ($, on)
             current: kind === 'waiting' ? null : `current ${kind}`,
             harness: 'codex',
             model: 'sol',
-            tokens: { in: 1000, out: 200 },
+            tokens: { in: 1000, out: 200, fresh: 1000, new: 1200 },
             problems: []
           }))
         }),
@@ -272,7 +274,7 @@ test('local command clock, wait colours and session cancellation', async ($, on)
     surface: 'terminal',
     props: { title: 'Delegate', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} }
   })
-  expect((await ui.find({ type: 'Text', text: /1 need you · 4 working · 0 done/ }))?.text).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /1 need you · 4 working · 0 earlier/ }))?.text).toBeDefined()
   for (const label of ['NEEDS YOU · 1', 'WORKING · 4']) expect(await ui.find({ type: 'Text', text: label })).toBeDefined()
   for (const activity of ['running current model · 10s', 'running current command · 1m', 'waiting on command · 1m']) {
     const segment = await ui.find({ type: 'Text', text: activity })
@@ -280,7 +282,7 @@ test('local command clock, wait colours and session cancellation', async ($, on)
     expect(segment?.props.dimColor).toBe(false)
     expect(segment?.text).toBe(activity)
   }
-  const metadata = await ui.find({ type: 'Text', text: ' · codex · sol · 1.2k tok' })
+  const metadata = await ui.find({ type: 'Text', text: ' · codex · sol · 1.2k new' })
   expect(metadata?.props.dimColor).toBe(true)
   expect(metadata?.props.color).toBeUndefined()
   expect((await ui.find({ type: 'Text', text: '30s' }))?.props.color).toBe('claude')
@@ -292,8 +294,8 @@ test('local command clock, wait colours and session cancellation', async ($, on)
   expect(calls).toBe(1)
   expect((await ui.find({ type: 'Text', text: /running current model · 11s/ }))?.props.color).toBe('warning')
   expect((await ui.find({ type: 'Text', text: /running current command · 1m/ }))?.props.color).toBe('warning')
-  expect((await ui.find({ type: 'Text', text: 'waiting on command · 1m' }))?.props.color).toBe('warning')
-  expect((await ui.find({ type: 'Text', text: 'waiting on command · 1m' }))?.props.dimColor).toBe(false)
+  expect((await ui.find({ type: 'Text', text: 'waiting on command · 1m 1s' }))?.props.color).toBe('warning')
+  expect((await ui.find({ type: 'Text', text: 'waiting on command · 1m 1s' }))?.props.dimColor).toBe(false)
   expect((await ui.find({ type: 'Text', text: '32s' }))?.props.color).toBe('warning')
   expect(await ui.find({ type: 'Text', text: /running current model · 11s/ })).toBeDefined()
   await $.session.end({ reason: 'clear', sessionId: 'test-session', resume: { id: 'test-session' } })
@@ -317,14 +319,14 @@ test('thinking rows keep activity colour and omit unknown segments on both surfa
     current_since: null, harness: 'codex', model: 'sol', tokens: { in: null, out: null }, problems: []
   }))
   on('state.get', { key: 'feed' }, () => ({ value: { version: 1, value: {
-    shape: 'feed-6', value: { snapshot: { type: 'snapshot', now, rows, limits: [], corrupt: [] }, error: false, tick: 0 }
+    shape: 'feed-7', value: { snapshot: { type: 'snapshot', now, rows, limits: [], corrupt: [] }, error: false, tick: 0 }
   } } }))
   for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({
       plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface,
       props: { title: 'Delegate', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} }
     })
-    for (const activity of ['thinking · last activity 12s ago', 'thinking', 'thinking · last activity 9m ago',
+    for (const activity of ['thinking · last activity 12s ago', 'thinking', 'thinking · last activity 9m 59s ago',
       'running pytest', 'waiting on tool']) {
       const segment = await ui.find({ type: 'Text', text: activity })
       expect(segment?.props.color).toBe('claude')
@@ -342,7 +344,7 @@ test('thinking rows keep activity colour and omit unknown segments on both surfa
     const metadata = await ui.find({ type: 'Text', text: ' · codex · sol' })
     expect(metadata?.props.dimColor).toBe(true)
     expect(metadata?.props.color).toBeUndefined()
-    expect((await ui.find({ key: 'done' }))?.text).toContain('— tok')
+    expect((await ui.find({ key: 'done' }))?.text).toContain('— new')
     await ui.unmount()
   }
 })
@@ -369,7 +371,7 @@ test('tabs, bounded widgets, sparkline spacing, timeline intervals and surface i
     current: 'pytest tests/',
     current_since: now - 1200,
     waiting_on: 'command',
-    tokens: { in: 100, cached: 10, out: 20 },
+    tokens: { in: 100, cached: 10, out: 20, fresh: 90, new: 110 },
     problems: []
   }))
   on('command.register', () => ({ value: { command: 'delegate-pane' } }))
@@ -399,7 +401,7 @@ test('tabs, bounded widgets, sparkline spacing, timeline intervals and surface i
     expect(await ui.find({ type: 'Text', text: 'Click a session to inspect' })).toBeDefined()
     expect((await ui.find({ type: 'Text', text: /^Sessions$/ }))?.props.weight).toBe('semibold')
     expect((await ui.find({ type: 'Text', text: /^Sessions$/ }))?.props.color).toBe('claude')
-    const glyphs = surface === 'desktop' ? ['⏳ 🔁', '✅', '❌', '⚠️', '⏸', '🕓', '❓'] : ['… ↻', '✓', '×', '!', 'Ⅱ', '◷', '?']
+    const glyphs = surface === 'desktop' ? ['⏳', '✅', '❌', '⚠️', '⏸', '🕓', '❓'] : ['…', '✓', '×', '!', 'Ⅱ', '◷', '?']
     const texts = (await ui.findAll({ type: 'Text' })).map((element) => element.text)
     for (const text of glyphs) expect(texts).toContain(text)
     expect((await ui.find({ type: 'Text', text: /running pytest tests\/ · 20m/ }))?.props.dimColor).toBe(false)
@@ -407,7 +409,7 @@ test('tabs, bounded widgets, sparkline spacing, timeline intervals and surface i
       const widget = (await ui.find({ type: 'Svg' }))!
       expect(widget.props.height).toBe(130)
       const source = String(widget.props.source)
-      expect(source).toContain('Tokens · shown sessions')
+      expect(source).toContain('New tokens · shown')
       expect(source).not.toContain('sample')
       const labelY = Number(/y="(\d+)" font-size="12">Session starts/.exec(source)![1])
       const barsY = [...source.matchAll(/<rect x="[\d.]+" y="([\d.]+)" width="18"/g)].map((m) => Number(m[1]))
@@ -495,7 +497,7 @@ test('section failures draw a safe error line and leave tabs usable', async ($, 
   await ui.unmount()
 })
 
-test('stored inspections hydrate, all attention kinds move to completed, final row stays in the tree', async ($, on) => {
+test('stored inspections hydrate; clicked stuck stays in needs you and seen failures appear under Earlier', async ($, on) => {
   const now = 1800000000
   const rows = ['failed', 'stuck', 'rejected'].map((kind, i) => ({
     session_id: kind,
@@ -510,7 +512,7 @@ test('stored inspections hydrate, all attention kinds move to completed, final r
     started_at: now - 800,
     ended_at: kind === 'stuck' ? null : now - i,
     updated_at: now,
-    tokens: { in: 100, out: 20 },
+    tokens: { in: 100, out: 20, fresh: 100, new: 120 },
     harness: 'codex',
     model: 'sol',
     problems: [],
@@ -542,18 +544,19 @@ test('stored inspections hydrate, all attention kinds move to completed, final r
       props: { title: 'Delegate', isFocused: true, bodyColumns: 30, placement: 'dock', scroll: { offset: 0, bodyRows: 4 }, view: {} }
     })
     expect((await ui.find({ key: 'group:["Claude","test-session"]' }))?.text).toContain(
-      surface === 'desktop' ? 'This session · 2 need you' : 'This session · 0 need you'
+      surface === 'desktop' ? 'This session · 2 need you' : 'This session · 1 need you'
     )
     if (surface === 'desktop') {
       await ui.press({ key: 'stuck' })
       await ui.press({ key: 'rejected' })
       await ui.press({ key: 'close:rejected' })
     }
-    expect(await ui.find({ type: 'Text', text: /NEEDS YOU/ })).toBeUndefined()
-    expect(await ui.find({ type: 'Text', text: 'COMPLETED · 3' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'NEEDS YOU · 1' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'EARLIER · 2' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /COMPLETED/ })).toBeUndefined()
     const final = (await ui.find({ key: 'rejected' }))!
-    expect(final.text).toContain('took 13m')
-    expect(final.text).toContain('codex · sol · 120 tok')
+    expect(final.text).toContain('took 13m 18s')
+    expect(final.text).toContain('codex · sol · 120 new')
     expect((await ui.findAll({ type: 'Box' })).some((box) => box.props.paddingY === 'xs')).toBe(true)
     // Native card rows grow around both lines; no fixed-height list clips the last row.
     expect((await ui.findAll({ type: 'Box' })).some((box) => box.props.height != null)).toBe(false)
@@ -580,7 +583,7 @@ test('quiet current-session history opens newest five, other history folds and u
   }))
   const snapshot = { type: 'snapshot', limits: [], now, rows, corrupt: [] }
   on('state.get', { key: 'feed' }, () => ({
-    value: { value: { shape: 'feed-6', value: { snapshot, error: false, tick: 0 } }, version: 1 }
+    value: { value: { shape: 'feed-7', value: { snapshot, error: false, tick: 0 } }, version: 1 }
   }))
   for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({
@@ -619,7 +622,7 @@ test('quiet summary waits for a nonempty loaded snapshot and zero working and at
   on('session.id', () => ({ value: 'test-session' }))
   let snapshot = null
   on('state.get', { key: 'feed' }, () => ({
-    value: { value: { shape: 'feed-6', value: { snapshot, error: false, tick: 0 } }, version: 1 }
+    value: { value: { shape: 'feed-7', value: { snapshot, error: false, tick: 0 } }, version: 1 }
   }))
   const mount = () => $.ui.mount({
     plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface: 'terminal',
@@ -667,6 +670,37 @@ test('older feed and view shapes never render their stale snapshot or navigation
     expect(await ui.find({ type: 'Text', text: /OLD Needs you 15|Updates unavailable|All quiet/ })).toBeUndefined()
     expect((await ui.find({ type: 'Text', text: /^Sessions$/ }))?.props.weight).toBe('semibold')
     expect(await ui.find({ type: 'Text', text: 'Widgets unavailable' })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+test('real snapshot keeps four failed runs visible, shows red old Codex and new tokens on both surfaces', async ($, on) => {
+  mock.store(on)
+  mock.clock(on)
+  on('session.id', () => ({ value: fixture.rows[0].parent_id }))
+  on('state.get', { key: 'feed' }, () => ({
+    value: { value: { shape: 'feed-7', value: { snapshot: fixture, error: false, tick: 0 } }, version: 1 }
+  }))
+  const failed = fixture.rows.filter((r) => r.state === 'failed')
+  expect(failed.length).toBe(4)
+  const target = fixture.rows.find((r) => r.session_id.startsWith('fc22958d'))!
+  for (const surface of ['desktop', 'terminal'] as const) {
+    const ui = await $.ui.mount({
+      plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface,
+      props: { title: 'Delegate', isFocused: true, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} }
+    })
+    expect(await ui.find({ type: 'Text', text: 'NEEDS YOU · 4' })).toBeDefined()
+    for (const row of failed) expect(await ui.find({ key: row.session_id })).toBeDefined()
+    if (surface === 'desktop') {
+      const source = String((await ui.find({ type: 'Svg' }))!.props.source)
+      expect(source).toContain('stroke="#c4453c"')
+      expect(source).toContain('10h old')
+      expect(source).toContain('>76%</text>')
+      expect(source).toContain('fill="#b77b16" opacity="1">4')
+      await ui.press({ key: `older:${JSON.stringify([target.host, target.parent_id])}` })
+    }
+    expect((await ui.find({ key: target.session_id }))?.text).toContain('171.7k new')
+    expect(await ui.find({ type: 'Text', text: /COMPLETED/ })).toBeUndefined()
     await ui.unmount()
   }
 })

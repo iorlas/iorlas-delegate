@@ -1,4 +1,4 @@
-"""Snapshot contract over synthetic records only."""
+"""Snapshot contract over isolated records and a sanitized real snapshot."""
 
 import io
 import json
@@ -106,14 +106,14 @@ print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
             "session_id parent_id host owner_label title state phase harness model actual_model requested "
             "created_at started_at ended_at updated_at stop_requested delivered stuck resumable tokens "
             "usage_incomplete cost_usd cost_source problems verification_text section failed issues "
-            "last_activity_at waiting_on current current_since attempts"
+            "last_activity_at waiting_on current current_since attempts reason"
         )
         self.assertEqual(set(row), set(keys.split()))
         self.assertEqual([r["state"] for r in snap["rows"][-3:]], ["done", "failed", "running"])
         self.assertEqual(snap["rows"][-4]["state"], "unknown")  # unpublished done is never completion
         self.assertIsNone(row["cost_usd"])
         self.assertEqual(row["cost_source"], "unknown")
-        self.assertEqual(row["tokens"], dict.fromkeys(("in", "cached", "out", "reasoning")))
+        self.assertEqual(row["tokens"], dict.fromkeys(("in", "cached", "out", "reasoning", "fresh", "new")))
         self.assertNotIn("synthetic", text)
         self.assertNotIn("private answer", text)
         self.assertLessEqual(len(row["title"]), 160)
@@ -123,7 +123,7 @@ print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
 
     def test_attention_age_and_snapshot_detail(self):
         now = 1800000000
-        for state in ("done", "failed", "interrupted", "stopped", "running", "queued"):
+        for state in ("done", "failed", "interrupted", "stopped", "unknown", "running", "queued"):
             for age in (7199, 7200, 7201, 86401):
                 with self.subTest(state=state, age=age):
                     raw = session_record(
@@ -142,11 +142,13 @@ print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
                     with patch("delegate.feed.is_stuck", return_value=False):
                         result = feed.row(raw, now)
                     active = state in {"running", "queued"}
-                    attention = state != "done" and age < 7200
+                    attention = state in {"failed", "interrupted", "unknown"}
                     self.assertEqual(result["section"], "ACTIVE" if active else "NEEDS ATTENTION" if attention else "RECENT")
-                    self.assertEqual(result["failed"], state in {"failed", "interrupted", "stopped"})
+                    self.assertEqual(result["failed"], state in {"failed", "interrupted", "unknown"})
                     self.assertEqual(result["issues"], state == "done")
-                    self.assertEqual(result["tokens"], {"in": 84000, "cached": 80000, "out": 12300, "reasoning": 1000})
+                    self.assertEqual(
+                        result["tokens"], {"in": 84000, "cached": 80000, "out": 12300, "reasoning": 1000, "fresh": 4000, "new": 16300}
+                    )
                     self.assertEqual(result["requested"], "sol")
 
     def test_clean_completion_and_rejected_verification(self):
@@ -262,28 +264,30 @@ print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
                     "resets_at": now + 9000,
                     "source": "codex",
                     "at": now,
-                    "health": "watch",
+                    "pace": "watch",
                     "projected_pct": 80,
-                    "stale": False,
+                    "fresh": True,
+                    "age": 0,
                 },
             )
             for used, health, projected in ((39, "healthy", 78), (50, "watch", 100), (51, "will-run-out", 102)):
                 window["used"] = used
                 result = cast(list[Record], feed.snapshot()["limits"])[0]
-                self.assertEqual((result["health"], result["projected_pct"]), (health, projected))
+                self.assertEqual((result["pace"], result["projected_pct"]), (health, projected))
             reading["at"] = now - 300
             stale = cast(list[Record], feed.snapshot()["limits"])[0]
-            self.assertTrue(stale["stale"])
-            self.assertEqual(stale["health"], "stale")
-            self.assertIsNone(stale["projected_pct"])
+            self.assertTrue(not stale["fresh"])
+            self.assertEqual(stale["pace"], "will-run-out")
+            self.assertEqual(stale["projected_pct"], 102)
+            self.assertEqual(stale["age"], 300)
             reading["at"] = now
             window["resets_at"] = None
             unknown = cast(list[Record], feed.snapshot()["limits"])[0]
             self.assertIsNone(unknown["resets_at"])
             self.assertIsNone(unknown["projected_pct"])
-            self.assertEqual(unknown["health"], "unknown")
+            self.assertEqual(unknown["pace"], "unknown")
             with patch.object(quota, "pace", return_value="gathering pace") as pace:
-                self.assertEqual(cast(list[Record], feed.snapshot()["limits"])[0]["health"], "gathering pace")
+                self.assertEqual(cast(list[Record], feed.snapshot()["limits"])[0]["pace"], "gathering pace")
                 pace.assert_called_once_with(window, now, now)
 
     def test_limits_local_telemetry_preserves_every_window(self):
@@ -307,3 +311,49 @@ print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
         self.assertEqual([limit["name"] for limit in limits], ["primary", "secondary"])
         self.assertEqual([limit["used_pct"] for limit in limits], [62, 18])
         self.assertIsNone(limits[1]["resets_at"])
+
+    def test_real_fixture_projection_and_token_unknowns(self):
+        fixture = json.loads((Path(__file__).parent / "fixtures/pane.json").read_text())
+        failed = []
+        for row in fixture["rows"]:
+            raw = session_record(parent_id=row["parent_id"], state=row["state"], tokens=row["tokens"])
+            projected = feed.row(raw, fixture["now"])
+            self.assertEqual(projected["tokens"], row["tokens"])
+            self.assertEqual(projected["section"], row["section"])
+            if row["state"] == "failed":
+                failed.append(row)
+                self.assertEqual(projected["section"], "NEEDS ATTENTION")
+        self.assertEqual(len(failed), 4)
+        limit = fixture["limits"][0]
+        window: Window = {
+            "name": limit["name"],
+            "used": limit["used_pct"],
+            "window_minutes": limit["window_minutes"],
+            "resets_at": limit["resets_at"],
+        }
+        reading: Reading = {"at": limit["at"], "reached": None, "windows": [window]}
+        with patch.object(quota, "snapshot", return_value={limit["source"]: reading}):
+            self.assertEqual(feed.limits(fixture["now"]), fixture["limits"])
+        self.assertEqual(limit["pace"], "will-run-out")
+        self.assertFalse(limit["fresh"])
+        self.assertGreater(limit["projected_pct"], 100)
+        for incoming, cached, output, fresh, new in [(None, 10, 20, None, None), (10, 20, 3, 0, 3), (10, None, None, 10, 10)]:
+            raw = session_record(
+                parent_id="p",
+                state="failed",
+                reason="launch failed\n" + "x" * 200,
+                tokens={"in": incoming, "cached": cached, "out": output},
+            )
+            result = feed.row(raw, 1000)
+            amounts, reason = cast(Record, result["tokens"]), cast(str, result["reason"])
+            self.assertEqual((amounts["fresh"], amounts["new"]), (fresh, new))
+            self.assertTrue(reason.startswith("launch failed"))
+            self.assertLessEqual(len(reason), 160)
+            self.assertNotIn("\n", reason)
+
+    def test_freshness_scales_with_window(self):
+        for minutes, threshold in [(60, 300), (300, 300), (1440, 864), (10080, 3600)]:
+            window: Window = {"name": "primary", "used": 40, "window_minutes": minutes, "resets_at": 999999}
+            self.assertTrue(quota.fresh(window, 100, 100 + threshold - 1))
+            self.assertFalse(quota.fresh(window, 100, 100 + threshold))
+            self.assertFalse(quota.fresh(window, 100, 99))

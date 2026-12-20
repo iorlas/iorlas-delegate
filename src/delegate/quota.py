@@ -54,6 +54,10 @@ def projected(window: Window, at: float) -> float:
     return window["used"] / ((at - (reset - minutes * 60)) / (minutes * 60))
 
 
+def fresh(window: Window, at: float, now: float) -> bool:
+    return 0 <= now - at < min(60, max(5, window["window_minutes"] * 0.01)) * 60
+
+
 def pace(window: Window, at: float, now: float) -> str:
     used, minutes, reset = window["used"], window["window_minutes"], window["resets_at"]
     if reset is None or not all(math.isfinite(v) for v in (used, minutes, reset, at, now)):

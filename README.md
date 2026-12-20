@@ -281,17 +281,19 @@ See [integration details](docs/dev/integrations.md) for readiness, attempt recor
 Run `/delegate-pane` in Claude to open the read-only, all-owner session table (automatic in Desktop).
 Sessions are grouped by parent. Click a group to fold it, or a row to inspect its recorded details;
 Tab then Enter works too. Unseen attention rows stay visible; “+N older” reveals history beyond the newest five.
-Needs you covers stuck workers, failures within two hours, and rejected verification until inspected.
-Inspection persists across restarts in the plugin store; seen rows move to Completed.
-Needs you comes first, then Working and Completed. Each group header shows its counts.
-Desktop shows Working / Need you / Tokens widgets and a six-hour session-start sparkline.
-Tokens are input + output for shown sessions (all retained rows, including folded history); the tooltip flags incomplete observations.
-No limit ring is shown: quota is not included in this snapshot feed.
+Needs you covers stuck workers, failed/interrupted/unknown runs and rejected verification until inspected.
+Inspection persists across restarts; seen rows move to Earlier. Stuck workers stay in Needs you; owner-stopped runs never enter it.
+Needs you comes first, then Working and Earlier. Each group header shows its counts.
+Desktop shows Working / Need you / New tokens widgets and a six-hour session-start sparkline.
+New tokens are fresh input (input minus cached, floored at zero) + output for all retained rows, including folded history.
+The tooltip carries total input + output, cache hit percentage and incomplete observations.
+The limit ring shows the most pressing fresh projection, falling back to the worst available floor projection.
+Old readings retain their pace colour, show their age and assume zero use since the reading.
 Sessions / Timeline switches between native rows and up to eight observed intervals (running first), with hover details on Desktop.
 Timeline omits rows without observed start/end times; the terminal uses text intervals.
 Rows show a status icon, task, elapsed duration or completion age, harness/model and tokens.
 Running rows show a command/tool name and time since that command started, ticking locally every second.
-Retry/fallback badges appear when more than one attempt is recorded; expanded details show the attempt count.
+Expanded details show the attempt count.
 Model waits over 10s and command/tool waits over 60s turn amber; workers with ten minutes of inactivity show red “stuck · no activity”.
 Current activity logs cannot identify model waits; these stay unknown. Tokens and reported costs are compact; missing observations show “—”.
 It refreshes every three seconds; failed refreshes retain the last table.
