@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.171.0 - 2026-12-20
+
+- Delegate pane slice 1 (Fable review): new tokens, failures persist, agreeing counts, red stale limit
+
 ## 0.170.0 - 2026-12-19
 
 - Delegate pane 4b: thinking wording, no bare dash segments on running rows
