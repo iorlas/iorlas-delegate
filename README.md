@@ -279,26 +279,23 @@ See [integration details](docs/dev/integrations.md) for readiness, attempt recor
 ### Claude pane
 
 Run `/delegate-pane` in Claude to open the read-only, all-owner session table (automatic in Desktop).
-Sessions are grouped by parent. Click a group to fold it, or a row to inspect its recorded details;
-Tab then Enter works too. Unseen attention rows stay visible; “+N older” reveals history beyond the newest five.
-Needs you covers stuck workers, failed/interrupted/unknown runs and rejected verification until inspected.
-Inspection persists across restarts; seen rows move to Earlier. Stuck workers stay in Needs you; owner-stopped runs never enter it.
-Needs you comes first, then Working and Earlier. Each group header shows its counts.
-Desktop shows Working / Need you / New tokens widgets and a six-hour session-start sparkline.
-New tokens are fresh input (input minus cached, floored at zero) + output for all retained rows, including folded history.
-The tooltip carries total input + output, cache hit percentage and incomplete observations.
-The limit ring shows the most pressing fresh projection, falling back to the worst available floor projection.
-Old readings retain their pace colour, show their age and assume zero use since the reading.
-Sessions / Timeline switches between native rows and up to eight observed intervals (running first), with hover details on Desktop.
-Timeline omits rows without observed start/end times; the terminal uses text intervals.
-Rows show a status icon, task, elapsed duration or completion age, harness/model and tokens.
-Running rows show a command/tool name and time since that command started, ticking locally every second.
-Expanded details show the attempt count.
-Model waits over 10s and command/tool waits over 60s turn amber; workers with ten minutes of inactivity show red “stuck · no activity”.
-Current activity logs cannot identify model waits; these stay unknown. Tokens and reported costs are compact; missing observations show “—”.
-It refreshes every three seconds; failed refreshes retain the last table.
-Arrow keys scroll rather than select rows. Close details by clicking again or using Close details;
-Esc also closes details in the terminal (Desktop does not expose that key hook).
+The headline gives one verdict: red problem, amber watch, orange working, green clear or grey blind.
+Up to three reasons name the signals; click a session reason to open its details.
+Python decides severity: running 30/60 minutes, quiet three minutes or existing stuck, queued 10/30 minutes,
+unacknowledged failures or rejected verification, repeated title within the same parent over six hours, limit pace,
+and results never collected. Failed starts under 30 seconds with no tokens are watch; owner-stopped runs never count.
+Inspection acknowledges failures across restarts. Clicking a stuck worker does not clear its alert.
+The all-owner list is flat: Needs you (problem before watch), Working, Since you left, Earlier.
+Earlier starts folded and toggles both ways. A different owner appears as a dim tag on its row.
+“Since you left” starts at the previous visit's last render after 30 minutes away; the first visit uses 24 hours.
+Done without accepted verification has a neutral ✓; green ✅ is reserved for accepted verification.
+Rows show their alert reason on the second line; click to inspect recorded activity and verification.
+Desktop retains the limit ring with pace colour and reading age, plus the Sessions / Timeline tabs.
+Timeline shows up to eight observed intervals; the terminal uses text intervals.
+It refreshes every three seconds. A failed refresh or a snapshot older than 15 seconds shows “No fresh data · as of …”
+and freezes local elapsed text. A section rendering failure leaves the other sections usable.
+Arrow keys scroll. Close details by clicking again or using Close details; Esc also works in the terminal.
 Run native pane/formatter tests with `uv run --locked python dev/check_pane.py` (requires Claude Code).
 The installed plugin also provides `/bin/sh /path/to/plugin/launch.sh feed snapshot`: one compact JSON object,
-all retained sessions, no answer bodies. The MCP tool list is unchanged.
+all retained sessions, no answer bodies. Optional `--since EPOCH` sets the visit boundary;
+`--ack ID,ID` supplies inspected failures. The MCP tool list is unchanged.

@@ -16,9 +16,10 @@ from .server import VERBS, Server
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="python -m delegate", description=__doc__)
     commands = root.add_subparsers(dest="command", required=True, help="delegate verb")
-    commands.add_parser("feed", help="read-only pane feed", description="Observe all retained sessions without writes.").add_argument(
-        "action", choices=["snapshot"], help="snapshot of all owners"
-    )
+    pane = commands.add_parser("feed", help="read-only pane feed", description="Observe all retained sessions without writes.")
+    pane.add_argument("action", choices=["snapshot"], help="snapshot of all owners")
+    pane.add_argument("--since", type=float, help="previous visit end, Unix seconds (default: last 24h)")
+    pane.add_argument("--ack", default="", help="comma-separated inspected session IDs")
     for name, (required, properties, description) in VERBS.items():
         child = commands.add_parser(name, help=description, description=description)
         for key in properties:
@@ -44,7 +45,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     name, machine = args.pop("command"), args.pop("json", False)
     try:
         if name == "feed":
-            print(json.dumps(feed.snapshot(), separators=(",", ":"), allow_nan=False))
+            print(json.dumps(feed.snapshot(args["since"], frozenset(args["ack"].split(","))), separators=(",", ":"), allow_nan=False))
             return 0
         if path := args.pop("brief_file", None):
             args["brief"] = path.read_text(encoding="utf-8")

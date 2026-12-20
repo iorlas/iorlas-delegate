@@ -4,6 +4,264 @@
   "now": 1797726081.064637,
   "rows": [
     {
+      "session_id": "d7134f2c9eb84138b4a74c5bb911a1f6",
+      "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
+      "host": "Claude",
+      "state": "done",
+      "phase": "",
+      "harness": "claude",
+      "model": "claude-haiku-5-5",
+      "actual_model": "claude-haiku-5-5",
+      "requested": "haiku",
+      "created_at": 1797680081.098412,
+      "started_at": 1797680081.712053,
+      "ended_at": 1797680327.261975,
+      "updated_at": 1797680327.261975,
+      "owner_label": "Fixture owner",
+      "section": "Needs you",
+      "failed": false,
+      "issues": false,
+      "title": "pane live check 2: sleep 240",
+      "stop_requested": false,
+      "delivered": false,
+      "stuck": false,
+      "attempts": 1,
+      "resumable": true,
+      "tokens": {
+        "in": 20125,
+        "cached": 15337,
+        "out": 188,
+        "reasoning": null,
+        "fresh": 4788,
+        "new": 4976
+      },
+      "usage_incomplete": false,
+      "cost_usd": 0.0012045699999999999,
+      "cost_source": "harness",
+      "problems": [],
+      "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
+      "reason": "",
+      "alert": {
+        "level": "watch",
+        "why": "result never collected"
+      }
+    },
+    {
+      "session_id": "5d3d222007a34ce08ca1467dd7cc01d6",
+      "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
+      "host": "Claude",
+      "state": "done",
+      "phase": "",
+      "harness": "claude",
+      "model": "claude-haiku-5-5",
+      "actual_model": "claude-haiku-5-5",
+      "requested": "haiku",
+      "created_at": 1797677314.981196,
+      "started_at": 1797677315.795389,
+      "ended_at": 1797677476.060983,
+      "updated_at": 1797677476.060983,
+      "owner_label": "Fixture owner",
+      "section": "Needs you",
+      "failed": false,
+      "issues": false,
+      "title": "pane live check: sleep 150",
+      "stop_requested": false,
+      "delivered": false,
+      "stuck": false,
+      "attempts": 1,
+      "resumable": true,
+      "tokens": {
+        "in": 20270,
+        "cached": 9986,
+        "out": 267,
+        "reasoning": null,
+        "fresh": 10284,
+        "new": 10551
+      },
+      "usage_incomplete": false,
+      "cost_usd": 0.0022897600000000005,
+      "cost_source": "harness",
+      "problems": [],
+      "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
+      "reason": "",
+      "alert": {
+        "level": "watch",
+        "why": "result never collected"
+      }
+    },
+    {
+      "session_id": "e3ce791042ba485ea4a44a79704319ee",
+      "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
+      "host": "Claude",
+      "state": "failed",
+      "phase": "",
+      "harness": "claude",
+      "model": "fable",
+      "actual_model": "claude-fable-5-2",
+      "requested": "fable",
+      "created_at": 1797646971.923844,
+      "started_at": 1797646972.398098,
+      "ended_at": 1797646976.095177,
+      "updated_at": 1797646976.095177,
+      "owner_label": "Fixture owner",
+      "section": "Needs you",
+      "failed": true,
+      "issues": false,
+      "title": "design: importance-based routing, free first",
+      "stop_requested": false,
+      "delivered": true,
+      "stuck": false,
+      "attempts": 1,
+      "resumable": true,
+      "tokens": {
+        "in": 0,
+        "cached": 0,
+        "out": 0,
+        "reasoning": null,
+        "fresh": 0,
+        "new": 0
+      },
+      "usage_incomplete": false,
+      "cost_usd": 0.0,
+      "cost_source": "harness",
+      "problems": [],
+      "verification_text": "",
+      "reason": "",
+      "alert": {
+        "level": "watch",
+        "why": "failed start"
+      }
+    },
+    {
+      "session_id": "5c5c0241b7de42c5bc0495e0d262afcc",
+      "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
+      "host": "Claude",
+      "state": "failed",
+      "phase": "",
+      "harness": "grok",
+      "model": "xai/grok-4.7",
+      "actual_model": "",
+      "requested": "grok",
+      "created_at": 1797617058.2037902,
+      "started_at": 1797617058.8935459,
+      "ended_at": 1797617063.128927,
+      "updated_at": 1797617063.128927,
+      "owner_label": "Fixture owner",
+      "section": "Needs you",
+      "failed": true,
+      "issues": false,
+      "title": "auth probe grok 2",
+      "stop_requested": false,
+      "delivered": true,
+      "stuck": false,
+      "attempts": 1,
+      "resumable": true,
+      "tokens": {
+        "in": null,
+        "cached": null,
+        "out": null,
+        "reasoning": null,
+        "fresh": null,
+        "new": null
+      },
+      "usage_incomplete": false,
+      "cost_usd": 0.0,
+      "cost_source": "harness",
+      "problems": [],
+      "verification_text": "",
+      "reason": "",
+      "alert": {
+        "level": "watch",
+        "why": "failed start"
+      }
+    },
+    {
+      "session_id": "f15408f958c54e2c83ab884a120e847e",
+      "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
+      "host": "Claude",
+      "state": "failed",
+      "phase": "",
+      "harness": "grok",
+      "model": "xai/grok-4.7",
+      "actual_model": "",
+      "requested": "grok",
+      "created_at": 1797614741.41178,
+      "started_at": 1797614741.929645,
+      "ended_at": 1797614745.3905878,
+      "updated_at": 1797614745.3905878,
+      "owner_label": "Fixture owner",
+      "section": "Needs you",
+      "failed": true,
+      "issues": false,
+      "title": "auth probe grok",
+      "stop_requested": false,
+      "delivered": true,
+      "stuck": false,
+      "attempts": 1,
+      "resumable": true,
+      "tokens": {
+        "in": null,
+        "cached": null,
+        "out": null,
+        "reasoning": null,
+        "fresh": null,
+        "new": null
+      },
+      "usage_incomplete": false,
+      "cost_usd": 0.0,
+      "cost_source": "harness",
+      "problems": [],
+      "verification_text": "",
+      "reason": "",
+      "alert": {
+        "level": "watch",
+        "why": "failed start"
+      }
+    },
+    {
+      "session_id": "ed46eecab72d49c195384d6177bdf604",
+      "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
+      "host": "Claude",
+      "state": "failed",
+      "phase": "",
+      "harness": "grok",
+      "model": "xai/grok-4.7",
+      "actual_model": "",
+      "requested": "grok",
+      "created_at": 1797566089.2349792,
+      "started_at": 1797566089.869101,
+      "ended_at": 1797566094.453836,
+      "updated_at": 1797566094.453836,
+      "owner_label": "Fixture owner",
+      "section": "Needs you",
+      "failed": true,
+      "issues": false,
+      "title": "Probe: can Grok run the gate tools",
+      "stop_requested": false,
+      "delivered": true,
+      "stuck": false,
+      "attempts": 1,
+      "resumable": true,
+      "tokens": {
+        "in": null,
+        "cached": null,
+        "out": null,
+        "reasoning": null,
+        "fresh": null,
+        "new": null
+      },
+      "usage_incomplete": false,
+      "cost_usd": 0.0,
+      "cost_source": "harness",
+      "problems": [],
+      "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
+      "reason": "",
+      "alert": {
+        "level": "watch",
+        "why": "failed start"
+      }
+    },
+    {
       "session_id": "fc22958d5f964105ba87272fabf5a660",
       "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
       "host": "Claude",
@@ -18,7 +276,7 @@
       "ended_at": 1797690930.028934,
       "updated_at": 1797690930.028934,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": true,
       "title": "Codex fresh rate-limit read via app-server (shelf any-agent)",
@@ -43,7 +301,11 @@
         "missing file"
       ],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "cba38611fd964838b190c2109a3716f6",
@@ -60,7 +322,7 @@
       "ended_at": 1797690070.232019,
       "updated_at": 1797690070.232019,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": false,
       "title": "Codex fresh rate-limit read via app-server (shelf any-agent)",
@@ -82,7 +344,11 @@
       "cost_source": "unknown",
       "problems": [],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "d87822c41a8845ac9ff8037d96063713",
@@ -99,7 +365,7 @@
       "ended_at": 1797687392.106137,
       "updated_at": 1797687392.106137,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": true,
       "title": "Pane 4b: thinking wording, no dash tokens",
@@ -124,7 +390,11 @@
         "missing file"
       ],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "bf86bcdd87404f4c8b0183b0b794cab2",
@@ -141,7 +411,7 @@
       "ended_at": 1797686511.4527118,
       "updated_at": 1797686511.4527118,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": true,
       "title": "Pane 4: limit ring from existing Codex quota",
@@ -166,7 +436,11 @@
         "missing file"
       ],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "efc847669c8d4f9e8edbd8730cd389fa",
@@ -183,7 +457,7 @@
       "ended_at": 1797685298.848941,
       "updated_at": 1797685298.848941,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": true,
       "title": "Limits research: which providers expose usage windows",
@@ -208,7 +482,11 @@
         "missing file"
       ],
       "verification_text": "",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "dbd066eff7f741e39850ab395bde24f2",
@@ -225,7 +503,7 @@
       "ended_at": 1797682732.465719,
       "updated_at": 1797682732.465719,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": true,
       "title": "Pane 3d: readable running line",
@@ -250,7 +528,11 @@
         "missing file"
       ],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "f9ace07d1d00488d9a210f87e39de73e",
@@ -267,7 +549,7 @@
       "ended_at": 1797682151.149458,
       "updated_at": 1797682151.149459,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": false,
       "title": "pane live check 3: sleep 300",
@@ -289,46 +571,11 @@
       "cost_source": "harness",
       "problems": [],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
-    },
-    {
-      "session_id": "d7134f2c9eb84138b4a74c5bb911a1f6",
-      "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
-      "host": "Claude",
-      "state": "done",
-      "phase": "",
-      "harness": "claude",
-      "model": "claude-haiku-5-5",
-      "actual_model": "claude-haiku-5-5",
-      "requested": "haiku",
-      "created_at": 1797680081.098412,
-      "started_at": 1797680081.712053,
-      "ended_at": 1797680327.261975,
-      "updated_at": 1797680327.261975,
-      "owner_label": "Fixture owner",
-      "section": "RECENT",
-      "failed": false,
-      "issues": false,
-      "title": "pane live check 2: sleep 240",
-      "stop_requested": false,
-      "delivered": false,
-      "stuck": false,
-      "attempts": 1,
-      "resumable": true,
-      "tokens": {
-        "in": 20125,
-        "cached": 15337,
-        "out": 188,
-        "reasoning": null,
-        "fresh": 4788,
-        "new": 4976
-      },
-      "usage_incomplete": false,
-      "cost_usd": 0.0012045699999999999,
-      "cost_source": "harness",
-      "problems": [],
-      "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "7710a551f28d45ae8ac7dd174a76a9a0",
@@ -345,7 +592,7 @@
       "ended_at": 1797677941.529747,
       "updated_at": 1797677941.529748,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": true,
       "title": "Pane slice 3c: calm state shows recent sessions",
@@ -370,46 +617,11 @@
         "missing file"
       ],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
-    },
-    {
-      "session_id": "5d3d222007a34ce08ca1467dd7cc01d6",
-      "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
-      "host": "Claude",
-      "state": "done",
-      "phase": "",
-      "harness": "claude",
-      "model": "claude-haiku-5-5",
-      "actual_model": "claude-haiku-5-5",
-      "requested": "haiku",
-      "created_at": 1797677314.981196,
-      "started_at": 1797677315.795389,
-      "ended_at": 1797677476.060983,
-      "updated_at": 1797677476.060983,
-      "owner_label": "Fixture owner",
-      "section": "RECENT",
-      "failed": false,
-      "issues": false,
-      "title": "pane live check: sleep 150",
-      "stop_requested": false,
-      "delivered": false,
-      "stuck": false,
-      "attempts": 1,
-      "resumable": true,
-      "tokens": {
-        "in": 20270,
-        "cached": 9986,
-        "out": 267,
-        "reasoning": null,
-        "fresh": 10284,
-        "new": 10551
-      },
-      "usage_incomplete": false,
-      "cost_usd": 0.0022897600000000005,
-      "cost_source": "harness",
-      "problems": [],
-      "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "5378438175dd4379adfbf4d09dbe7171",
@@ -426,7 +638,7 @@
       "ended_at": 1797675476.307543,
       "updated_at": 1797675476.307544,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": true,
       "title": "pane live check: sleep 150",
@@ -450,7 +662,11 @@
         "1 blocked by policy (sleep 150 && echo finish)"
       ],
       "verification_text": "",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "61d69558327445afb0491122fe8424e6",
@@ -467,7 +683,7 @@
       "ended_at": 1797674221.612643,
       "updated_at": 1797674221.6126442,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": true,
       "title": "Pane slice 3b: polish after owner screenshots",
@@ -493,7 +709,11 @@
         "missing tool"
       ],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "b84d3d4fd2874956bacb82414b6bcda7",
@@ -510,7 +730,7 @@
       "ended_at": 1797669592.115133,
       "updated_at": 1797669592.115134,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": true,
       "title": "Pane slice 3: widgets, rich rows, timeline",
@@ -534,7 +754,11 @@
         "6 of 48 commands failed"
       ],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "8756467835ac4324a33004f79dcae06d",
@@ -551,7 +775,7 @@
       "ended_at": 1797667321.5079648,
       "updated_at": 1797667321.5079648,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": true,
       "title": "Pane slice 2b: live timers, what we wait for",
@@ -576,7 +800,11 @@
         "missing file"
       ],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "e5833cb329af4d6d9970ad832891653e",
@@ -593,7 +821,7 @@
       "ended_at": 1797666169.408677,
       "updated_at": 1797666169.408677,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": true,
       "title": "Pane slice 2: readable, grouped, expandable",
@@ -618,7 +846,11 @@
         "missing file"
       ],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "b86b109e3c2d4620ac3bc037eed83720",
@@ -635,7 +867,7 @@
       "ended_at": 1797662736.1062531,
       "updated_at": 1797662736.106254,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": true,
       "title": "Pane slice 1: feed snapshot + table",
@@ -659,7 +891,11 @@
         "3 of 30 commands failed"
       ],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "9c27f2c1a3c045b180691192e8b98eee",
@@ -676,7 +912,7 @@
       "ended_at": 1797661909.944662,
       "updated_at": 1797661909.944662,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": true,
       "title": "Pane slice 1: feed snapshot + table",
@@ -700,7 +936,11 @@
         "15 of 67 commands failed"
       ],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "9880e021634742b0bc7d2a9ccfff5e81",
@@ -717,7 +957,7 @@
       "ended_at": 1797661001.370348,
       "updated_at": 1797661001.3703492,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": true,
       "title": "Delegate pane design",
@@ -742,7 +982,11 @@
         "missing file"
       ],
       "verification_text": "",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "6ca5b5a86fc747c98973fbffaea7b133",
@@ -759,7 +1003,7 @@
       "ended_at": 1797660782.7051961,
       "updated_at": 1797660782.7051961,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": true,
       "title": "Delegate pane design",
@@ -784,7 +1028,11 @@
         "missing file"
       ],
       "verification_text": "",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "66e42e2fdbdc44a292b96dd629ef80b0",
@@ -801,7 +1049,7 @@
       "ended_at": 1797657930.972268,
       "updated_at": 1797657930.972268,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": false,
       "title": "post-reload check",
@@ -823,7 +1071,11 @@
       "cost_source": "harness",
       "problems": [],
       "verification_text": "",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "ffacaa23025c467681dbbc9ef933ef75",
@@ -840,7 +1092,7 @@
       "ended_at": 1797657921.537009,
       "updated_at": 1797657921.537009,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": false,
       "title": "post-reload check",
@@ -862,7 +1114,11 @@
       "cost_source": "harness",
       "problems": [],
       "verification_text": "",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "0cdfcfc88be44e608c68c8bb43c91e45",
@@ -879,7 +1135,7 @@
       "ended_at": 1797650710.459108,
       "updated_at": 1797650710.459109,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": false,
       "title": "three MCP tools: run (absorbs resume), list, stop",
@@ -901,7 +1157,11 @@
       "cost_source": "unknown",
       "problems": [],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "ed2a91e1865a428e952bd6ce9a62b2f4",
@@ -918,7 +1178,7 @@
       "ended_at": 1797650388.707309,
       "updated_at": 1797650388.707309,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": false,
       "title": "tool wording test 2: resume",
@@ -940,7 +1200,11 @@
       "cost_source": "harness",
       "problems": [],
       "verification_text": "",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "72add8364d3e49f78d9432b253e22b32",
@@ -957,7 +1221,7 @@
       "ended_at": 1797650166.115564,
       "updated_at": 1797650166.115564,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": false,
       "title": "three MCP tools: run (absorbs resume), list, stop",
@@ -979,7 +1243,11 @@
       "cost_source": "unknown",
       "problems": [],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "1c2244916e3148e7a5f4846a92e70305",
@@ -996,7 +1264,7 @@
       "ended_at": 1797649406.749907,
       "updated_at": 1797649406.749907,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": false,
       "title": "three MCP tools: run (absorbs resume), list, stop",
@@ -1018,7 +1286,11 @@
       "cost_source": "unknown",
       "problems": [],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "16d94d78c96e408883029bd3a2358b2c",
@@ -1035,7 +1307,7 @@
       "ended_at": 1797648931.385354,
       "updated_at": 1797648931.385355,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": false,
       "title": "tool wording test: models",
@@ -1057,7 +1329,11 @@
       "cost_source": "harness",
       "problems": [],
       "verification_text": "",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "977f5decbd054e358bbc535c243044ef",
@@ -1074,7 +1350,7 @@
       "ended_at": 1797648930.961361,
       "updated_at": 1797648930.961362,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": false,
       "title": "tool wording test: resume",
@@ -1096,7 +1372,11 @@
       "cost_source": "harness",
       "problems": [],
       "verification_text": "",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "00d25ba0ff1a4de5be1cdaf1c84ebebf",
@@ -1113,7 +1393,7 @@
       "ended_at": 1797648637.7109451,
       "updated_at": 1797648637.710946,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Since you left",
       "failed": false,
       "issues": true,
       "title": "three MCP tools: run (absorbs resume), list, stop",
@@ -1139,46 +1419,11 @@
         "Python module unavailable: hermetic"
       ],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
-    },
-    {
-      "session_id": "e3ce791042ba485ea4a44a79704319ee",
-      "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
-      "host": "Claude",
-      "state": "failed",
-      "phase": "",
-      "harness": "claude",
-      "model": "fable",
-      "actual_model": "claude-fable-5-2",
-      "requested": "fable",
-      "created_at": 1797646971.923844,
-      "started_at": 1797646972.398098,
-      "ended_at": 1797646976.095177,
-      "updated_at": 1797646976.095177,
-      "owner_label": "Fixture owner",
-      "section": "NEEDS ATTENTION",
-      "failed": true,
-      "issues": false,
-      "title": "design: importance-based routing, free first",
-      "stop_requested": false,
-      "delivered": true,
-      "stuck": false,
-      "attempts": 1,
-      "resumable": true,
-      "tokens": {
-        "in": 0,
-        "cached": 0,
-        "out": 0,
-        "reasoning": null,
-        "fresh": 0,
-        "new": 0
-      },
-      "usage_incomplete": false,
-      "cost_usd": 0.0,
-      "cost_source": "harness",
-      "problems": [],
-      "verification_text": "",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "9207eb32977841c5994cc9c42dc9b201",
@@ -1195,7 +1440,7 @@
       "ended_at": 1797617951.293039,
       "updated_at": 1797617951.293039,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": true,
       "title": "pin bump any-agent 0.40.2 and exact sign-in hints",
@@ -1219,88 +1464,11 @@
         "6 of 47 commands failed"
       ],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
-    },
-    {
-      "session_id": "5c5c0241b7de42c5bc0495e0d262afcc",
-      "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
-      "host": "Claude",
-      "state": "failed",
-      "phase": "",
-      "harness": "grok",
-      "model": "xai/grok-4.7",
-      "actual_model": "",
-      "requested": "grok",
-      "created_at": 1797617058.2037902,
-      "started_at": 1797617058.8935459,
-      "ended_at": 1797617063.128927,
-      "updated_at": 1797617063.128927,
-      "owner_label": "Fixture owner",
-      "section": "NEEDS ATTENTION",
-      "failed": true,
-      "issues": false,
-      "title": "auth probe grok 2",
-      "stop_requested": false,
-      "delivered": true,
-      "stuck": false,
-      "attempts": 1,
-      "resumable": true,
-      "tokens": {
-        "in": null,
-        "cached": null,
-        "out": null,
-        "reasoning": null,
-        "fresh": null,
-        "new": null
-      },
-      "usage_incomplete": false,
-      "cost_usd": 0.0,
-      "cost_source": "harness",
-      "problems": [],
-      "verification_text": "",
-      "reason": ""
-    },
-    {
-      "session_id": "ea57fcd3f09a44fe9377c29c529f3dd0",
-      "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
-      "host": "Claude",
-      "state": "done",
-      "phase": "",
-      "harness": "codex",
-      "model": "gpt-6.1-sol",
-      "actual_model": "gpt-6.1-sol",
-      "requested": "sol",
-      "created_at": 1797615060.577622,
-      "started_at": 1797615061.320415,
-      "ended_at": 1797615686.6965618,
-      "updated_at": 1797615686.6965618,
-      "owner_label": "Fixture owner",
-      "section": "RECENT",
-      "failed": false,
-      "issues": true,
-      "title": "login hints per harness",
-      "stop_requested": false,
-      "delivered": true,
-      "stuck": false,
-      "attempts": 1,
-      "resumable": true,
-      "tokens": {
-        "in": 3157041,
-        "cached": 3072439,
-        "out": 10093,
-        "reasoning": 3474,
-        "fresh": 84602,
-        "new": 94695
-      },
-      "usage_incomplete": false,
-      "cost_usd": null,
-      "cost_source": "unknown",
-      "problems": [
-        "6 of 31 commands failed",
-        "missing file"
-      ],
-      "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "9314e52bbb0b46d18215050d3ed4f931",
@@ -1317,7 +1485,7 @@
       "ended_at": 1797616130.8767009,
       "updated_at": 1797616130.8767009,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": true,
       "title": "shelf: xAI refresh failure is logged_out",
@@ -1342,85 +1510,57 @@
         "missing file"
       ],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
-      "session_id": "f15408f958c54e2c83ab884a120e847e",
-      "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
-      "host": "Claude",
-      "state": "failed",
-      "phase": "",
-      "harness": "grok",
-      "model": "xai/grok-4.7",
-      "actual_model": "",
-      "requested": "grok",
-      "created_at": 1797614741.41178,
-      "started_at": 1797614741.929645,
-      "ended_at": 1797614745.3905878,
-      "updated_at": 1797614745.3905878,
-      "owner_label": "Fixture owner",
-      "section": "NEEDS ATTENTION",
-      "failed": true,
-      "issues": false,
-      "title": "auth probe grok",
-      "stop_requested": false,
-      "delivered": true,
-      "stuck": false,
-      "attempts": 1,
-      "resumable": true,
-      "tokens": {
-        "in": null,
-        "cached": null,
-        "out": null,
-        "reasoning": null,
-        "fresh": null,
-        "new": null
-      },
-      "usage_incomplete": false,
-      "cost_usd": 0.0,
-      "cost_source": "harness",
-      "problems": [],
-      "verification_text": "",
-      "reason": ""
-    },
-    {
-      "session_id": "ef26c91234a642bd96f72352f6cb35b3",
+      "session_id": "ea57fcd3f09a44fe9377c29c529f3dd0",
       "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
       "host": "Claude",
       "state": "done",
       "phase": "",
-      "harness": "deepseek",
-      "model": "opencode/deepseek-v4.1-flash-free",
-      "actual_model": "",
-      "requested": "deepseek",
-      "created_at": 1797614740.555446,
-      "started_at": 1797614741.058754,
-      "ended_at": 1797614748.5599759,
-      "updated_at": 1797614748.5599759,
+      "harness": "codex",
+      "model": "gpt-6.1-sol",
+      "actual_model": "gpt-6.1-sol",
+      "requested": "sol",
+      "created_at": 1797615060.577622,
+      "started_at": 1797615061.320415,
+      "ended_at": 1797615686.6965618,
+      "updated_at": 1797615686.6965618,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
-      "issues": false,
-      "title": "auth probe deepseek",
+      "issues": true,
+      "title": "login hints per harness",
       "stop_requested": false,
       "delivered": true,
       "stuck": false,
       "attempts": 1,
       "resumable": true,
       "tokens": {
-        "in": 6318,
-        "cached": 1792,
-        "out": 166,
-        "reasoning": 163,
-        "fresh": 4526,
-        "new": 4692
+        "in": 3157041,
+        "cached": 3072439,
+        "out": 10093,
+        "reasoning": 3474,
+        "fresh": 84602,
+        "new": 94695
       },
       "usage_incomplete": false,
-      "cost_usd": 0.0,
-      "cost_source": "harness",
-      "problems": [],
-      "verification_text": "",
-      "reason": ""
+      "cost_usd": null,
+      "cost_source": "unknown",
+      "problems": [
+        "6 of 31 commands failed",
+        "missing file"
+      ],
+      "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "f343708a5c5244768b1027d094278234",
@@ -1437,7 +1577,7 @@
       "ended_at": 1797614751.9320478,
       "updated_at": 1797614751.9320478,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": false,
       "title": "auth probe glm",
@@ -1459,7 +1599,54 @@
       "cost_source": "harness",
       "problems": [],
       "verification_text": "",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
+    },
+    {
+      "session_id": "ef26c91234a642bd96f72352f6cb35b3",
+      "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
+      "host": "Claude",
+      "state": "done",
+      "phase": "",
+      "harness": "deepseek",
+      "model": "opencode/deepseek-v4.1-flash-free",
+      "actual_model": "",
+      "requested": "deepseek",
+      "created_at": 1797614740.555446,
+      "started_at": 1797614741.058754,
+      "ended_at": 1797614748.5599759,
+      "updated_at": 1797614748.5599759,
+      "owner_label": "Fixture owner",
+      "section": "Earlier",
+      "failed": false,
+      "issues": false,
+      "title": "auth probe deepseek",
+      "stop_requested": false,
+      "delivered": true,
+      "stuck": false,
+      "attempts": 1,
+      "resumable": true,
+      "tokens": {
+        "in": 6318,
+        "cached": 1792,
+        "out": 166,
+        "reasoning": 163,
+        "fresh": 4526,
+        "new": 4692
+      },
+      "usage_incomplete": false,
+      "cost_usd": 0.0,
+      "cost_source": "harness",
+      "problems": [],
+      "verification_text": "",
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "08a5393aa18d460a908d2d26dc355ca8",
@@ -1476,7 +1663,7 @@
       "ended_at": 1797589422.084162,
       "updated_at": 1797589422.0841632,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": false,
       "title": "Design the app-to-parent-agent communication layer (doorbell)",
@@ -1498,46 +1685,54 @@
       "cost_source": "unknown",
       "problems": [],
       "verification_text": "",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
-      "session_id": "dabe89be3b1d40a2a2aa96e3fee6482e",
+      "session_id": "175043434f0d4f6288a2e7408c7c66d5",
       "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
       "host": "Claude",
       "state": "done",
       "phase": "",
-      "harness": "pi",
-      "model": "m5/qwen4-oq4e",
-      "actual_model": "m5/qwen4-oq4e",
-      "requested": "qwen",
-      "created_at": 1797566091.362577,
-      "started_at": 1797566092.0775979,
-      "ended_at": 1797566110.092236,
-      "updated_at": 1797566110.092237,
+      "harness": "deepseek",
+      "model": "opencode/deepseek-v4.1-flash-free",
+      "actual_model": "",
+      "requested": "deepseek",
+      "created_at": 1797566088.436486,
+      "started_at": 1797566089.104356,
+      "ended_at": 1797566240.84848,
+      "updated_at": 1797566240.84848,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": false,
-      "title": "Probe: can Qwen run the gate tools",
+      "title": "Probe: can DeepSeek run the gate tools",
       "stop_requested": false,
       "delivered": true,
       "stuck": false,
       "attempts": 1,
       "resumable": true,
       "tokens": {
-        "in": 12266,
-        "cached": 8192,
-        "out": 992,
-        "reasoning": null,
-        "fresh": 4074,
-        "new": 5066
+        "in": 131003,
+        "cached": 120064,
+        "out": 7906,
+        "reasoning": 6421,
+        "fresh": 10939,
+        "new": 18845
       },
       "usage_incomplete": false,
       "cost_usd": 0.0,
       "cost_source": "harness",
       "problems": [],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "6e1a215c3d684d0a9fe74cd41bd2dbbf",
@@ -1554,7 +1749,7 @@
       "ended_at": 1797566209.878459,
       "updated_at": 1797566209.878459,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": true,
       "title": "Probe: can GLM run the gate tools",
@@ -1579,85 +1774,11 @@
         "sandbox denial"
       ],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
-    },
-    {
-      "session_id": "ed46eecab72d49c195384d6177bdf604",
-      "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
-      "host": "Claude",
-      "state": "failed",
-      "phase": "",
-      "harness": "grok",
-      "model": "xai/grok-4.7",
-      "actual_model": "",
-      "requested": "grok",
-      "created_at": 1797566089.2349792,
-      "started_at": 1797566089.869101,
-      "ended_at": 1797566094.453836,
-      "updated_at": 1797566094.453836,
-      "owner_label": "Fixture owner",
-      "section": "NEEDS ATTENTION",
-      "failed": true,
-      "issues": false,
-      "title": "Probe: can Grok run the gate tools",
-      "stop_requested": false,
-      "delivered": true,
-      "stuck": false,
-      "attempts": 1,
-      "resumable": true,
-      "tokens": {
-        "in": null,
-        "cached": null,
-        "out": null,
-        "reasoning": null,
-        "fresh": null,
-        "new": null
-      },
-      "usage_incomplete": false,
-      "cost_usd": 0.0,
-      "cost_source": "harness",
-      "problems": [],
-      "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
-    },
-    {
-      "session_id": "175043434f0d4f6288a2e7408c7c66d5",
-      "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
-      "host": "Claude",
-      "state": "done",
-      "phase": "",
-      "harness": "deepseek",
-      "model": "opencode/deepseek-v4.1-flash-free",
-      "actual_model": "",
-      "requested": "deepseek",
-      "created_at": 1797566088.436486,
-      "started_at": 1797566089.104356,
-      "ended_at": 1797566240.84848,
-      "updated_at": 1797566240.84848,
-      "owner_label": "Fixture owner",
-      "section": "RECENT",
-      "failed": false,
-      "issues": false,
-      "title": "Probe: can DeepSeek run the gate tools",
-      "stop_requested": false,
-      "delivered": true,
-      "stuck": false,
-      "attempts": 1,
-      "resumable": true,
-      "tokens": {
-        "in": 131003,
-        "cached": 120064,
-        "out": 7906,
-        "reasoning": 6421,
-        "fresh": 10939,
-        "new": 18845
-      },
-      "usage_incomplete": false,
-      "cost_usd": 0.0,
-      "cost_source": "harness",
-      "problems": [],
-      "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "7d95b7384fb847fd8a9a132cecf43d0c",
@@ -1674,7 +1795,7 @@
       "ended_at": 1797566112.20612,
       "updated_at": 1797566112.20612,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": false,
       "title": "Probe: can Sonnet run the gate tools",
@@ -1696,7 +1817,54 @@
       "cost_source": "harness",
       "problems": [],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
+    },
+    {
+      "session_id": "dabe89be3b1d40a2a2aa96e3fee6482e",
+      "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
+      "host": "Claude",
+      "state": "done",
+      "phase": "",
+      "harness": "pi",
+      "model": "m5/qwen4-oq4e",
+      "actual_model": "m5/qwen4-oq4e",
+      "requested": "qwen",
+      "created_at": 1797566091.362577,
+      "started_at": 1797566092.0775979,
+      "ended_at": 1797566110.092236,
+      "updated_at": 1797566110.092237,
+      "owner_label": "Fixture owner",
+      "section": "Earlier",
+      "failed": false,
+      "issues": false,
+      "title": "Probe: can Qwen run the gate tools",
+      "stop_requested": false,
+      "delivered": true,
+      "stuck": false,
+      "attempts": 1,
+      "resumable": true,
+      "tokens": {
+        "in": 12266,
+        "cached": 8192,
+        "out": 992,
+        "reasoning": null,
+        "fresh": 4074,
+        "new": 5066
+      },
+      "usage_incomplete": false,
+      "cost_usd": 0.0,
+      "cost_source": "harness",
+      "problems": [],
+      "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "dfb609353c0740dda4e2baab2155978f",
@@ -1713,7 +1881,7 @@
       "ended_at": 1797566059.454578,
       "updated_at": 1797566059.454578,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": true,
       "title": "Probe: can Sol run the gate tools",
@@ -1738,91 +1906,11 @@
         "Python module unavailable: hermetic"
       ],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
-    },
-    {
-      "session_id": "87446719565745d0be2c3ed0d95ea164",
-      "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
-      "host": "Claude",
-      "state": "done",
-      "phase": "",
-      "harness": "claude",
-      "model": "claude-haiku-5-5",
-      "actual_model": "claude-haiku-5-5",
-      "requested": "haiku",
-      "created_at": 1797565582.4171698,
-      "started_at": 1797565582.810805,
-      "ended_at": 1797565750.9211378,
-      "updated_at": 1797565750.9211378,
-      "owner_label": "Fixture owner",
-      "section": "RECENT",
-      "failed": false,
-      "issues": true,
-      "title": "Standing context cost and leftover machine state",
-      "stop_requested": false,
-      "delivered": true,
-      "stuck": false,
-      "attempts": 1,
-      "resumable": true,
-      "tokens": {
-        "in": 88497,
-        "cached": 68960,
-        "out": 6007,
-        "reasoning": null,
-        "fresh": 19537,
-        "new": 25544
-      },
-      "usage_incomplete": false,
-      "cost_usd": 0.0075995,
-      "cost_source": "harness",
-      "problems": [
-        "4 blocked by policy (pgrep -fl 'delegate' 2>&, (bd list --status in_pro, pgrep -fl 'delegate' | c +1 more)",
-        "2 of 9 commands failed",
-        "missing file"
-      ],
-      "verification_text": "",
-      "reason": ""
-    },
-    {
-      "session_id": "931240e18c2b40b8a4aae33f1e5b3a68",
-      "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
-      "host": "Claude",
-      "state": "done",
-      "phase": "",
-      "harness": "claude",
-      "model": "claude-haiku-5-5",
-      "actual_model": "claude-haiku-5-5",
-      "requested": "haiku",
-      "created_at": 1797565581.942222,
-      "started_at": 1797565582.309799,
-      "ended_at": 1797565701.76648,
-      "updated_at": 1797565701.76648,
-      "owner_label": "Fixture owner",
-      "section": "RECENT",
-      "failed": false,
-      "issues": true,
-      "title": "Token spend by session type and worker",
-      "stop_requested": false,
-      "delivered": true,
-      "stuck": false,
-      "attempts": 1,
-      "resumable": true,
-      "tokens": {
-        "in": 301098,
-        "cached": 274644,
-        "out": 20245,
-        "reasoning": null,
-        "fresh": 26454,
-        "new": 46699
-      },
-      "usage_incomplete": false,
-      "cost_usd": 0.018156540000000002,
-      "cost_source": "harness",
-      "problems": [
-        "4 blocked by policy (cd /Users/iorlas/.local/)"
-      ],
-      "verification_text": "",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "877abc1fcdd643ce8a5df498e20bac0b",
@@ -1839,7 +1927,7 @@
       "ended_at": 1797566027.5353642,
       "updated_at": 1797566027.5353642,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": true,
       "title": "Worker-side edit failures after formatting",
@@ -1865,7 +1953,11 @@
         "missing file"
       ],
       "verification_text": "",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "928646110cf24573a6a757f34f894e62",
@@ -1882,7 +1974,7 @@
       "ended_at": 1797565784.646488,
       "updated_at": 1797565784.646488,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": true,
       "title": "Why Sol cannot run the gate (evidence)",
@@ -1909,7 +2001,103 @@
         "sandbox denial"
       ],
       "verification_text": "",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
+    },
+    {
+      "session_id": "87446719565745d0be2c3ed0d95ea164",
+      "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
+      "host": "Claude",
+      "state": "done",
+      "phase": "",
+      "harness": "claude",
+      "model": "claude-haiku-5-5",
+      "actual_model": "claude-haiku-5-5",
+      "requested": "haiku",
+      "created_at": 1797565582.4171698,
+      "started_at": 1797565582.810805,
+      "ended_at": 1797565750.9211378,
+      "updated_at": 1797565750.9211378,
+      "owner_label": "Fixture owner",
+      "section": "Earlier",
+      "failed": false,
+      "issues": true,
+      "title": "Standing context cost and leftover machine state",
+      "stop_requested": false,
+      "delivered": true,
+      "stuck": false,
+      "attempts": 1,
+      "resumable": true,
+      "tokens": {
+        "in": 88497,
+        "cached": 68960,
+        "out": 6007,
+        "reasoning": null,
+        "fresh": 19537,
+        "new": 25544
+      },
+      "usage_incomplete": false,
+      "cost_usd": 0.0075995,
+      "cost_source": "harness",
+      "problems": [
+        "4 blocked by policy (pgrep -fl 'delegate' 2>&, (bd list --status in_pro, pgrep -fl 'delegate' | c +1 more)",
+        "2 of 9 commands failed",
+        "missing file"
+      ],
+      "verification_text": "",
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
+    },
+    {
+      "session_id": "931240e18c2b40b8a4aae33f1e5b3a68",
+      "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
+      "host": "Claude",
+      "state": "done",
+      "phase": "",
+      "harness": "claude",
+      "model": "claude-haiku-5-5",
+      "actual_model": "claude-haiku-5-5",
+      "requested": "haiku",
+      "created_at": 1797565581.942222,
+      "started_at": 1797565582.309799,
+      "ended_at": 1797565701.76648,
+      "updated_at": 1797565701.76648,
+      "owner_label": "Fixture owner",
+      "section": "Earlier",
+      "failed": false,
+      "issues": true,
+      "title": "Token spend by session type and worker",
+      "stop_requested": false,
+      "delivered": true,
+      "stuck": false,
+      "attempts": 1,
+      "resumable": true,
+      "tokens": {
+        "in": 301098,
+        "cached": 274644,
+        "out": 20245,
+        "reasoning": null,
+        "fresh": 26454,
+        "new": 46699
+      },
+      "usage_incomplete": false,
+      "cost_usd": 0.018156540000000002,
+      "cost_source": "harness",
+      "problems": [
+        "4 blocked by policy (cd /Users/iorlas/.local/)"
+      ],
+      "verification_text": "",
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "ceecfebc78ec4f13b03317c08fe823f0",
@@ -1926,7 +2114,7 @@
       "ended_at": 1797562940.727329,
       "updated_at": 1797562940.727329,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": true,
       "title": "Shelf and blueprint candidate audit",
@@ -1952,7 +2140,11 @@
         "missing file"
       ],
       "verification_text": "",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "2433cded667d4b7eb423f6f11b9529ac",
@@ -1969,7 +2161,7 @@
       "ended_at": 1797562760.21015,
       "updated_at": 1797562760.21015,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": true,
       "title": "Friction audit of main session transcript",
@@ -1995,7 +2187,11 @@
         "sandbox denial"
       ],
       "verification_text": "",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "5237d2b5bccb41029faa6c13df63f646",
@@ -2012,7 +2208,7 @@
       "ended_at": 1797497309.214655,
       "updated_at": 1797497309.214655,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": false,
       "title": "Hermetic test isolation guard",
@@ -2034,7 +2230,11 @@
       "cost_source": "unknown",
       "problems": [],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "9929729f1f6c4a9e83ecac41783fd608",
@@ -2051,7 +2251,7 @@
       "ended_at": 1797497177.039784,
       "updated_at": 1797497177.039785,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": false,
       "title": "Test isolation audit (reload probe)",
@@ -2073,7 +2273,11 @@
       "cost_source": "unknown",
       "problems": [],
       "verification_text": "",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "172961c99d5f472a913dae01d03525e4",
@@ -2090,7 +2294,7 @@
       "ended_at": 1797495966.982368,
       "updated_at": 1797495966.982368,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": false,
       "title": "Fix training tests",
@@ -2112,7 +2316,11 @@
       "cost_source": "unknown",
       "problems": [],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "bdf2784e40da46779f5733fb408731ba",
@@ -2129,7 +2337,7 @@
       "ended_at": 1797495712.087635,
       "updated_at": 1797495712.087635,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": true,
       "title": "Training consent per project",
@@ -2154,7 +2362,11 @@
         "missing file"
       ],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "e912e3af86454655b0e9a0d66a521efc",
@@ -2171,7 +2383,7 @@
       "ended_at": 1797492955.6697679,
       "updated_at": 1797492955.669769,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": true,
       "title": "Free OpenCode models audit",
@@ -2195,7 +2407,11 @@
         "4 blocked by policy (cat -n src/delegate/cata, curl -sL --max-time 25 h, python3 -I -c \" import j)"
       ],
       "verification_text": "",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "8ecca2070cc24b7f8103bd06d747d805",
@@ -2212,7 +2428,7 @@
       "ended_at": 1797491168.523541,
       "updated_at": 1797491168.523541,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": false,
       "title": "Watch footer six links",
@@ -2234,7 +2450,11 @@
       "cost_source": "unknown",
       "problems": [],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "fb1e2bc916254c0a8c4f6b78940ad956",
@@ -2251,7 +2471,7 @@
       "ended_at": 1797491125.86731,
       "updated_at": 1797491125.86731,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": false,
       "title": "Watch footer fits phone width",
@@ -2273,7 +2493,11 @@
       "cost_source": "unknown",
       "problems": [],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "338b05a8b4a94e65b4ce05efc1226bb7",
@@ -2290,7 +2514,7 @@
       "ended_at": 1797490353.613149,
       "updated_at": 1797490353.613149,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": false,
       "title": "Fix tiny-bar test expectation",
@@ -2312,7 +2536,11 @@
       "cost_source": "unknown",
       "problems": [],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "9fa7b442bf574769b15e9ce0e78a205f",
@@ -2329,7 +2557,7 @@
       "ended_at": 1797490103.026505,
       "updated_at": 1797490103.026506,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": false,
       "title": "Spend polish: share and tiny bars",
@@ -2351,7 +2579,11 @@
       "cost_source": "unknown",
       "problems": [],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "9b0022961432475b8d73b743350cf6fa",
@@ -2368,7 +2600,7 @@
       "ended_at": 1797489054.1306088,
       "updated_at": 1797489054.1306088,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": false,
       "title": "Fix codespell hits in test",
@@ -2390,7 +2622,11 @@
       "cost_source": "unknown",
       "problems": [],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "d2f5dacbf3c24ed691d2c18ace7ab866",
@@ -2407,7 +2643,7 @@
       "ended_at": 1797488823.306893,
       "updated_at": 1797488823.306893,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": false,
       "title": "Wrap line 258 net zero lines",
@@ -2429,7 +2665,11 @@
       "cost_source": "unknown",
       "problems": [],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "9983380e392440c1bac639de0b15efce",
@@ -2446,7 +2686,7 @@
       "ended_at": 1797488762.9459882,
       "updated_at": 1797488762.9459882,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": false,
       "title": "Wrap one long console line",
@@ -2468,7 +2708,11 @@
       "cost_source": "unknown",
       "problems": [],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "cbd90c3498c44bfeacdc5a2c299c0b8b",
@@ -2485,7 +2729,7 @@
       "ended_at": 1797488701.513161,
       "updated_at": 1797488701.513162,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": false,
       "title": "Live Session follow bar slice",
@@ -2507,7 +2751,11 @@
       "cost_source": "unknown",
       "problems": [],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "792e223a40c744479d61532ea5057b86",
@@ -2524,7 +2772,7 @@
       "ended_at": 1797488443.244446,
       "updated_at": 1797488443.244446,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": false,
       "title": "Console R2 gap audit",
@@ -2546,7 +2794,11 @@
       "cost_source": "unknown",
       "problems": [],
       "verification_text": "",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "57ccbd3c8f4d42138984f206e0af16c9",
@@ -2563,7 +2815,7 @@
       "ended_at": 1797487334.991435,
       "updated_at": 1797487334.991435,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": true,
       "title": "Fix phone Settings/Info overlap",
@@ -2588,7 +2840,11 @@
         "missing file"
       ],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "cff2a04a74474f08b4ed797cfebd1151",
@@ -2605,7 +2861,7 @@
       "ended_at": 1797486304.6765928,
       "updated_at": 1797486304.6765928,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": true,
       "title": "Phone-width console audit",
@@ -2629,7 +2885,11 @@
         "5 blocked by policy (cd console; rg -n \"fixtu, cd /Users/iorlas/Workspa, VITE_FIXTURES=1 exec nod +2 more)"
       ],
       "verification_text": "",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "4edf0ea249984c20ba6790b1abed174e",
@@ -2646,7 +2906,7 @@
       "ended_at": 1797452839.030605,
       "updated_at": 1797452839.030605,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": true,
       "title": "Fix two flaky tests",
@@ -2671,7 +2931,11 @@
         "missing file"
       ],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "f52226c1763e4503a6a34b7b83bf96f3",
@@ -2688,7 +2952,7 @@
       "ended_at": 1797452615.303139,
       "updated_at": 1797452615.303139,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": true,
       "title": "Flaky stdio tests root cause",
@@ -2713,7 +2977,11 @@
         "missing file"
       ],
       "verification_text": "",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "1610c787b73e42819463ac5297e0977c",
@@ -2730,7 +2998,7 @@
       "ended_at": 1797411357.692665,
       "updated_at": 1797411357.692666,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": true,
       "title": "Lanes stage 4: login folder per subscription lane",
@@ -2755,7 +3023,11 @@
         "missing file"
       ],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     },
     {
       "session_id": "3fb6b8be6ce44b6aad5e94031e23afa8",
@@ -2772,7 +3044,7 @@
       "ended_at": 1797410450.5005922,
       "updated_at": 1797410450.5005922,
       "owner_label": "Fixture owner",
-      "section": "RECENT",
+      "section": "Earlier",
       "failed": false,
       "issues": false,
       "title": "Reload probe",
@@ -2794,7 +3066,11 @@
       "cost_source": "harness",
       "problems": [],
       "verification_text": "",
-      "reason": ""
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
     }
   ],
   "limits": [
@@ -2811,5 +3087,29 @@
       "age": 35152.80763697624
     }
   ],
+  "verdict": {
+    "level": "problem",
+    "headline": "Codex runs dry before reset",
+    "reasons": [
+      {
+        "text": "Codex runs dry before reset",
+        "session_id": null
+      },
+      {
+        "text": "Grok: 3 of 3 starts failed",
+        "session_id": "5c5c0241b7de42c5bc0495e0d262afcc"
+      },
+      {
+        "text": "2 results never collected",
+        "session_id": "d7134f2c9eb84138b4a74c5bb911a1f6"
+      }
+    ]
+  },
+  "blind": {
+    "level": "blind",
+    "headline": "No fresh data \u00b7 as of 03:21",
+    "reasons": []
+  },
+  "expires_at": 1797726096.064637,
   "corrupt": []
 }
