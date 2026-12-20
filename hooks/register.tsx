@@ -1,35 +1,33 @@
 import { atom, read, update } from 'claude-code'
 import type { Register, Timer } from 'claude-code'
-import type { Feed, Row, View } from '../types'
-import {
-  appearance,
-  elapsed,
-  relative,
-  timestamp,
-  working,
-  licencePills,
-  licenceColor,
-  licenceSvg,
-  dimensions,
-  strip,
-  spendColor,
-  ownerName,
-  rowDetail,
-  modelName
-} from './format'
+import type { Feed, Row, View, Tail } from '../types'
+import { appearance, elapsed, relative, working, licencePills, licenceColor, dimensions, strip,
+  spendColor, ownerName, rowDetail, modelName, tokenChip, count, tabFor, groups, tailIcon, plainPill, unread, tailSvg } from './format'
 
 const PANE = 'delegate'
 // Shape is the persisted value contract: mismatches read the initial value, never migrate old snapshots or view state.
 const feed = atom({ plugin: 'iorlas-delegate', key: 'feed' } as const, { snapshot: null, error: false, tick: 0 } as Feed, {
-  shape: 'feed-10'
+  shape: 'feed-11'
 })
 const view = atom({ plugin: 'iorlas-delegate', key: 'view' } as const, {
-  earlier: false, selected: null, licence: null, lane: null
+  tab: null, folded: {}, more: false, selected: null, licence: null, lane: null, tail: [], tailSession: null
 } as View, {
-  shape: 'view-6'
+  shape: 'view-7'
 })
 const tick = atom({ plugin: 'iorlas-delegate', key: 'tick' } as const, 0)
-const sections = ['Needs you', 'Working', 'Since you left', 'Earlier'] as const
+const tabs = ['Live', 'Needs you', 'Earlier'] as const
+
+const loadTail = async ($: any, row: Row) => {
+  const id = row.session_id
+  let items: Tail[] = []
+  try {
+    const result = await $.process.run(['/bin/sh', `${$.plugin.root}/launch.sh`, 'feed', 'tail', '--session', id],
+      { env: await $.process.hookEnv(), timeoutMs: 30000 })
+    if (!result.exitCode && !result.isStdoutTruncated) items = JSON.parse(result.stdout)
+  } catch { /* Missing activity remains a usable empty tail. */ }
+  await update($, view, (old) => old.selected === id ? { ...old,
+    tail: Array.isArray(items) ? items : [], tailSession: `${id}:${row.state}` } : old)
+}
 
 export const register: Register = (on) => {
   let timer: Timer | undefined
@@ -76,6 +74,10 @@ export const register: Register = (on) => {
         if (current === generation) {
           const sampledTick = (await $.clock.now()) / 1000
           await update($, feed, () => ({ snapshot, error: false, tick: sampledTick }))
+          await update($, view, (old) => {
+            const selected = snapshot.rows.find((r: Row) => r.session_id === old.selected)
+            return selected ? { ...old, tab: tabFor(selected) } : old
+          })
         }
       } catch {
         if (current === generation) await update($, feed, (old) => ({ ...old, error: true }))
@@ -88,7 +90,12 @@ export const register: Register = (on) => {
       const currentTime = (await $.clock.now()) / 1000
       if (current !== generation) return
       await update($, tick, () => currentTime)
-      if (++seconds % 3 === 0) await refresh?.()
+      if (++seconds % 3 === 0) {
+        await refresh?.()
+        const state = await read($, view), data = await read($, feed)
+        const row = data.snapshot?.rows.find((r) => r.session_id === state.selected)
+        if (row && (working(row) || state.tailSession !== `${row.session_id}:${row.state}`)) await loadTail($, row)
+      }
     })
     await refresh?.()
     return opened
@@ -118,7 +125,7 @@ export const register: Register = (on) => {
     return {}
   })
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Button } = $.ui.resolve(e)
+    const { Box, Text, Button, Svg } = $.ui.resolve(e)
     const { snapshot: snap, error, tick: sampledTick } = await read($, feed)
     const frame = await read($, tick)
     const clock = (await $.clock.now()) / 1000
@@ -136,7 +143,7 @@ export const register: Register = (on) => {
     } : snap?.verdict
     const select = async (id: string) => {
       const row = rows.find((r) => r.session_id === id)
-      if (row && (row.failed || row.verification_text.includes('rejected'))) {
+      if (row && (row.failed || unread(row) || row.verification_text.includes('rejected'))) {
         // Compare-and-set preserves inspections made by another open Claude session.
         while (true) {
           const held = await $.store.get('pane-ack', { isVersioned: true })
@@ -145,10 +152,14 @@ export const register: Register = (on) => {
         }
       }
       await update($, view, (old) => ({ ...old, selected: old.selected === id ? null : id,
-        earlier: old.earlier || row?.section === 'Earlier', lane: null }))
+        tab: row ? tabFor(row) : old.tab, folded: { ...old.folded, [row?.parent_id ?? 'unknown']: false },
+        tail: [], tailSession: null, lane: null }))
+      if (state.selected !== id && row) await loadTail($, row)
       await refresh?.()
     }
-    const renderRow = (r: Row) => {
+    const members = rows.filter((r) => tabFor(r) === (state.tab ?? snap?.default_tab ?? 'Live'))
+    const maxTokens = Math.max(1, ...members.filter((r) => !state.folded[r.parent_id ?? 'unknown']).map((r) => r.tokens.new ?? 0))
+    const renderRow = (r: Row, connector: string) => {
       const style = appearance(r, e.surface === 'desktop')
       const selected = state.selected === r.session_id
       const detail = rowDetail(r, now)
@@ -157,14 +168,14 @@ export const register: Register = (on) => {
           <Button key={r.session_id} plain onPress={() => select(r.session_id)}>
             <Box flexDirection="column">
               <Box flexDirection="row" gap={1}>
-                <Text color={r.state === 'done' && style.glyph === '✓' ? 'muted' : style.color}>{style.glyph}</Text>
+                <Text dimColor>{connector}</Text><Text color={style.color}>{style.glyph}</Text>
                 <Box flexGrow={1} flexShrink={1} minWidth={0}>
-                  <Text wrap="truncate-end" maxLines={1} weight={selected ? 'semibold' : 'regular'}>
+                  <Text wrap="truncate-end" maxLines={1} weight="semibold">
                     {selected ? '▾ ' : ''}
                     {r.title || r.session_id.slice(0, 8)}
                   </Text>
                 </Box>
-                <Text color={style.color} tabular>
+                <Text dimColor tabular>
                   {working(r)
                     ? r.started_at == null
                       ? '—'
@@ -173,31 +184,28 @@ export const register: Register = (on) => {
                 </Text>
               </Box>
               <Box flexDirection="row">
-                {r.parent_id !== sessionId && <Text dimColor>{ownerName(r, sessionId)} · </Text>}
                 {detail.activity && (
-                  <Text color={style.color} tabular wrap="truncate-end" maxLines={1}>
+                  <Text dimColor tabular wrap="truncate-end" maxLines={1}>
                     {detail.activity}
                   </Text>
                 )}
                 <Text dimColor tabular wrap="truncate-end" maxLines={1}>
-                  {detail.activity ? ' · ' : ''}{detail.metadata}
+                  {detail.activity ? ' · ' : ''}{detail.metadata} │ {tokenChip(r.tokens.new, maxTokens)}
                 </Text>
               </Box>
             </Box>
           </Button>
           {selected && (
-            <Box flexDirection="column" borderStyle="round" borderColor={style.color} padding={1}>
-              <Text color={style.color}>
-                {r.state} · {r.harness ?? '—'} / {modelName(r)}
-              </Text>
-
-              <Text color={style.color} tabular>Started {timestamp(r.started_at)} · ended {timestamp(r.ended_at)}</Text>
-              {r.problems.slice(0, 5).map((problem) => (
-                <Text color="warning">{problem}</Text>
-              ))}
-              {r.verification_text && <Text dimColor>{r.verification_text}</Text>}
-              <Text dimColor>Esc or click again to close</Text>
-              <Button key={`close:${r.session_id}`} plain label="Close details" onPress={() => select(r.session_id)} />
+            <Box flexDirection="column" paddingLeft={2}>
+              <Text weight="semibold">{style.glyph} {r.state} · {r.harness ?? '—'}/{modelName(r)} ·
+                took {elapsed((r.ended_at ?? now) - (r.started_at ?? now))}</Text>
+              {state.tail.length ? e.surface === 'desktop' ?
+                <Svg source={tailSvg(state.tail, now)} alt="Recent activity" width={680} height={state.tail.length * 22} /> :
+                state.tail.map((item) => <Text dimColor>
+                │ {tailIcon(item.kind, e.surface === 'desktop')} {item.text.length > 90 ? item.text.slice(0, 89) + '…' : item.text}
+                {' · '}{relative(item.at, now)}
+              </Text>) : <Text dimColor>│ {r.current || 'no activity recorded'}</Text>}
+              <Text dimColor>fresh {count(r.tokens.fresh)} · out {count(r.tokens.out)} · cached {count(r.tokens.cached)} · Esc closes</Text>
             </Box>
           )}
         </Box>
@@ -207,21 +215,32 @@ export const register: Register = (on) => {
       try {
         return (
           <Box flexDirection="column">
-            {sections.map((section) => {
-              const members = rows.filter((r) => r.section === section)
-              if (!members.length) return null
-              const folded = section === 'Earlier' && !state.earlier
-              return <Box flexDirection="column">
-                {section === 'Earlier' ? <Button key="earlier" plain
-                  label={`${folded ? '▸' : '▾'} Earlier · ${members.length}`}
-                  onPress={() => update($, view, (old) => ({ ...old, earlier: !old.earlier }))} /> :
-                  <Text color={section === 'Needs you' ? members.some((r) => r.alert.level === 'problem') ? 'error' : 'warning' :
-                    section === 'Working' ? 'claude' : 'muted'}>
-                    {section} · {members.length}
-                  </Text>}
-                {!folded && members.map(renderRow)}
-              </Box>
-            })}
+            <Box flexDirection="row" gap={2}>{tabs.map((tab) => <Button key={`tab:${tab}`} plain
+              onPress={() => update($, view, (old) => ({ ...old, tab, selected: null, tail: [], tailSession: null }))}>
+              <Text weight={(state.tab ?? snap?.default_tab ?? 'Live') === tab ? 'semibold' : 'regular'}
+                color={(state.tab ?? snap?.default_tab ?? 'Live') === tab ? 'claude' : 'muted'}>
+                {(state.tab ?? snap?.default_tab ?? 'Live') === tab ? '▸ ' : ''}{tab}
+                {tab === 'Needs you' && rows.some((r) => tabFor(r) === tab) ? ` · ${rows.filter((r) => tabFor(r) === tab).length}` : ''}
+              </Text></Button>)}</Box>
+            {members.some((r) => r.section === 'Needs you') && <Text dimColor>{[
+              members.some((r) => r.failed || r.verification_text.includes('rejected')) ? '✕ failed' : '',
+              members.some(unread) ? '✉ finished, result not read yet' : '', members.some((r) => r.stuck) ? '⚠ stuck' : ''
+            ].filter(Boolean).join('  ·  ')}</Text>}
+            {groups(members, sessionId).map((group) => <Box flexDirection="column">
+              <Button key={`group:${group.id}`} plain onPress={() => update($, view, (old) => ({ ...old,
+                folded: { ...old.folded, [group.id]: !old.folded[group.id] } }))}>
+                <Text weight="semibold">┌ {group.own ? e.surface === 'desktop' ? '🏠 ' : '* ' : ''}
+                  {ownerName(group.rows[0], sessionId)} · {group.rows.filter(working).length} working ·
+                  {' '}{group.rows.filter((r) => r.state === 'done').length} done
+                  {group.rows.some((r) => r.section === 'Needs you') ? ` · ${group.rows.length} needs you` : ''}
+                  {' '}{state.folded[group.id] ? '▸' : '▾'}</Text>
+              </Button>
+              {!state.folded[group.id] && group.rows.map((r, i) => <Box flexDirection="column">
+                {(!i || group.rows[i - 1].section !== r.section) &&
+                  <Text weight="semibold" dimColor>── {r.section} · {group.rows.filter((x) => x.section === r.section).length} ──</Text>}
+                {renderRow(r, i === group.rows.length - 1 ? '└─' : '├─')}
+              </Box>)}
+            </Box>)}
           </Box>
         )
       } catch {
@@ -234,19 +253,14 @@ export const register: Register = (on) => {
         const suffix = hidden ? `+${hidden} ok` : ''
         const collapsed = snap?.licences.find((p) => !visible.includes(p))?.source ?? null
         const detail = snap?.licences.find((p) => p.source === state.licence)
-        if (e.surface !== 'desktop') return <Text>{[...visible.map((p) => p.text), suffix].filter(Boolean).join('   ')}</Text>
-        const { Svg } = $.ui.resolve(e)
-        const width = (length: number) => Math.floor((680 - (hidden ? 56 : 0)) * length /
-          Math.max(1, visible.reduce((sum, p) => sum + p.text.length, 0)))
         return <Box flexDirection="column">
-          <Box flexDirection="row">
-            {visible.map((p) => <Button key={`licence:${p.source}`} plain label={p.title}
+          <Box flexDirection="row" gap={1}>
+            {visible.map((p) => <Button key={`licence:${p.source}`} plain
               onPress={() => update($, view, (old) => ({ ...old, licence: old.licence === p.source ? null : p.source }))}>
-              <Svg source={licenceSvg(p, width(p.text.length))} alt={p.text} width={width(p.text.length)} height={28} />
+              <Text color={licenceColor(p)} dimColor={p.stale}>{e.surface === 'desktop' ? p.text : plainPill(p.text)}</Text>
             </Button>)}
             {hidden > 0 && <Button key="licence:more" plain label={suffix}
-              onPress={() => update($, view, (old) => ({ ...old,
-                licence: old.licence === collapsed ? null : collapsed }))} /> }
+              onPress={() => update($, view, (old) => ({ ...old, licence: old.licence === collapsed ? null : collapsed }))} />}
           </Box>
           {detail && <Text color={licenceColor(detail)}>{detail.detail}</Text>}
         </Box>
@@ -265,7 +279,7 @@ export const register: Register = (on) => {
           const p = spend.harnesses.find((p) => p.harness === lane.harness)
           return <Button key={`lane:${lane.harness}`} plain
             onPress={() => update($, view, (old) => ({ ...old, lane: old.lane === lane.harness ? null : lane.harness }))}>
-            <Text color={p ? spendColor(p) : 'muted'}>
+            <Text weight="semibold" color={p ? spendColor(p) : 'muted'}>
               {e.surface === 'desktop' ? lane.harness : lane.text + (p ? ` · ${p.pair}` : '')}
             </Text>
           </Button>
@@ -291,16 +305,19 @@ export const register: Register = (on) => {
     const renderVerdict = () => {
       try {
         return verdict ? <Box flexDirection="column">
-          <Text wrap="truncate-end" maxLines={1}
+          <Text weight="semibold" wrap="truncate-end" maxLines={1}
             color={{ problem: 'error', watch: 'warning', working: 'claude', clear: 'success', blind: 'muted' }[verdict.level]}>
-            {({ problem: '🔴', watch: '🟡', working: '🟠', clear: '🟢', blind: '⚪' })[verdict.level]} {verdict.headline}
+            {(e.surface === 'desktop' ? { problem: '🔴', watch: '🟡', working: '🟠', clear: '🟢', blind: '⚪' } :
+              { problem: '✕', watch: '!', working: '…', clear: '✓', blind: '○' })[verdict.level]} {verdict.headline}
           </Text>
-          {verdict.reasons.slice(0, 3).map((reason, i) => reason.session_id ?
+          {verdict.reasons.length > 1 && <Button key="reasons" plain label={`${state.more ? '▾' : '▸'} ${verdict.reasons.length - 1} more`}
+            onPress={() => update($, view, (old) => ({ ...old, more: !old.more }))} />}
+          {state.more && verdict.reasons.slice(1).map((reason, i) => reason.session_id ?
             <Button key={`reason:${i}`} plain label={reason.text} onPress={() => select(reason.session_id!)} /> :
             <Text dimColor>{reason.text}</Text>)}
         </Box> : <Text dimColor>Loading Delegate sessions…</Text>
       } catch {
-        return <Text dimColor>⚪ {snap?.blind.headline}</Text>
+        return <Text dimColor>{e.surface === 'desktop' ? '⚪' : '○'} {snap?.blind.headline}</Text>
       }
     }
     return (

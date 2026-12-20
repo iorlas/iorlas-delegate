@@ -1,6 +1,7 @@
-"""Read-only, all-owner pane projection; never expose worker bodies or bindings."""
+"""Read-only, all-owner pane projection and bounded, redacted activity."""
 
 import math
+import re
 import time
 from collections import defaultdict
 from pathlib import Path
@@ -76,6 +77,46 @@ def live_activity(raw: Session) -> Record:
     }
 
 
+def tail(session: str, n: int = 6) -> list[Record]:
+    """Bounded console activity, including tools; malformed or unavailable logs are empty."""
+    try:
+        registry, directory = Registry().locate(session)
+        items, _ = console.activity(
+            registry.file(directory, "activity.jsonl"), tail_bytes=65536, kinds=("message", "command", "tool", "error")
+        )
+        latest: dict[object, Record] = {}
+        for index, raw in enumerate(items):
+            item = console.activity_item(raw)
+            key = item.get("id") or index
+            latest.pop(key, None)
+            latest[key] = item
+        final = next((item for item in reversed(items) if item.get("k") == "message"), None)
+        done = registry.status(directory.name, observe=True)["liveness"]["state"] == "done"
+        found: list[Record] = []
+        for item in list(latest.values())[-max(1, n) :]:
+            kind = str(item.get("k"))
+            text = item.get("t") or (item.get("n") if kind == "tool" else "")
+            if not isinstance(text, str) or not text:
+                continue
+            name = str(item.get("n") or "") + " " + text
+            if kind == "error" or item.get("s") in {"failed", "error"} or item.get("x") not in (None, 0):
+                kind = "error"
+            elif kind == "message":
+                kind = "final" if done and final and item.get("t") == final.get("t") and item.get("at") == final.get("at") else "message"
+            else:
+                patterns = {
+                    "test": r"pytest|unittest|\btest\b|\bjust check\b",
+                    "search": r"search|grep|\brg\b|glob",
+                    "edit": r"edit|write|patch",
+                    "read": r"read|\bcat\b|\bsed\b",
+                }
+                kind = next((k for k, pattern in patterns.items() if re.search(pattern, name, re.I)), "command")
+            found.append({"at": console.number(item.get("at")), "kind": kind, "text": clean(text, 65536)})
+        return found
+    except Exception:
+        return []
+
+
 def supplied_limits(values: list[str], now: float) -> dict[str, Reading]:
     found: dict[str, Reading] = {}
     for value in values:
@@ -146,10 +187,24 @@ def project(
             for r in group:
                 if r["session_id"] not in ack and not owner_stopped(r) and signal(r)["level"] != "problem":
                     r["alert"] = {"level": level, "why": f"{len(group)} rounds in 6h"}
+    titles = {r["session_id"]: r["title"] for r in rows if r["title"]}
     for r in rows:
+        if r["parent_id"] in titles:
+            r["owner_label"] = titles[r["parent_id"]]
         r["section"] = (
             "Needs you"
-            if signal(r)["level"] != "good"
+            if not owner_stopped(r)
+            and (
+                r["stuck"]
+                or (
+                    r["session_id"] not in ack
+                    and (
+                        r["failed"]
+                        or "rejected" in cast(str, r["verification_text"])
+                        or (r["state"] == "done" and not r.get("delivered", True))
+                    )
+                )
+            )
             else "Working"
             if active(r)
             else "Since you left"
@@ -167,7 +222,11 @@ def project(
     )
     licences = capacity(rows, windows, now)
     spending = spend(rows, now)
+    decision = verdict(rows, windows, now, since, bool(corrupt), licences, spending)
     return {
+        "default_tab": "Needs you"
+        if decision["level"] in {"problem", "watch"} and any(r["section"] == "Needs you" for r in rows)
+        else "Live",
         "type": "snapshot",
         "seq": 0,
         "now": now,
@@ -176,7 +235,7 @@ def project(
         "licences": licences,
         "spend": spending,
         "activity": activity_strip(rows, now, since),
-        "verdict": verdict(rows, windows, now, since, bool(corrupt), licences, spending),
+        "verdict": decision,
         "blind": {"level": "blind", "headline": "No fresh data · as of " + time.strftime("%H:%M", time.localtime(now)), "reasons": []},
         "expires_at": now + 15,
         "corrupt": [{"session_id": key, "error": "invalid_record"} for key in corrupt],
@@ -218,8 +277,8 @@ def alert(r: Record, now: float, ack: frozenset[str]) -> dict[str, str | None]:
                         "verification rejected" if rejected else "failed start" if short else cast(str, r.get("reason") or r["state"]),
                     )
                 )
-        if r["state"] == "done" and not r.get("delivered", True):
-            signals.append((1, "result never collected"))
+        if r["state"] == "done" and not r.get("delivered", True) and r["session_id"] not in ack:
+            signals.append((1, "result not read yet"))
     severity, why = max(signals, key=lambda s: s[0])
     return {"level": ["good", "watch", "problem"][severity], "why": why if severity else None}
 
@@ -245,9 +304,9 @@ def verdict(
             )[:streak]
             reasons.append((2 if streak >= 3 else 1, f"{licence['name']}: {streak} failed starts", cast(str, failed[0]["session_id"])))
             grouped.update(r["session_id"] for r in failed if signal(r)["level"] == "watch")
-    uncollected = [r for r in rows if r["state"] == "done" and not r.get("delivered", True) and not owner_stopped(r)]
+    uncollected = [r for r in rows if r["state"] == "done" and signal(r)["why"] == "result not read yet"]
     if uncollected:
-        reasons.append((1, f"{len(uncollected)} results never collected", cast(str, uncollected[0]["session_id"])))
+        reasons.append((1, f"{len(uncollected)} finished results not read yet", cast(str, uncollected[0]["session_id"])))
     grouped.update(r["session_id"] for r in uncollected if signal(r)["level"] == "watch")
     for r in rows:
         if signal(r)["level"] != "good" and r["session_id"] not in grouped:
@@ -312,25 +371,15 @@ def limit_duration(seconds: float) -> str:
     return f"{max(0, round(seconds / 3600))}h" if seconds >= 3600 else f"{max(0, int(seconds / 60))}m"
 
 
-def window_text(w: Record, now: float, compact: bool = False) -> str:
+def window_text(w: Record, now: float) -> str:
     used, minutes = cast(float, w["used_pct"]), cast(float, w["window_minutes"])
     reset, projected = cast(float | None, w["resets_at"]), cast(float | None, w["projected_pct"])
-    age = cast(float, w["age"])
-    text = f"{used:g}% {'wk' if minutes == 10080 else f'{minutes / 60:g}h'}"
+    text = f"{'weekly' if minutes == 10080 else f'{minutes / 60:g}h'} {used:g}%"
+    if projected is not None:
+        text += f" → projected {projected:.0f}%"
     if reset is not None:
-        remaining = max(0, reset - now)
-        if w["pace"] == "exhausted now":
-            text += f" · 0% left · resets in {limit_duration(remaining)}"
-        elif used and projected and window_level(w) == 2:
-            left = max(0, (100 - used) * minutes * 60 / projected)
-            text += (
-                f" · dry ~{limit_duration(max(0, remaining - left))} early"
-                if compact
-                else f" · {100 - used:g}% left ≈ {limit_duration(left)} at your pace · resets in {limit_duration(remaining)}"
-            )
-        elif projected and window_level(w) == 1:
-            text += f" · projected {projected:.0f}% · resets in {limit_duration(remaining)}"
-    return text + f" · {limit_duration(age)} old"
+        text += f" · resets in {limit_duration(max(0, reset - now))}"
+    return text + f" · read {limit_duration(cast(float, w['age']))} ago"
 
 
 def capacity(rows: list[Record], windows: list[Record], now: float) -> list[Record]:
@@ -354,22 +403,10 @@ def capacity(rows: list[Record], windows: list[Record], now: float) -> list[Reco
             streak += 1
         level = max(window_level(readings[0]) if readings else 0, 2 if streak >= 3 else 1 if streak else 0)
         stale = bool(readings and not readings[0]["fresh"])
-        text = (
-            f"{name} ✕ {streak} failed starts"
-            if streak
-            else (
-                f"○ {name} no reading"
-                if not readings
-                else f"● {name}"
-                if not level
-                else f"{name} {window_text(readings[0], now, compact=True)}"
-            )
-        )
-        if streak and readings and window_level(readings[0]):
-            text += f" · {window_text(readings[0], now)}"
-        if stale and (not level or (streak and not window_level(readings[0]))):
-            text += f" · {limit_duration(cast(float, readings[0]['age']))} old"
-        detail = " · ".join(f"{name} {window_text(w, now)}" for w in readings) or f"{name} no reading"
+        icon = "🔴" if level == 2 else "🟠" if level else "🟢" if readings else "○"
+        number = f" ✕{streak}" if streak else f" {readings[0]['used_pct']:g}%" if readings else ""
+        text = f"{icon} {name}{number}"
+        detail = name + " " + (" · ".join(window_text(w, now) for w in readings) or "no reading")
         found.append(
             {
                 "source": source,

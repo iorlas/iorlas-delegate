@@ -1,6 +1,6 @@
 export type Row = {
   session_id: string; parent_id: string | null; host: string | null; owner_label: string; title: string; state: string
-  attempts: number; reason: string; current_since?: number | null; stuck: boolean
+  delivered?: boolean; attempts: number; reason: string; current_since?: number | null; stuck: boolean
   last_activity_at?: number | null; waiting_on?: 'model' | 'command' | 'tool' | null; current?: string | null
   alert: { level: 'good' | 'watch' | 'problem'; why: string | null }
   section: 'Needs you' | 'Working' | 'Since you left' | 'Earlier'; failed: boolean; issues: boolean
@@ -33,11 +33,15 @@ export type HarnessSpend = {
 export type Spend = { day: Metrics; week: Metrics; new: number; hit: number | null; new_per_run: number
   level: number; pair: string; note: string; harnesses: HarnessSpend[] }
 export type Activity = { start: number; end: number; lanes: { harness: string; session_ids: string[]; text: string }[] }
-export type Snapshot = { type: 'snapshot'; now: number; rows: Row[]; limits: Limit[]; licences: Licence[]; corrupt: unknown[];
+export type Tab = 'Live' | 'Needs you' | 'Earlier'
+export type Tail = { at: number; kind: string; text: string }
+export type Snapshot = { default_tab: Tab; type: 'snapshot'; now: number; rows: Row[]; limits: Limit[]; licences: Licence[];
+  corrupt: unknown[];
   spend: Spend; activity: Activity; verdict: Verdict; blind: Verdict; expires_at: number }
 export type Feed = { snapshot: Snapshot | null; error: boolean; tick: number }
 export type View = {
-  earlier: boolean; selected: string | null; licence: string | null; lane: string | null }
+  tab: Tab | null; folded: Record<string, boolean>; more: boolean;
+  selected: string | null; licence: string | null; lane: string | null; tail: Tail[]; tailSession: string | null }
 declare module 'claude-code' {
   interface PluginState { 'iorlas-delegate': { feed: Shaped<Feed>; view: Shaped<View>; tick: Shaped<number> } }
 }

@@ -280,25 +280,33 @@ See [integration details](docs/dev/integrations.md) for readiness, attempt recor
 
 Run `/delegate-pane` in Claude to open the read-only, all-owner session table (automatic in Desktop).
 The headline gives one verdict: red problem, amber watch, orange working, green clear or grey blind.
-Up to three reasons name the signals; click a session reason to open its details.
+The bold headline is the worst reason; “▸ N more” expands the remaining reasons without repeating it.
+Click a session reason to open its details.
 Python decides severity: running 30/60 minutes, quiet three minutes or existing stuck, queued 10/30 minutes,
 unacknowledged failures or rejected verification, repeated title within the same parent over six hours, limit pace,
-and results never collected. Failed starts under 30 seconds with no tokens are watch; owner-stopped runs never count.
-Inspection acknowledges failures across restarts. Clicking a stuck worker does not clear its alert.
-The all-owner list is flat: Needs you (problem before watch), Working, Since you left, Earlier.
-Earlier starts folded and toggles both ways. A different owner appears as a dim tag on its row.
+and finished results not read yet. Failed starts under 30 seconds with no tokens are watch; owner-stopped runs never count.
+Inspection acknowledges failures and unread results across restarts. Clicking a stuck worker does not clear its alert.
+Tabs are Live (working first, then done since you left), Needs you (failures, stuck, rejected verification, unread results),
+and Earlier (the rest). Python selects Needs you initially only when it has rows and the verdict is problem or watch.
+Each tab groups rows by issuing session, with the current session first, then active/attention groups.
+Bold owner headers fold both ways and retain their state; tree connectors and labelled rules separate rows and sections.
+“✉ result not read yet” means the worker finished but its result has not been read; the Needs you legend explains present kinds.
 “Since you left” starts at the previous visit's last render after 30 minutes away; the first visit uses 24 hours.
-Done without accepted verification has a neutral ✓; green ✅ is reserved for accepted verification.
-Rows show their alert reason on the second line; click to inspect recorded activity and verification.
+Rows start with a status emoji and bold title (plain glyphs in the terminal).
+Their dim second line shows waiting/thinking/reason, duration, harness, model and a new-token bar scaled to visible rows.
+Click for the last six messages, commands, reads, edits, searches, tests, errors or final result with relative timestamps.
+Long tail lines are ellipsized at 90 characters, with full text on hover; missing logs show the current command or “no activity recorded”.
+The detail footer shows fresh, output and cached tokens; selected running sessions re-poll every three seconds, finished ones once.
 The licences line groups capacity by Codex, Claude, GLM, Grok and DeepSeek, worst first; local Qwen is omitted.
-Green is a dot and name; missing readings are hollow for sources used in the last seven days.
+Pills contain only a state icon, source name and one number (usage percentage or failed-start count).
+Missing readings are hollow for sources used in the last seven days.
 Three consecutive failed starts turn a source red (one or two are watch), ignoring owner-stopped runs.
-Stale readings are hatched/dim with age, keeping the floor-projection colour; freshness is 1% of the window, clamped to 5–60 minutes.
-Click a desktop pill for all its windows and ages; hover for the full source/window text. The terminal shows one text line.
+Stale readings are dim, keeping the floor-projection colour; freshness is 1% of the window, clamped to 5–60 minutes.
+Click a pill for one detail line with every window, projection, reset and reading age.
 After four pills, additional healthy sources collapse to “+N ok”; alerts always remain visible.
 Claude's native session usage supplies 5h and weekly windows during the existing refresh, with no configuration or extra timer.
 An empty native rateLimits array adds no reading. Gateway spend limits are ignored.
-The pane has four blocks: verdict, licences line, activity strip, sessions list. There are no tabs.
+The pane has four blocks: verdict, licences line, activity strip and tabbed sessions.
 Activity uses a fixed since-last-visit window clamped to 6–24 hours, with at most five harness lanes
 (Codex, Claude, GLM, Grok, other). Bars are at least three pixels; active states extend and pulse to now.
 An empty window says “No runs since …”. Hover a bar for title, duration and new tokens; click its lane label for spend and waste.
@@ -313,9 +321,10 @@ Cache waste joins verdict reasons, still capped at three: hit <80%, >2.5× usual
 hit <90%, >1.5× usual, or ≥15% commands failed is amber. Unknown hit stays neutral unless another waste rule applies.
 It refreshes every three seconds. A failed refresh or a snapshot older than 15 seconds shows “No fresh data · as of …”
 and freezes local elapsed text. A section rendering failure leaves the other sections usable.
-Arrow keys scroll. Close details by clicking again or using Close details; Esc also works in the terminal.
+Arrow keys scroll. Close details by clicking again or pressing Esc.
 Run native pane/formatter tests with `uv run --locked python dev/check_pane.py` (requires Claude Code).
 The installed plugin also provides `/bin/sh /path/to/plugin/launch.sh feed snapshot`: one compact JSON object,
 all retained sessions, no answer bodies. Optional `--since EPOCH` sets the visit boundary;
 `--ack ID,ID` supplies inspected failures; repeated `--limit claude:five_hour:25:RESET_EPOCH` supplies native windows.
-The MCP tool list is unchanged.
+`feed tail --session ID [--n 6]` returns normalized `{at, kind, text}` activity, using the console parser and redaction.
+It reads at most 64 KiB of the log and returns an empty list on failure. The MCP tool list is unchanged.

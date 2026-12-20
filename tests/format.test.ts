@@ -1,36 +1,30 @@
 import fixture from './fixtures/pane'
 import { expect, test } from 'claude-code/testing'
 import type { Row, Snapshot } from '../types'
-import { appearance, elapsed, rowDetail, licencePills, licenceSvg, licenceColor,
+import { appearance, elapsed, rowDetail, licencePills, licenceColor, tokenChip, groups, tailIcon, plainPill,
   dimensions, ownerName, strip, spendColor } from '../hooks/format'
 
 test('real fixture has neutral unverified ticks, alert text and the licences line', () => {
   const { rows, licences, now } = fixture as Snapshot
   expect(rows.filter((r) => r.verification_text.startsWith('✓ accepted')).length).toBe(0)
   for (const r of rows.filter((r) => r.state === 'done')) {
-    expect(appearance(r, true).glyph).toBe('✓')
+    expect(['🏁', '✉']).toContain(appearance(r, true).glyph)
     expect(appearance(r, true).color).not.toBe('success')
   }
   const r = rows.find((r) => r.state === 'done' && r.alert.level === 'good')!
   expect(appearance({ ...r, verification_text: '✓ accepted · gate' }, true).glyph).toBe('✅')
   expect(appearance({ ...r, verification_text: '✓ accepted · gate' }).color).toBe('success')
-  const open = rows.find((r) => r.alert.why === 'result never collected')!
-  expect(rowDetail(open, now).activity).toBe('result never collected')
+  const open = rows.find((r) => r.alert.why === 'result not read yet')!
+  expect(rowDetail(open, now).activity).toBe('✉ result not read yet')
   const codex = licences.find((p) => p.source === 'codex')!
-  const source = licenceSvg(codex, 200)
-  expect(licenceColor(codex)).toBe('error')
-  expect(source).toContain('pattern')
-  expect(source).toContain('10h old')
-  expect(source).not.toContain('<circle')
-  expect(dimensions(source)).toEqual({ width: 200, height: 28 })
   expect(licences[0].source).toBe('codex')
-  expect(licences[1].text).toBe('Grok ✕ 3 failed starts')
+  expect(licences[1].text).toBe('🔴 Grok ✕3')
   expect(licenceColor(licences[1])).toBe('error')
   expect(licenceColor({ ...codex, level: 1 })).toBe('warning')
   expect(licenceColor(licences.find((p) => p.source === 'claude')!)).toBe('success')
   expect(licenceColor(licences.find((p) => p.source === 'glm')!)).toBe('muted')
-  expect(licences.find((p) => p.source === 'glm')!.text).toBe('○ GLM no reading')
-  expect(licences.find((p) => p.source === 'claude')!.text).toBe('● Claude')
+  expect(licences.find((p) => p.source === 'glm')!.text).toBe('○ GLM')
+  expect(licences.find((p) => p.source === 'claude')!.text).toBe('🟢 Claude 20%')
   const all = licences
   expect(licencePills(all).visible.length).toBe(4)
   expect(licencePills(all).hidden).toBe(1)
@@ -91,4 +85,19 @@ test('activity scale starts at window edge, includes short and active states, an
   expect([...source.matchAll(/<animate /g)].length).toBe(4)
   const five = strip(rows, { ...activity, lanes: Array(5).fill(activity.lanes[0]) }, fixture.spend, now)
   expect(dimensions(five).height).toBe(130)
+})
+
+test('token bars scale within the view and terminal icons stay plain', () => {
+  expect(tokenChip(171000, 171000)).toBe('█ 171k new')
+  expect(tokenChip(0, 171000)).toBe('▁ 0 new')
+  expect(tokenChip(null, 171000)).toBe('— new')
+  expect(tokenChip(1000, 171000)).toBe('▁ 1k new')
+  expect(plainPill('🔴 Grok ✕3')).toBe('● Grok ✕3')
+  const kinds = ['message', 'command', 'read', 'edit', 'search', 'test', 'error', 'final']
+  expect(kinds.map((k) => tailIcon(k, true))).toEqual(['💬', '⚡', '📖', '✏️', '🔍', '🧪', '❌', '🏁'])
+  expect(kinds.map((k) => tailIcon(k, false))).toEqual(['"', '$', 'r', '+', '/', '?', '✕', '✓'])
+  const base = fixture.rows[0] as Row
+  const rows = [{ ...base, parent_id: 'earlier', section: 'Earlier' },
+    { ...base, parent_id: 'busy', state: 'running' }, { ...base, parent_id: 'own' }] as Row[]
+  expect(groups(rows, 'own').map((g) => g.id)).toEqual(['own', 'busy', 'earlier'])
 })

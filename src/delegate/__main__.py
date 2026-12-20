@@ -17,7 +17,9 @@ def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="python -m delegate", description=__doc__)
     commands = root.add_subparsers(dest="command", required=True, help="delegate verb")
     pane = commands.add_parser("feed", help="read-only pane feed", description="Observe all retained sessions without writes.")
-    pane.add_argument("action", choices=["snapshot"], help="snapshot of all owners")
+    pane.add_argument("action", choices=["snapshot", "tail"], help="all-owner snapshot or session activity tail")
+    pane.add_argument("--session", default="", help="session ID for activity tail")
+    pane.add_argument("--n", type=int, default=6, help="tail item count (default: 6)")
     pane.add_argument("--since", type=float, help="previous visit end, Unix seconds (default: last 24h)")
     pane.add_argument("--ack", default="", help="comma-separated inspected session IDs")
     pane.add_argument("--limit", action="append", default=[], help="source:kind:used_pct:reset_epoch")
@@ -48,7 +50,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if name == "feed":
             print(
                 json.dumps(
-                    feed.snapshot(args["since"], frozenset(args["ack"].split(",")), args["limit"]), separators=(",", ":"), allow_nan=False
+                    feed.tail(args["session"], args["n"])
+                    if args["action"] == "tail"
+                    else feed.snapshot(args["since"], frozenset(args["ack"].split(",")), args["limit"]),
+                    separators=(",", ":"),
+                    allow_nan=False,
                 )
             )
             return 0
