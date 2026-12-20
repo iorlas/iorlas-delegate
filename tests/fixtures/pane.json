@@ -45,6 +45,10 @@
       "alert": {
         "level": "watch",
         "why": "result not read yet"
+      },
+      "commands": {
+        "total": 20,
+        "failed": 3
       }
     },
     {
@@ -3164,8 +3168,8 @@
       "streak": 0,
       "stale": false,
       "text": "\ud83d\udfe2 Claude 20%",
-      "detail": "Claude weekly 20% \u2192 projected 40% \u00b7 resets in 84h \u00b7 read 0m ago \u00b7 5h 10% \u2192 projected 20% \u00b7 resets in 2h \u00b7 read 0m ago",
-      "title": "Claude weekly 20% \u2192 projected 40% \u00b7 resets in 84h \u00b7 read 0m ago \u00b7 5h 10% \u2192 projected 20% \u00b7 resets in 2h \u00b7 read 0m ago",
+      "detail": "Claude weekly 20% → projected 40% · resets in 84h · read 0m ago · 5h 10% → projected 20% · resets in 2h · read 0m ago",
+      "title": "Claude weekly 20% → projected 40% · resets in 84h · read 0m ago · 5h 10% → projected 20% · resets in 2h · read 0m ago",
       "hollow": false
     }
   ],
@@ -3178,7 +3182,8 @@
       "hit": 97.45948711761514,
       "median_fresh": 44668,
       "new_per_run": 71500.1724137931,
-      "commands_known": 0
+      "failure_pct": 15.0,
+      "commands_known": 1
     },
     "week": {
       "runs": 69,
@@ -3188,10 +3193,11 @@
       "hit": 96.67942320280433,
       "median_fresh": 31409.0,
       "new_per_run": 57894.69565217391,
-      "commands_known": 0
+      "failure_pct": 15.0,
+      "commands_known": 1
     },
-    "level": 0,
-    "reason": "All cache: 2.1M new \u00b7 97% cached; resume the workstream",
+    "level": 1,
+    "reason": "All commands failed: 15%; fix the brief",
     "pair": "2.1M new \u00b7 97% cached",
     "harnesses": [
       {
@@ -3203,7 +3209,8 @@
           "hit": null,
           "median_fresh": 4888,
           "new_per_run": 5178.0,
-          "commands_known": 0
+          "failure_pct": 15.0,
+          "commands_known": 1
         },
         "week": {
           "runs": 15,
@@ -3213,10 +3220,11 @@
           "hit": 95.18467250323746,
           "median_fresh": 18034,
           "new_per_run": 34325.13333333333,
-          "commands_known": 0
+          "failure_pct": 15.0,
+          "commands_known": 1
         },
-        "level": 0,
-        "reason": "Claude cache: 26k new \u00b7 n/a cached; resume the workstream",
+        "level": 1,
+        "reason": "Claude commands failed: 15%; fix the brief",
         "pair": "26k new \u00b7 n/a cached",
         "harness": "claude",
         "models": [
@@ -3256,7 +3264,8 @@
               "hit": null,
               "median_fresh": 4892.0,
               "new_per_run": 6472.5,
-              "commands_known": 0
+              "failure_pct": 15.0,
+              "commands_known": 1
             },
             "week": {
               "runs": 11,
@@ -3266,10 +3275,11 @@
               "hit": 95.18467250323746,
               "median_fresh": 19537,
               "new_per_run": 41838.90909090909,
-              "commands_known": 0
+              "failure_pct": 15.0,
+              "commands_known": 1
             },
-            "level": 0,
-            "reason": "Haiku cache: 26k new \u00b7 n/a cached; resume the workstream",
+            "level": 1,
+            "reason": "Haiku commands failed: 15%; fix the brief",
             "pair": "26k new \u00b7 n/a cached"
           },
           {
@@ -3299,14 +3309,23 @@
             "pair": "0 new \u00b7 n/a cached"
           }
         ],
-        "flags": [],
+        "flags": [
+          {
+            "kind": "command_failure",
+            "harness": "claude",
+            "text": "Command-failure tax: fix the brief and AGENTS.md.",
+            "session_ids": [
+              "d7134f2c9eb84138b4a74c5bb911a1f6"
+            ]
+          }
+        ],
         "detail": [
-          "24h: 5 runs \u00b7 26k new \u00b7 n/a cached \u00b7 5k median fresh \u00b7 command counts absent",
-          "7d: 15 runs \u00b7 515k new \u00b7 95% cached \u00b7 18k median fresh \u00b7 command counts absent",
+          "24h: 5 runs \u00b7 26k new \u00b7 n/a cached \u00b7 5k median fresh \u00b7 15% failed \u00b7 command counts partial",
+          "7d: 15 runs \u00b7 515k new \u00b7 95% cached \u00b7 18k median fresh \u00b7 15% failed \u00b7 command counts partial",
           "fable 24h: 1 runs \u00b7 0 new \u00b7 n/a cached \u00b7 0 median fresh \u00b7 command counts absent",
           "fable 7d: 1 runs \u00b7 0 new \u00b7 n/a cached \u00b7 0 median fresh \u00b7 command counts absent",
-          "haiku 24h: 4 runs \u00b7 26k new \u00b7 n/a cached \u00b7 5k median fresh \u00b7 command counts absent",
-          "haiku 7d: 11 runs \u00b7 460k new \u00b7 95% cached \u00b7 20k median fresh \u00b7 command counts absent",
+          "haiku 24h: 4 runs \u00b7 26k new \u00b7 n/a cached \u00b7 5k median fresh \u00b7 15% failed \u00b7 command counts partial",
+          "haiku 7d: 11 runs \u00b7 460k new \u00b7 95% cached \u00b7 20k median fresh \u00b7 15% failed \u00b7 command counts partial",
           "sonnet 24h: 0 runs \u00b7 0 new \u00b7 n/a cached \u00b7 n/a median fresh \u00b7 command counts absent",
           "sonnet 7d: 3 runs \u00b7 55k new \u00b7 n/a cached \u00b7 18k median fresh \u00b7 command counts absent"
         ]
@@ -3736,5 +3755,10 @@
     "reasons": []
   },
   "expires_at": 1797726096.064637,
-  "corrupt": []
+  "corrupt": [],
+  "session_usage": {
+    "context_percent": 62,
+    "context_color": "muted",
+    "cost_usd": 3.4
+  }
 }

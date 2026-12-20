@@ -343,12 +343,14 @@ def publish(
         )
     )
     blocks = policy_blocks.read(registry.file(directory, "policy-blocks.jsonl"))
-    problems += [p for p in evidence.problems(registry.activity(directory.name), policy_findings, blocks) if p not in problems]
+    diagnostics, counts = evidence.command_diagnostics(registry.activity(directory.name), policy_findings, blocks)
+    problems += [p for p in diagnostics if p not in problems]
     if not request.write:
         problems = git.change_problems(before, after) + problems
     result = updated(
         result,
         identity={"session_id": directory.name, "parent_id": registry.parent},
+        usage={"accounting": result["usage"].get("accounting", {}) | {"commands": counts["total"], "commands_failed": counts["failed"]}},
         result={
             "attempts": attempts,
             "git_before": before,

@@ -17,6 +17,7 @@ from sessions import session_record
 from delegate import feed, quota
 from delegate.__main__ import main
 from delegate.console import activity_summary
+from delegate.feed_limits import supplied_limits
 from delegate.process import invoke
 from delegate.records import Reading, Record, Window
 from delegate.registry import Registry
@@ -115,6 +116,7 @@ print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
                 "spend",
                 "activity",
                 "default_tab",
+                "session_usage",
             },
         )
         self.assertEqual(snap["limits"], [])
@@ -427,7 +429,7 @@ print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
             "bad",
         ]:
             with self.subTest(value=value), self.assertRaises(ValueError):
-                feed.supplied_limits([value], now)
+                supplied_limits([value], now)
         with patch.object(feed, "snapshot", return_value={}) as snapshot, patch("sys.stdout", new_callable=io.StringIO):
             self.assertEqual(main(["feed", "snapshot", "--limit", f"claude:five_hour:60:{now + 9000}"]), 0)
             self.assertEqual(snapshot.call_args.args[2], [f"claude:five_hour:60:{now + 9000}"])
@@ -463,6 +465,7 @@ class Verdict(unittest.TestCase):
                 "ended_at": self.now - 60,
                 "updated_at": self.now - 60,
                 "last_activity_at": self.now - 1,
+                "commands": None,
                 **changes,
             },
         )
@@ -604,7 +607,7 @@ class Verdict(unittest.TestCase):
         self.assertEqual(json.loads(json.dumps(feed.project([], [], self.now, corrupt=["broken"])))["verdict"]["level"], "blind")
         with patch.object(feed, "snapshot", return_value=result) as snapshot, patch("sys.stdout", new_callable=io.StringIO):
             self.assertEqual(main(["feed", "snapshot", "--since", "123", "--ack", "a,b"]), 0)
-        snapshot.assert_called_once_with(123, frozenset({"a", "b"}), [])
+        snapshot.assert_called_once_with(123, frozenset({"a", "b"}), [], "")
 
     def test_spend_fixture_exact_observed_sums(self):
         s = json.loads(json.dumps(feed.spend(self.fixture["rows"], self.now)))
@@ -615,7 +618,9 @@ class Verdict(unittest.TestCase):
         self.assertEqual((week["runs"], week["fresh"], week["out"], week["new"]), (69, 3402566, 592168, 3994734))
         self.assertAlmostEqual(week["hit"], 100 * 90078507 / 93172367)
         self.assertEqual(s["new_per_run"], 3994734 / 69)
-        self.assertNotIn("failure_pct", day)
+        self.assertEqual(day["failure_pct"], 15)
+        self.assertEqual(week["failure_pct"], 15)
+        self.assertEqual(day["commands_known"], 1)
         codex = next(lane for lane in s["harnesses"] if lane["harness"] == "codex")
         self.assertEqual(codex["week"]["median_fresh"], 55861)
         self.assertEqual(codex["level"], 0)
@@ -746,7 +751,7 @@ class Verdict(unittest.TestCase):
             state="done",
             created_at=self.now - 60,
             tokens={"in": 100, "cached": 0, "out": 10},
-            summary={"res": {"commands": {"total": 20, "failed": 3, "private": "synthetic-private"}}},
+            accounting={"commands": 20, "commands_failed": 3},
         )
         r = feed.row(raw, self.now)
         self.assertEqual(r["commands"], {"total": 20, "failed": 3})
@@ -754,6 +759,66 @@ class Verdict(unittest.TestCase):
         s = json.loads(json.dumps(feed.spend([r], self.now)))
         self.assertEqual(s["day"]["failure_pct"], 15)
         self.assertEqual(s["level"], 1)
-        for counts in [None, dict[str, int](), {"total": 20}, {"total": -1, "failed": 3}, {"total": "20", "failed": 3}]:
-            raw["result"]["summary"] = {"res": {"commands": counts}}
+        for counts in [
+            None,
+            dict[str, int](),
+            {"total": 20},
+            {"total": -1, "failed": 3},
+            {"total": "20", "failed": 3},
+            {"total": 2, "failed": 3},
+            {"total": True, "failed": 0},
+        ]:
+            raw["usage"]["accounting"].pop("commands", None)
+            raw["usage"]["accounting"].pop("commands_failed", None)
+            if isinstance(counts, dict):
+                raw["usage"]["accounting"].update({"commands": counts.get("total"), "commands_failed": counts.get("failed")})
             self.assertNotIn("commands", feed.row(raw, self.now))
+
+    def test_current_session_usage_thresholds_unknowns_and_cli(self):
+        for percent, color in [
+            (0, "muted"),
+            (62, "muted"),
+            (69.9, "muted"),
+            (70, "warning"),
+            (84.9, "warning"),
+            (85, "error"),
+            (88, "error"),
+        ]:
+            usage = feed.session_usage(f"{percent}:3.40")
+            self.assertEqual(usage["context_color"], color)
+            projected = feed.project([], [], self.now, usage=usage)
+            verdict = cast(Record, projected["verdict"])
+            self.assertEqual(verdict["level"], "watch" if percent >= 85 else "clear")
+            reasons = cast(list[Record], verdict["reasons"])
+            self.assertEqual(len(reasons), int(percent >= 85))
+            if reasons:
+                self.assertEqual(reasons[0]["text"], f"This session context {percent:g}%: compact or hand off · ~$3.40")
+        self.assertEqual(feed.session_usage(""), {})
+        for value in [":", ":0", "84:"]:
+            usage = feed.session_usage(value)
+            self.assertEqual(cast(Record, feed.project([], [], self.now, usage=usage)["verdict"])["level"], "clear")
+        self.assertEqual(feed.session_usage("85:")["cost_usd"], None)
+        for value in ["nan:0", "101:0", "-1:0", "1:inf", "1:-1", "bad", "1:2:3"]:
+            with self.assertRaises(ValueError):
+                feed.session_usage(value)
+        with patch.object(quota, "snapshot", return_value={}), patch("sys.stdout", new_callable=io.StringIO) as out:
+            self.assertEqual(main(["feed", "snapshot", "--usage", "88:3.4"]), 0)
+        self.assertEqual(json.loads(out.getvalue())["session_usage"]["cost_usd"], 3.4)
+
+    def test_command_ratios_use_observed_counts_per_harness_and_window(self):
+        rows = [
+            self.row(session_id="today", harness="codex", commands={"total": 20, "failed": 3}),
+            self.row(session_id="old", harness="codex", created_at=self.now - 86401, commands={"total": 80, "failed": 1}),
+            self.row(session_id="unknown", harness="codex", commands=None),
+            self.row(session_id="claude", harness="claude", commands={"total": 10, "failed": 0}),
+        ]
+        result = json.loads(json.dumps(feed.spend(rows, self.now)))
+        lanes = {lane["harness"]: lane for lane in result["harnesses"]}
+        self.assertEqual(lanes["codex"]["day"]["failure_pct"], 15)
+        self.assertEqual(lanes["codex"]["week"]["failure_pct"], 4)
+        self.assertEqual(lanes["codex"]["day"]["commands_known"], 1)
+        self.assertIn("command counts partial", lanes["codex"]["detail"][0])
+        self.assertEqual(lanes["claude"]["day"]["failure_pct"], 0)
+        zero = metrics([self.row(commands={"total": 0, "failed": 0})])
+        self.assertEqual(zero["commands_known"], 1)
+        self.assertNotIn("failure_pct", zero)

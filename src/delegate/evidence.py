@@ -64,18 +64,19 @@ def policy_problems(findings: list[str]) -> list[str]:
     return ["command policy findings: " + ", ".join(unique[:5]) + suffix]
 
 
-def problems(
+def command_diagnostics(
     activity: Sequence[Mapping[str, object]],
     policy_findings: list[str] | None = None,
     blocks: Sequence[Mapping[str, object]] = (),
-) -> list[str]:
+) -> tuple[list[str], dict[str, int]]:
     """Summarize typed failures (at most five strings) plus one command-policy diagnostic."""
     blocked = policy_blocks.summary(blocks)
     extra = policy_problems(policy_findings or [])
     finished = [item for item in finished_commands(activity) if not policy_blocks.matches(item, blocks)]
     failed = [item for item in finished if (meaning := item.exit_meaning) is not None and meaning.kind == "failed"]
+    counts = {"total": len(finished), "failed": len(failed)}
     if not failed:
-        return blocked + extra
+        return blocked + extra, counts
     found = [f"{len(failed)} of {len(finished)} commands failed"]
     for item in failed:
         reason = item.reason
@@ -89,7 +90,15 @@ def problems(
             label = "Python module unavailable: " + (item.module or "unknown")
         if label and label not in found:
             found.append(label)
-    return blocked + found[:5] + extra
+    return blocked + found[:5] + extra, counts
+
+
+def problems(
+    activity: Sequence[Mapping[str, object]],
+    policy_findings: list[str] | None = None,
+    blocks: Sequence[Mapping[str, object]] = (),
+) -> list[str]:
+    return command_diagnostics(activity, policy_findings, blocks)[0]
 
 
 def compact(value: int | None) -> str:
