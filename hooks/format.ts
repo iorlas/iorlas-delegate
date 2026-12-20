@@ -1,4 +1,4 @@
-import type { Activity, Licence, Row, Spend } from '../types'
+import type { Activity, Licence, Row, Spend, Tab, Tail } from '../types'
 
 /** Display only: timestamps are Unix seconds; missing observations stay unknown. */
 export const elapsed = (seconds: number) => {
@@ -15,23 +15,14 @@ export const relative = (stamp: number | null, now: number) => {
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
   return date >= yesterday ? 'yesterday' : date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 }
-export const timestamp = (stamp: number | null) =>
-  stamp == null
-    ? '—'
-    : new Date(stamp * 1000).toLocaleString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit',
-        second: '2-digit'
-      })
 export const working = (r: Row) => ['running', 'launching', 'queued', 'verifying'].includes(r.state)
 export const appearance = (r: Row, desktop = false) => {
   const color = r.alert.level === 'problem' ? 'error' : r.alert.level === 'watch' ? 'warning' :
     working(r) ? 'claude' : r.verification_text.startsWith('✓ accepted') ? 'success' : 'muted'
-  const glyph = r.stuck ? '!' : r.state === 'stopped' ? 'Ⅱ' : r.failed ? '×' : working(r) ? '…' : r.state === 'done' ? '✓' : '?'
-  const emoji = r.stuck ? '⚠️' : r.state === 'stopped' ? '⏸' : r.failed ? '❌' : working(r) ? '⏳' :
-    color === 'success' ? '✅' : glyph
+  const glyph = unread(r) ? '✉' : r.stuck ? '!' : r.state === 'stopped' ? 'Ⅱ' : r.failed ? '×' :
+    working(r) ? '…' : r.state === 'done' ? '✓' : '?'
+  const emoji = unread(r) ? '✉' : r.stuck ? '⚠️' : r.state === 'stopped' ? '⏸' : r.failed ? '❌' : working(r) ? '⏳' :
+    color === 'success' ? '✅' : r.state === 'done' ? '🏁' : '❔'
   return { glyph: desktop ? emoji : glyph, color: color as 'error' | 'warning' | 'claude' | 'success' | 'muted' }
 }
 export const waiting = (r: Row, now: number) => {
@@ -48,16 +39,17 @@ export const ownerName = (r: Row, sessionId: string) =>
       ? r.owner_label
       : `Claude session · ${(r.parent_id || r.owner_label || 'unknown').slice(0, 8)}`
 export const modelName = (r: Row) => [r.actual_model, r.requested, r.model].find((v) => v && v !== 'default') || '—'
+export const unread = (r: Row) => r.state === 'done' && r.delivered === false && r.section === 'Needs you' &&
+  !r.verification_text.includes('rejected')
 export const rowDetail = (r: Row, now: number) => {
   const activity = working(r)
     ? [r.stuck ? `stuck · no activity ${r.last_activity_at == null ? '—' : elapsed(now - r.last_activity_at)}` : '', waiting(r, now)]
         .filter(Boolean)
         .join(' · ') || r.state
-    : [r.state === 'done' ? '' : r.state, r.reason,
-        r.started_at != null && r.ended_at != null ? `took ${elapsed(r.ended_at - r.started_at)}` : '']
-        .filter(Boolean)
-        .join(' · ')
-  return { activity: r.alert.why || activity, metadata: [r.harness ?? '?', modelName(r)].join(' · ') }
+    : [r.state === 'done' ? '' : r.state, r.reason].filter(Boolean).join(' · ')
+  return { activity: unread(r) ? '✉ result not read yet' : r.alert.why || activity, metadata: [
+    r.started_at != null ? `took ${elapsed((r.ended_at ?? now) - r.started_at)}` : '', r.harness ?? '?', modelName(r)
+  ].filter(Boolean).join(' · ') }
 }
 const esc = (text: string) => text.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]!)
 const ink = '#62626c'
@@ -75,26 +67,20 @@ export const licencePills = (licences: Licence[]) => {
 }
 export const licenceColor = (p: Licence) => p.level === 2 ? 'error' : p.level === 1 ? 'warning' :
   p.hollow ? 'muted' : 'success'
-export const licenceSvg = (p: Licence, width: number) => svg(28,
-  `<defs><pattern id="stale" width="6" height="6" patternUnits="userSpaceOnUse">` +
-  `<path d="M0 6L6 0" stroke="#88888833"/></pattern></defs><g><title>${esc(p.title)}</title>` +
-  `<rect x="1" y="1" width="${width - 2}" height="26" rx="12" stroke="${colors[licenceColor(p)]}"` +
-  ` fill="${p.stale ? 'url(#stale)' : p.hollow ? 'none' : '#88888812'}"/>` +
-  `<text x="8" y="18" font-size="12" fill="${colors[licenceColor(p)]}" opacity="${p.stale ? 0.65 : 1}">` +
-  `${esc(fitLabel(p.text, width - 16))}</text></g>`, width)
-// Estimate proportional sans glyph widths so the ellipsis fits the label column.
-export const fitLabel = (title: string, width = 106) => {
-  const size = (c: string) => (/[ilI.,' ]/.test(c) ? 3 : /[MW@]/.test(c) ? 10 : c.charCodeAt(0) > 255 ? 12 : 6.5)
-  if ([...title].reduce((sum, c) => sum + size(c), 0) <= width) return title
-  let text = '',
-    used = 12
-  for (const c of title) {
-    if (used + size(c) > width) break
-    text += c
-    used += size(c)
-  }
-  return text + '…'
-}
+export const tokenChip = (value: number | null, max: number) => value == null ? '— new' :
+  `${'▁▂▃▄▅▆▇█'[Math.min(7, Math.floor(value / Math.max(1, max) * 7))]} ${count(value)} new`
+export const count = (value: number | null) => value == null ? '—' : value >= 1e6 ? `${+(value / 1e6).toFixed(1)}M` :
+  value >= 1000 ? `${Math.round(value / 1000)}k` : String(value)
+export const tabFor = (r: Row): Tab => r.section === 'Needs you' || r.section === 'Earlier' ? r.section : 'Live'
+export const groups = (rows: Row[], session: string) => [...new Set(rows.map((r) => r.parent_id))].map((id) => ({
+  id: id ?? 'unknown', rows: rows.filter((r) => r.parent_id === id), own: id === session
+})).sort((a, b) => Number(b.own) - Number(a.own) ||
+  Number(b.rows.some((r) => working(r) || r.section === 'Needs you')) -
+  Number(a.rows.some((r) => working(r) || r.section === 'Needs you')))
+export const tailIcon = (kind: string, desktop: boolean) => (desktop ? {
+  message: '💬', command: '⚡', read: '📖', edit: '✏️', search: '🔍', test: '🧪', error: '❌', final: '🏁'
+} : { message: '"', command: '$', read: 'r', edit: '+', search: '/', test: '?', error: '✕', final: '✓' })[kind] ?? '·'
+export const plainPill = (text: string) => text.replace(/🟢|🟠|🔴/gu, '●')
 export const spendColor = (s: { level: number; day: { hit: number | null } }) =>
   s.level === 2 ? 'error' : s.level === 1 ? 'warning' : s.day.hit == null ? 'muted' : 'success'
 export const strip = (rows: Row[], activity: Activity, spend: Spend, now: number) => {
@@ -120,3 +106,7 @@ export const strip = (rows: Row[], activity: Activity, spend: Spend, now: number
   return svg(height, `<text x="587" y="12" text-anchor="end" font-size="12" fill="${colors[spendColor(spend)]}">` +
     `${esc(spend.pair)}</text>${bars}<path d="M3 ${height - 12}H587" stroke="#88888844"/>${ticks}`, width)
 }
+export const tailSvg = (items: Tail[], now: number) => svg(items.length * 22,
+  items.map((item, i) => `<g><title>${esc(item.text)}</title><text x="0" y="${16 + i * 22}" font-size="12">` +
+    `│ ${tailIcon(item.kind, true)} ${esc(item.text.length > 90 ? item.text.slice(0, 89) + '…' : item.text)}` +
+    ` · ${relative(item.at, now)}</text></g>`).join(''))

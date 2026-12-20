@@ -54,10 +54,12 @@ def stamp(path: Path) -> tuple[int, int]:
         return 0, 0
 
 
-def activity(path: Path, after: int = 0) -> tuple[list[Record], int]:
+def activity(
+    path: Path, after: int = 0, *, tail_bytes: int | None = None, kinds: tuple[str, ...] = ("message", "command")
+) -> tuple[list[Record], int]:
     """Offsets count physical, complete lines, including corrupt ones; a torn final line is retried next poll."""
-    records, next_line = complete_records(path, after)
-    return [item | {"n": n} for n, item in records if item.get("k") in ("message", "command")], next_line
+    records, next_line = complete_records(path, after, tail_bytes=tail_bytes)
+    return [item | {"n": item.get("n", n)} for n, item in records if item.get("k") in kinds], next_line
 
 
 @lru_cache(maxsize=1024)

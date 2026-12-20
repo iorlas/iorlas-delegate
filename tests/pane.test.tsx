@@ -2,72 +2,58 @@ import fixture from './fixtures/pane'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Snapshot } from '../types'
 
-test('flat fixture on both surfaces, new owner, reversible Earlier, reason details and neutral tick', async ($, on) => {
+test('tabs share grouped rows, compact licences, deduplicated verdict and reversible folds', async ($, on) => {
   mock.store(on)
   mock.clock(on)
-  on('session.id', () => ({ value: 'brand-new-session' }))
+  on('session.id', () => ({ value: fixture.rows.find((r) => r.section === 'Needs you')!.parent_id! }))
+  on('process.hookEnv', () => ({ value: {} }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '[]', stderr: '', isStdoutTruncated: false } }))
   on('state.get', { key: 'feed' }, () => ({
-    value: { value: { shape: 'feed-10', value: { snapshot: fixture, error: false, tick: 0 } }, version: 1 }
+    value: { value: { shape: 'feed-11', value: { snapshot: fixture, error: false, tick: 0 } }, version: 1 }
   }))
   for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface,
       props: { title: 'Delegate', isFocused: true, bodyColumns: 80, placement: 'dock',
         scroll: { offset: 0, bodyRows: 20 }, view: {} } })
-    expect(await ui.find({ type: 'Text', text: '🔴 Codex runs dry before reset' })).toBeDefined()
-    expect(await ui.find({ key: 'reason:1' })).toBeDefined()
-    expect(await ui.find({ key: 'reason:2' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: 'Needs you · 6' })).toBeDefined()
-    if (surface === 'desktop') {
-      expect(await ui.find({ key: 'licence:grok' })).toBeDefined()
-      await ui.press({ key: 'licence:more' })
-      const detail = fixture.licences.find((p) => p.source === 'claude')!.detail
-      expect(await ui.find({ type: 'Text', text: detail })).toBeDefined()
-      expect(detail).toContain('5h')
-      expect(detail).toContain('wk')
-      await ui.press({ key: 'licence:more' })
-      expect(await ui.find({ type: 'Text', text: detail })).toBeUndefined()
-    } else {
-      expect(await ui.find({ type: 'Text', text: [...fixture.licences.slice(0, 4).map((p) => p.text), '+1 ok'].join('   ') })).toBeDefined()
-    }
-    const buttons = await ui.findAll({ type: 'Button' })
-    expect(buttons.some((b) => String(b.key).startsWith('group:'))).toBe(false)
-    const visible = buttons.filter((b) => fixture.rows.some((r) => r.session_id === b.key))
-    expect(visible.map((b) => b.key)).toEqual(fixture.rows.filter((r) => r.section !== 'Earlier').map((r) => r.session_id))
+    if (!(await ui.find({ key: 'tab:Live' }))) throw Error("await ui.find({ key: 'tab:Live' })")
+    await ui.press({ key: 'tab:Needs you' })
+    expect((await ui.find({ key: 'tab:Needs you' }))?.text).toContain('▸ Needs you · 6')
+    if (!(await ui.find({ type: 'Text', text: /✉ finished, result not read yet/ }))) throw Error('/✉ finished, result not read yet/ })')
+    expect(await ui.find({ key: 'reason:0' })).toBeUndefined()
+    expect((await ui.find({ key: 'reasons' }))?.text).toBe('▸ 2 more')
+    await ui.press({ key: 'reasons' })
+    if (!(await ui.find({ key: 'reason:0' }))) throw Error("await ui.find({ key: 'reason:0' })")
+    if (!(await ui.find({ key: 'reason:1' }))) throw Error("await ui.find({ key: 'reason:1' })")
+    await ui.press({ key: 'reasons' })
+    const headers = (await ui.findAll({ type: 'Button' })).filter((b) => String(b.key).startsWith('group:'))
+    expect(headers[0].text).toContain('This session')
+    expect(headers[0].text).toContain('┌')
+    const first = fixture.rows.find((r) => r.section === 'Needs you')!
+    expect((await ui.find({ key: first.session_id }))?.text).toContain('├─')
+    if (!(await ui.find({ type: 'Text', text: '└─' }))) throw Error("'└─' })")
+    await ui.press({ key: `group:${first.parent_id}` })
+    expect(await ui.find({ key: first.session_id })).toBeUndefined()
+    await ui.press({ key: `group:${first.parent_id}` })
+    if (!(await ui.find({ key: first.session_id }))) throw Error('await ui.find({ key: first.session_id })')
+    await ui.press({ key: 'tab:Earlier' })
     const earlier = fixture.rows.find((r) => r.section === 'Earlier')!
-    expect(await ui.find({ key: earlier.session_id })).toBeUndefined()
-    await ui.press({ key: 'earlier' })
-    expect(await ui.find({ key: earlier.session_id })).toBeDefined()
+    if (!(await ui.find({ key: earlier.session_id }))) throw Error('await ui.find({ key: earlier.session_id })')
     await ui.press({ key: earlier.session_id })
-    expect(await ui.find({ key: `close:${earlier.session_id}` })).toBeDefined()
-    await ui.press({ key: 'earlier' })
+    if (!(await ui.find({ type: 'Text', text: /no activity recorded/ }))) throw Error('/no activity recorded/ })')
+    if (!(await ui.find({ type: 'Text', text: /Esc closes/ }))) throw Error('/Esc closes/ })')
+    expect(await ui.find({ key: `close:${earlier.session_id}` })).toBeUndefined()
+    await ui.press({ key: 'tab:Live' })
     expect(await ui.find({ key: earlier.session_id })).toBeUndefined()
-    await ui.press({ key: 'reason:2' })
-    const result = fixture.rows.find((r) => r.session_id === fixture.verdict.reasons[2].session_id)!
-    expect(await ui.find({ key: `close:${result.session_id}` })).toBeDefined()
-    expect((await ui.find({ key: result.session_id }))?.text).toContain('✓')
-    expect((await ui.find({ key: result.session_id }))?.text).not.toContain('✅')
-    expect(await ui.find({ type: 'Text', text: /All quiet|Click a session|Updates unavailable|New tokens/ })).toBeUndefined()
+    await ui.press({ key: 'licence:codex' })
+    if (!(await ui.find({ type: 'Text', text: fixture.licences[0].detail }))) throw Error('fixture.licences[0].detail })')
+    expect((await ui.find({ key: 'licence:grok' }))?.text).toBe(surface === 'desktop' ? '🔴 Grok ✕3' : '● Grok ✕3')
+    await ui.press({ key: 'licence:codex' })
     for (const drawing of await ui.findAll({ type: 'Svg' })) {
       expect(Number(drawing.props.width)).toBeLessThanOrEqual(680)
       expect(Number(drawing.props.height)).toBeLessThanOrEqual(290)
-      expect(drawing.props.isInteractive === true).toBe(String(drawing.props.alt).startsWith('Activity ·'))
     }
-    await ui.press({ key: `close:${result.session_id}` })
-    expect(buttons.some((b) => String(b.key).startsWith('tab:'))).toBe(false)
-    const codex = fixture.spend.harnesses.find((p) => p.harness === 'codex')!
-    await ui.press({ key: 'lane:codex' })
-    expect(await ui.find({ type: 'Text', text: codex.detail[0] })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: codex.flags[0].text })).toBeDefined()
-    await ui.press({ key: 'lane:codex' })
-    expect(await ui.find({ type: 'Text', text: codex.detail[0] })).toBeUndefined()
-    if (surface === 'terminal') {
-      const lines = (await ui.findAll({ type: 'Button' })).filter((b) => String(b.key).startsWith('lane:'))
-      expect(lines.length).toBe(fixture.activity.lanes.length)
-      expect(lines.every((b) => b.text.includes('new') && b.text.includes('cached'))).toBe(true)
-    } else {
-      expect((await ui.findAll({ type: 'Svg' })).filter((s) => s.props.isInteractive).length).toBe(1)
-      expect(buttons.every((b) => !b.children.some((c) => c.type === 'Svg' && c.props.isInteractive))).toBe(true)
-    }
+    expect((await ui.findAll({ type: 'Button' })).every((b) =>
+      !b.children.some((c) => c.type === 'Svg' && c.props.isInteractive))).toBe(true)
     await ui.unmount()
   }
 })
@@ -100,7 +86,7 @@ test('poll passes persisted visit and acknowledgement; failure is blind and free
     expect(e.argv).toContain(`claude:five_hour:25:${Date.parse('2026-12-20T12:00:00Z') / 1000}`)
     expect(e.argv).toContain(`claude:seven_day:30:${Date.parse('2026-12-24T12:00:00Z') / 1000}`)
     expect(e.argv.some((v) => v.includes('spend_limit'))).toBe(false)
-    return { value: { exitCode: fail ? 1 : 0, stdout: JSON.stringify({ ...fixture, rows: [running] }),
+    return { value: { exitCode: fail ? 1 : 0, stdout: JSON.stringify({ ...fixture, default_tab: 'Live', rows: [running] }),
       stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -110,7 +96,7 @@ test('poll passes persisted visit and acknowledgement; failure is blind and free
   await clock.advance(1000)
   fail = true
   await clock.advance(2000)
-  expect(await ui.find({ type: 'Text', text: /⚪ No fresh data · as of/ })).toBeDefined()
+  if (!(await ui.find({ type: 'Text', text: /⚪ No fresh data · as of/ }))) throw Error('/⚪ No fresh data · as of/ })')
   const frozen = (await ui.find({ key: 'running' }))?.text
   await clock.advance(5000)
   expect((await ui.find({ key: 'running' }))?.text).toBe(frozen)
@@ -131,13 +117,13 @@ test('stale snapshots are blind and a section exception leaves the verdict and l
   }))
   const broken = { ...fixture, rows: [{ ...fixture.rows[0], alert: null }] } as unknown as Snapshot
   on('state.get', { key: 'feed' }, () => ({
-    value: { value: { shape: 'feed-10', value: { snapshot: broken, error: false, tick: 0 } }, version: 1 }
+    value: { value: { shape: 'feed-11', value: { snapshot: broken, error: false, tick: 0 } }, version: 1 }
   }))
   const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface: 'desktop',
     props: { title: 'Delegate', isFocused: true, bodyColumns: 80, placement: 'dock',
       scroll: { offset: 0, bodyRows: 20 }, view: {} } })
-  expect(await ui.find({ type: 'Text', text: '🔴 Codex runs dry before reset' })).toBeDefined()
-  expect(await ui.find({ key: 'licence:codex' })).toBeDefined()
+  if (!(await ui.find({ type: 'Text', text: '🔴 Codex runs dry before reset' }))) throw Error("'🔴 Codex runs dry before reset' })")
+  if (!(await ui.find({ key: 'licence:codex' }))) throw Error("await ui.find({ key: 'licence:codex' })")
   expect(await ui.find({ key: 'tab:Timeline' })).toBeUndefined()
   await ui.unmount()
   frame = 16
@@ -166,7 +152,7 @@ test('a new visit uses the last render after 30 minutes away; a first failed ref
   const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface: 'desktop',
     props: { title: 'Delegate', isFocused: true, bodyColumns: 80, placement: 'dock',
       scroll: { offset: 0, bodyRows: 20 }, view: {} } })
-  expect(await ui.find({ type: 'Text', text: /⚪ No fresh data · as of/ })).toBeDefined()
+  if (!(await ui.find({ type: 'Text', text: /⚪ No fresh data · as of/ }))) throw Error('/⚪ No fresh data · as of/ })')
   await clock.advance(3000)
   await ui.unmount()
 })
@@ -178,7 +164,7 @@ test('empty activity is one dim line on both surfaces with no ghost bars or axis
   on('session.id', () => ({ value: 'fresh' }))
   const empty = { ...fixture, activity: { ...fixture.activity, lanes: [] } }
   on('state.get', { key: 'feed' }, () => ({
-    value: { value: { shape: 'feed-10', value: { snapshot: empty, error: false, tick: 0 } }, version: 1 }
+    value: { value: { shape: 'feed-11', value: { snapshot: empty, error: false, tick: 0 } }, version: 1 }
   }))
   for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface,
@@ -190,4 +176,89 @@ test('empty activity is one dim line on both surfaces with no ghost bars or axis
     expect((await ui.findAll({ type: 'Button' })).some((b) => String(b.key).startsWith('lane:'))).toBe(false)
     await ui.unmount()
   }
+})
+
+test('selected running tails poll every three seconds; finished tails once with icons and hover text', async ($, on) => {
+  mock.store(on)
+  const clock = mock.clock(on)
+  on('session.id', () => ({ value: 'owner' }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.end', () => ({ sessionId: 'owner' }))
+  on('command.register', () => ({ value: { command: 'delegate-pane' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('process.hookEnv', () => ({ value: {} }))
+  on('session.usage', () => ({ value: { rateLimits: [] } }))
+  let finished = false
+  let tails = 0
+  const full = 'A message ' + 'x'.repeat(130)
+  const row = { ...fixture.rows[0], parent_id: 'owner', session_id: 'tail-row', state: 'running', section: 'Working',
+    started_at: fixture.now - 120, ended_at: null, alert: { level: 'good', why: null }, delivered: true }
+  on('process.run', (_, e) => {
+    const tail = e.argv.includes('tail')
+    if (tail) tails++
+    const kinds = finished ? ['error', 'final'] : ['message', 'command', 'read', 'edit', 'search', 'test']
+    const payload = tail ? kinds.map((kind) => ({ at: fixture.now - 12, kind, text: kind === 'message' ? full : kind })) :
+      { ...fixture, default_tab: 'Live', rows: [{ ...row, state: finished ? 'done' : 'running',
+        section: finished ? 'Since you left' : 'Working' }] }
+    return { value: { exitCode: 0, stdout: JSON.stringify(payload), stderr: '', isStdoutTruncated: false } }
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface: 'desktop',
+    props: { title: 'Delegate', isFocused: true, bodyColumns: 80, placement: 'dock',
+      scroll: { offset: 0, bodyRows: 20 }, view: {} } })
+  await ui.press({ key: 'tail-row' })
+  expect(tails).toBe(1)
+  const message = await ui.find({ type: 'Svg', props: { alt: 'Recent activity' } })
+  for (const icon of ['💬', '⚡', '📖', '✏️', '🔍', '🧪']) expect(message?.props.source).toContain(icon)
+  expect(message?.props.source).toContain('…')
+  expect(message?.props.source).toContain('12s ago')
+  expect(message?.props.source).toContain(`<title>${full}</title>`)
+  await clock.advance(2000)
+  expect(tails).toBe(1)
+  await clock.advance(1000)
+  expect(tails).toBe(2)
+  finished = true
+  await clock.advance(3000)
+  expect(tails).toBe(3)
+  expect((await ui.find({ type: 'Svg', props: { alt: 'Recent activity' } }))?.props.source).toContain('❌ error')
+  expect((await ui.find({ type: 'Svg', props: { alt: 'Recent activity' } }))?.props.source).toContain('🏁 final')
+  await clock.advance(6000)
+  expect(tails).toBe(3)
+  await $.session.end({ reason: 'clear', sessionId: 'owner', resume: { id: 'owner' } })
+  await ui.unmount()
+})
+
+test('unread selection acknowledges through the existing path and follows its row into Live', async ($, on) => {
+  mock.store(on)
+  mock.clock(on)
+  on('session.id', () => ({ value: 'owner' }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.end', () => ({ sessionId: 'owner' }))
+  on('command.register', () => ({ value: { command: 'delegate-pane' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('process.hookEnv', () => ({ value: {} }))
+  on('session.usage', () => ({ value: { rateLimits: [] } }))
+  const unread = fixture.rows.find((r) => r.alert.why === 'result not read yet')!
+  let acknowledged = false
+  on('process.run', (_, e) => {
+    if (e.argv.includes('tail')) return { value: { exitCode: 0,
+      stdout: JSON.stringify([{ at: fixture.now, kind: 'final', text: 'Finished' }]), stderr: '', isStdoutTruncated: false } }
+    acknowledged = e.argv[e.argv.indexOf('--ack') + 1].includes(unread.session_id)
+    return { value: { exitCode: 0, stdout: JSON.stringify({ ...fixture, default_tab: acknowledged ? 'Live' : 'Needs you',
+      rows: [{ ...unread, section: acknowledged ? 'Since you left' : 'Needs you',
+        alert: acknowledged ? { level: 'good', why: null } : unread.alert }] }), stderr: '', isStdoutTruncated: false } }
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface: 'terminal',
+    props: { title: 'Delegate', isFocused: true, bodyColumns: 80, placement: 'dock',
+      scroll: { offset: 0, bodyRows: 20 }, view: {} } })
+  expect((await ui.find({ key: 'tab:Needs you' }))?.text).toContain('▸ Needs you · 1')
+  await ui.press({ key: unread.session_id })
+  expect(acknowledged).toBe(true)
+  expect((await ui.find({ key: 'tab:Live' }))?.text).toBe('▸ Live')
+  expect((await ui.find({ key: 'tab:Needs you' }))?.text).toBe('Needs you')
+  expect(await ui.find({ type: 'Text', text: /│ ✓ Finished/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /fresh .*Esc closes/ })).toBeDefined()
+  await $.session.end({ reason: 'clear', sessionId: 'owner', resume: { id: 'owner' } })
+  await ui.unmount()
 })

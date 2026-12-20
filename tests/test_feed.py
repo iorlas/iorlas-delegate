@@ -101,7 +101,21 @@ print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
         self.assertEqual(text.count("\n"), 1)
         self.assertEqual(
             set(snap),
-            {"type", "seq", "now", "rows", "limits", "licences", "corrupt", "verdict", "blind", "expires_at", "spend", "activity"},
+            {
+                "type",
+                "seq",
+                "now",
+                "rows",
+                "limits",
+                "licences",
+                "corrupt",
+                "verdict",
+                "blind",
+                "expires_at",
+                "spend",
+                "activity",
+                "default_tab",
+            },
         )
         self.assertEqual(snap["limits"], [])
         self.assertEqual(snap["corrupt"], [{"session_id": name, "error": "invalid_record"} for name in ("broken", "invalid")])
@@ -180,7 +194,8 @@ print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
                     active = state in {"running", "queued"}
                     attention = state in {"failed", "interrupted", "unknown"}
                     self.assertEqual(
-                        result["section"], "Needs you" if active or attention else "Since you left" if age <= 86400 else "Earlier"
+                        result["section"],
+                        "Needs you" if attention else "Working" if active else "Since you left" if age <= 86400 else "Earlier",
                     )
                     self.assertEqual(result["failed"], state in {"failed", "interrupted", "unknown"})
                     self.assertEqual(result["issues"], state == "done")
@@ -459,7 +474,7 @@ class Verdict(unittest.TestCase):
         self.assertEqual(result["verdict"]["level"], "problem")
         reasons = result["verdict"]["reasons"]
         self.assertEqual(
-            [r["text"] for r in reasons], ["Codex runs dry before reset", "Grok: 3 failed starts", "2 results never collected"]
+            [r["text"] for r in reasons], ["Codex runs dry before reset", "Grok: 3 failed starts", "2 finished results not read yet"]
         )
         self.assertEqual(sum(r["alert"]["level"] == "watch" for r in d["rows"]), 6)
         self.assertNotIn("All quiet", result["verdict"]["headline"])
@@ -494,16 +509,16 @@ class Verdict(unittest.TestCase):
         ]
         pills = feed.capacity(rows, [], self.now)
         self.assertEqual([p["source"] for p in pills], ["glm"])
-        self.assertEqual(pills[0]["text"], "○ GLM no reading")
+        self.assertEqual(pills[0]["text"], "○ GLM")
         w = {**self.fixture["limits"][0], "source": "glm"}
         pills = feed.capacity(rows, [w], self.now)
         self.assertEqual((pills[0]["level"], pills[0]["stale"]), (2, True))
-        self.assertIn("dry ~", str(pills[0]["text"]))
+        self.assertEqual(pills[0]["text"], "🔴 GLM 76%")
         self.assertIn("resets in", str(pills[0]["detail"]))
         exhausted = {**w, "used_pct": 100, "pace": "exhausted now", "projected_pct": None}
         pill = feed.capacity(rows, [exhausted], self.now)[0]
         self.assertEqual(pill["level"], 2)
-        self.assertIn("0% left · resets in", str(pill["text"]))
+        self.assertEqual(pill["text"], "🔴 GLM 100%")
 
     def test_alert_boundaries(self):
         for field, thresholds in [
@@ -583,7 +598,7 @@ class Verdict(unittest.TestCase):
         ]
         result = json.loads(json.dumps(feed.project(rows, [], self.now, since=self.now - 100)))
         self.assertEqual([r["session_id"] for r in rows], ["problem", "watch", "working", "since", "earlier"])
-        self.assertEqual([r["section"] for r in rows], ["Needs you", "Needs you", "Working", "Since you left", "Earlier"])
+        self.assertEqual([r["section"] for r in rows], ["Needs you", "Working", "Working", "Since you left", "Earlier"])
         self.assertIn("as of", result["blind"]["headline"])
         self.assertEqual(result["expires_at"], self.now + 15)
         self.assertEqual(json.loads(json.dumps(feed.project([], [], self.now, corrupt=["broken"])))["verdict"]["level"], "blind")

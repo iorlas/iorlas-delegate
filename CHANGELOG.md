@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.175.0 - 2026-12-20
+
+- Delegate pane v2: tabs, session tree, compact pills, token bars, live tail
+
 ## 0.174.0 - 2026-12-20
 
 - Delegate pane slice 4 (Fable review): activity strip, spend metrics and waste flags, tabs removed
