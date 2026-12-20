@@ -67,19 +67,31 @@ class Feed(unittest.TestCase):
             patch("sys.stdout", new_callable=io.StringIO) as out,
         ):
             self.assertEqual(main(["feed", "snapshot"]), 0)
-        # Measure production execution without coverage; best of three limits scheduler noise.
-        probe = """import json, time
+        # CPU time measures feed work without charging other processes' scheduler delays.
+        probe = """import cProfile, io, json, pstats, time
 from unittest.mock import patch
 from delegate import feed
-with patch('delegate.registry.observation', return_value='matching'), patch('socket.socket.connect', side_effect=AssertionError('network')):
+from delegate.registry import Registry
+with (
+    patch('delegate.registry.observation', return_value='matching'),
+    patch('socket.socket.connect', side_effect=AssertionError('network')),
+    patch.object(Registry, 'put', side_effect=AssertionError('write')),
+    patch.object(Registry, 'lock', side_effect=AssertionError('lock')),
+):
     samples = []
-    for _ in range(3):
-        start = time.perf_counter()
+    for _ in range(5):
+        wall = time.perf_counter()
+        cpu = time.process_time()
         snapshot = feed.snapshot()
-        json.dumps(snapshot)
-        samples.append(time.perf_counter() - start)
-    seconds = min(samples)
-print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
+        cpu = time.process_time() - cpu
+        wall = time.perf_counter() - wall
+        samples.append((cpu, wall))
+    cpu, wall = min(samples)
+    profile = cProfile.Profile()
+    profile.runcall(feed.snapshot)
+    report = io.StringIO()
+    pstats.Stats(profile, stream=report).strip_dirs().sort_stats('cumulative').print_stats(8)
+print(json.dumps({'cpu': cpu, 'wall': wall, 'rows': len(snapshot['rows']), 'profile': report.getvalue()}))
 """
         probe_env = dict(os.environ, PYTHONPATH=str(Path(feed.__file__).parents[1]))
         for key in ("COVERAGE_PROCESS_START", "COVERAGE_PROCESS_CONFIG"):
@@ -95,8 +107,8 @@ print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
         )
         measured = json.loads(timed.stdout)
         self.assertEqual(measured["rows"], 560)
-        self.assertLess(measured["seconds"], 0.5)
-        print(f"560-session feed: {measured['seconds']:.3f}s")
+        print(f"560-session feed: CPU {measured['cpu']:.3f}s, wall {measured['wall']:.3f}s\n{measured['profile']}")
+        self.assertLess(measured["cpu"], 0.5)
         text = out.getvalue()
         snap = json.loads(text)
         self.assertEqual(text.count("\n"), 1)
