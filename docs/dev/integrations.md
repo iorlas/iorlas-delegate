@@ -424,6 +424,16 @@ Explicit incomplete usage keeps measured lower bounds and its marker; unknown co
 Issues use the [console API contract](console-api.md) thresholds; global quota issues carry an empty `session` id.
 The HTML snapshot endpoint and Python HTML renderer are removed.
 
+## Worker context caps
+
+`models.json` accepts `{"context":{"default":"250k","harness":{"claude":"1M"},"model":{"sonnet":250000}}}`.
+Unset = inherit: pass nothing. Model > harness > default; integer tokens and `k`/`M` strings are accepted.
+Only Claude is configurable here (minimum 100000 tokens); unsupported harness overrides fail, and default applies only to Claude.
+`context.Caps.resolve` owns precedence. `worker.launch_spec` injects plain integer `CLAUDE_CODE_AUTO_COMPACT_WINDOW`
+after `environment.worker_env`, lane login scrubbing and the vendor launch spec; fresh/resumed workers share this path.
+No harness global settings are written. Codex retains its existing trigger; OpenCode/Pi channels remain follow-up work.
+The pinned stream parser has no `compact_boundary` event support; compaction counts need upstream support first.
+
 ## Worker policy
 
 Workers receive script-selected sandbox choices, a scrubbed environment, repository instructions, and git/secret rules.

@@ -8,7 +8,7 @@ from dataclasses import replace
 from any_agent.readiness import Readiness
 from app_dirs import config_dir
 
-from . import harnesses, lanes, projects
+from . import context, harnesses, lanes, projects
 from .catalog import CATALOG, EXPLICIT_TIERS, TIERS, TRAINING_VALUES, login_hint
 from .registry import Request, component
 
@@ -19,22 +19,30 @@ ROLES = {"scout": ("low", "low"), "build": ("mid", "medium"), "think": ("high", 
 LIMITS = {"rate_limited", "credit_exhausted"}
 
 
-def settings(env: Mapping[str, str] | None = None) -> tuple[dict[str, list[str]], dict[str, str], Providers, dict[str, str]]:
+def settings(
+    env: Mapping[str, str] | None = None,
+) -> tuple[dict[str, list[str]], dict[str, str], Providers, dict[str, str], context.Caps]:
     modes = {name: adapter.modes[0] for name, adapter in harnesses.ADAPTERS.items()}
     effective = {name: list(aliases) for name, aliases in TIERS.items()}
     path = config_dir("delegate", env=env) / "models.json"
     try:
         value = json.loads(path.read_text())
     except FileNotFoundError:
-        return effective, modes, {}, {}
-    if not isinstance(value, dict) or set(value) - {"tiers", "sandbox", "providers", "training"}:
-        raise ValueError("models.json must contain only tiers, sandbox, providers and training objects")
+        return effective, modes, {}, {}, context.Caps()
+    if not isinstance(value, dict) or set(value) - {"tiers", "sandbox", "providers", "training", "context"}:
+        raise ValueError("models.json must contain only tiers, sandbox, providers, training and context objects")
     for key in ("tiers", "sandbox", "providers", "training"):
         if not isinstance(value.get(key, {}), dict):
             raise ValueError("models.json must contain a " + key + " object")
     modes.update(sandbox_overrides(value.get("sandbox", {})))
     effective.update(tier_overrides(value.get("tiers", {})))
-    return effective, modes, provider_overrides(value.get("providers", {})), training_overrides(value.get("training", {}))
+    return (
+        effective,
+        modes,
+        provider_overrides(value.get("providers", {})),
+        training_overrides(value.get("training", {})),
+        context.parse(value.get("context", {}), resolve),
+    )
 
 
 def training_overrides(value: dict[str, object]) -> dict[str, str]:
@@ -155,7 +163,7 @@ def select(
     if role not in ROLES:
         raise ValueError("unknown role: " + role)
     env = dict(os.environ) if env is None else env
-    effective, _modes, _providers, overrides = settings(env)
+    effective, _modes, _providers, overrides, _context = settings(env)
     rule = projects.select(cwd, lanes.load(env), env) if cwd else None
     policy = rule.roles.get(role) if rule else None
     tier, _effort = ROLES[role]

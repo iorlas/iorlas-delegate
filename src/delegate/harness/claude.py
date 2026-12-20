@@ -51,6 +51,8 @@ ADAPTER = Adapter(
     ("open",),
     lambda env, root: agent.ClaudeHarness(env=env),
     options=options,
+    context_env="CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+    context_minimum=100_000,
     config_dirs=(".claude",),
     instruction_files=("CLAUDE.md",),
     hook=hook_main,

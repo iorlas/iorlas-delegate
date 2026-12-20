@@ -63,14 +63,15 @@ def spawn(request: Request) -> str:
 
 
 def launch_spec(harness: agent.Harness, request: Request, state: Session, env: dict[str, str], exe: str, brief: str) -> agent.LaunchSpec:
-    lane = projects.admit(request, routing.settings()[3])
+    settings = routing.settings()
+    lane = projects.admit(request, settings[3])
     if request.requested and (request.harness, request.model) != routing.resolve(request.requested):
         raise ValueError(f"explicit model {request.requested} cannot launch as {request.harness}:{request.model}")
     extras = policy.inputs(request)
     pin = policy.brief_instruction(request.brief)
     config = lanes.load()
     budget = ledger.remaining(Registry(), request, config) if config else None
-    return harness.launch_spec(
+    spec = harness.launch_spec(
         agent.LaunchInputs(
             exe=exe,
             cwd=request.cwd,
@@ -90,6 +91,11 @@ def launch_spec(harness: agent.Harness, request: Request, state: Session, env: d
             read_roots=extras.get("read_roots", ()),
         )
     )
+
+    # All worker/lane and vendor scrubs have finished; this env belongs only to the child.
+    if (cap := settings[4].resolve(request.harness, request.model)) is not None:
+        spec.env[harnesses.ADAPTERS[request.harness].context_env] = str(cap)
+    return spec
 
 
 def resolve_exe(request: Request, env: dict[str, str], result: Session) -> str:

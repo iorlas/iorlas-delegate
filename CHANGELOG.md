@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.178.0 - 2026-12-20
+
+- Per-launch context cap for Claude workers: models.json context, env after scrub, unset inherits
+
 ## 0.177.0 - 2026-12-20
 
 - Pane: current-session context and cost from the mod API; persisted command counts feed failure ratios
