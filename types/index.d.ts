@@ -15,13 +15,17 @@ export type Limit = {
   pace: 'healthy' | 'watch' | 'will-run-out' | 'unknown' | 'gathering pace' | 'exhausted now'
   projected_pct: number | null; fresh: boolean; age: number
 }
+export type Licence = {
+  source: string; name: string; level: number; streak: number; stale: boolean; hollow: boolean
+  text: string; detail: string; title: string
+}
 export type Verdict = { level: 'blind' | 'problem' | 'watch' | 'working' | 'clear'; headline: string;
   reasons: { text: string; session_id: string | null }[] }
-export type Snapshot = { type: 'snapshot'; now: number; rows: Row[]; limits: Limit[]; corrupt: unknown[];
+export type Snapshot = { type: 'snapshot'; now: number; rows: Row[]; limits: Limit[]; licences: Licence[]; corrupt: unknown[];
   verdict: Verdict; blind: Verdict; expires_at: number }
 export type Feed = { snapshot: Snapshot | null; error: boolean; tick: number }
 export type View = {
-  earlier: boolean; selected: string | null; tab: 'Sessions' | 'Timeline' }
+  earlier: boolean; selected: string | null; licence: string | null; tab: 'Sessions' | 'Timeline' }
 declare module 'claude-code' {
   interface PluginState { 'iorlas-delegate': { feed: Shaped<Feed>; view: Shaped<View>; tick: Shaped<number> } }
 }

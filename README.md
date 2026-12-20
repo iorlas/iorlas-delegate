@@ -290,7 +290,15 @@ Earlier starts folded and toggles both ways. A different owner appears as a dim 
 “Since you left” starts at the previous visit's last render after 30 minutes away; the first visit uses 24 hours.
 Done without accepted verification has a neutral ✓; green ✅ is reserved for accepted verification.
 Rows show their alert reason on the second line; click to inspect recorded activity and verification.
-Desktop retains the limit ring with pace colour and reading age, plus the Sessions / Timeline tabs.
+The licences line groups capacity by Codex, Claude, GLM, Grok and DeepSeek, worst first; local Qwen is omitted.
+Green is a dot and name; missing readings are hollow for sources used in the last seven days.
+Three consecutive failed starts turn a source red (one or two are watch), ignoring owner-stopped runs.
+Stale readings are hatched/dim with age, keeping the floor-projection colour; freshness is 1% of the window, clamped to 5–60 minutes.
+Click a desktop pill for all its windows and ages; hover for the full source/window text. The terminal shows one text line.
+After four pills, additional healthy sources collapse to “+N ok”; alerts always remain visible.
+Claude's native session usage supplies 5h and weekly windows during the existing refresh, with no configuration or extra timer.
+An empty native rateLimits array adds no reading. Gateway spend limits are ignored.
+Desktop retains the Sessions / Timeline tabs.
 Timeline shows up to eight observed intervals; the terminal uses text intervals.
 It refreshes every three seconds. A failed refresh or a snapshot older than 15 seconds shows “No fresh data · as of …”
 and freezes local elapsed text. A section rendering failure leaves the other sections usable.
@@ -298,4 +306,5 @@ Arrow keys scroll. Close details by clicking again or using Close details; Esc a
 Run native pane/formatter tests with `uv run --locked python dev/check_pane.py` (requires Claude Code).
 The installed plugin also provides `/bin/sh /path/to/plugin/launch.sh feed snapshot`: one compact JSON object,
 all retained sessions, no answer bodies. Optional `--since EPOCH` sets the visit boundary;
-`--ack ID,ID` supplies inspected failures. The MCP tool list is unchanged.
+`--ack ID,ID` supplies inspected failures; repeated `--limit claude:five_hour:25:RESET_EPOCH` supplies native windows.
+The MCP tool list is unchanged.

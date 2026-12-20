@@ -19,6 +19,10 @@ MODELS = {
     },
 }
 
+CAPACITY_NAMES = {"codex": "Codex", "claude": "Claude", "glm": "GLM", "grok": "Grok", "deepseek": "DeepSeek"}
+CAPACITY_SOURCES = {"zai": "glm"}
+SESSION_LIMITS = {"claude": {"five_hour": 300, "seven_day": 10080}}
+
 TIERS = {
     "low": ["luna", "haiku", "deepseek", "grok", "glm"],
     "mid": ["sol", "sonnet"],

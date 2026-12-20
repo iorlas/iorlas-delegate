@@ -1,13 +1,14 @@
 """Read-only, all-owner pane projection; never expose worker bodies or bindings."""
 
+import math
 import time
 from collections import defaultdict
 from pathlib import Path
 from typing import cast
 
-from . import console, quota
+from . import catalog, console, quota
 from .evidence import verification_text
-from .records import ActivitySummary, Record, Session, wire_session
+from .records import ActivitySummary, Reading, Record, Session, wire_session
 from .registry import Registry, owner_label
 from .stuck import is_stuck
 from .task_status import clean, resumable
@@ -68,9 +69,22 @@ def live_activity(raw: Session) -> Record:
     }
 
 
-def limits(now: float) -> list[Record]:
+def supplied_limits(values: list[str], now: float) -> dict[str, Reading]:
+    found: dict[str, Reading] = {}
+    for value in values:
+        source, kind, used, reset = value.split(":")
+        minutes = catalog.SESSION_LIMITS.get(source, {}).get(kind)
+        percent, epoch = float(used), float(reset)
+        if minutes is None or not 0 <= percent <= 100 or not math.isfinite(epoch) or epoch <= now:
+            raise ValueError("invalid pane limit")
+        reading = found.setdefault(source, {"at": now, "reached": None, "windows": []})
+        reading["windows"].append({"name": kind, "used": percent, "window_minutes": minutes, "resets_at": epoch})
+    return found
+
+
+def limits(now: float, supplied: list[str] | None = None) -> list[Record]:
     found: list[Record] = []
-    for source, reading in quota.snapshot().items():
+    for source, reading in (quota.snapshot() | supplied_limits(supplied or [], now)).items():
         for window in reading["windows"]:
             # Floor projection assumes no use since the reading, evaluated at this snapshot.
             pace = quota.pace(window, now, now) if reading["at"] <= now else "unknown"
@@ -91,7 +105,7 @@ def limits(now: float) -> list[Record]:
     return found
 
 
-def snapshot(since: float | None = None, ack: frozenset[str] = frozenset()) -> Record:
+def snapshot(since: float | None = None, ack: frozenset[str] = frozenset(), supplied: list[str] | None = None) -> Record:
     now = time.time()
     registry = Registry()
     records = sorted(registry.list_all(observe=True), key=lambda r: (-(r["liveness"].get("created_at") or 0), r["identity"]["session_id"]))
@@ -101,7 +115,7 @@ def snapshot(since: float | None = None, ack: frozenset[str] = frozenset()) -> R
             rows.append(row(raw, now))
         except (ValueError, KeyError, TypeError, AttributeError):
             registry.corrupt[raw["identity"]["session_id"]] = "invalid_record"
-    return project(rows, limits(now), now, since, ack, sorted(registry.corrupt))
+    return project(rows, limits(now, supplied), now, since, ack, sorted(registry.corrupt))
 
 
 def project(
@@ -144,13 +158,15 @@ def project(
             r["session_id"],
         )
     )
+    licences = capacity(rows, windows, now)
     return {
         "type": "snapshot",
         "seq": 0,
         "now": now,
         "rows": rows,
         "limits": windows,
-        "verdict": verdict(rows, windows, now, since, bool(corrupt)),
+        "licences": licences,
+        "verdict": verdict(rows, windows, now, since, bool(corrupt), licences),
         "blind": {"level": "blind", "headline": "No fresh data · as of " + time.strftime("%H:%M", time.localtime(now)), "reasons": []},
         "expires_at": now + 15,
         "corrupt": [{"session_id": key, "error": "invalid_record"} for key in corrupt],
@@ -185,10 +201,7 @@ def alert(r: Record, now: float, ack: frozenset[str]) -> dict[str, str | None]:
         if r["session_id"] not in ack:
             rejected = "rejected" in cast(str, r["verification_text"])
             if r["failed"] or rejected:
-                elapsed = (
-                    None if r["started_at"] is None or r["ended_at"] is None else cast(float, r["ended_at"]) - cast(float, r["started_at"])
-                )
-                short = r["state"] == "failed" and elapsed is not None and 0 <= elapsed < 30 and not any(cast(Record, r["tokens"]).values())
+                short = failed_start(r)
                 signals.append(
                     (
                         1 if short and not rejected else 2,
@@ -201,37 +214,25 @@ def alert(r: Record, now: float, ack: frozenset[str]) -> dict[str, str | None]:
     return {"level": ["good", "watch", "problem"][severity], "why": why if severity else None}
 
 
-def verdict(rows: list[Record], windows: list[Record], now: float, since: float, corrupt: bool) -> Record:
+def verdict(rows: list[Record], windows: list[Record], now: float, since: float, corrupt: bool, licences: list[Record]) -> Record:
     reasons: list[tuple[int, str, str | None]] = []
     for w in sorted(windows, key=lambda w: -cast(float, w["projected_pct"] or w["used_pct"])):
-        projected = cast(float | None, w["projected_pct"])
-        level = (
-            2
-            if w["pace"] == "exhausted now" or (projected is not None and projected > 100)
-            else (1 if projected is not None and projected >= 80 else 0)
-        )
+        level = window_level(w)
         if level:
             text = cast(str, w["source"]).capitalize() + (
                 " exhausted" if w["pace"] == "exhausted now" else " runs dry before reset" if level == 2 else " approaching limit"
             )
             reasons.append((level, text, None))
-    failures = defaultdict(list)
-    for r in rows:
-        if r["failed"] and signal(r)["level"] != "good":
-            failures[r["harness"]].append(r)
     grouped = set()
-    for harness, failed in failures.items():
-        if len(failed) >= 3:
-            level = 2 if any(signal(r)["level"] == "problem" for r in failed) else 1
-            total = sum(r["harness"] == harness for r in rows)
-            reasons.append(
-                (
-                    level,
-                    f"{str(harness or 'unknown').capitalize()}: {len(failed)} of {total} starts failed",
-                    cast(str, failed[0]["session_id"]),
-                )
-            )
-            grouped.update(r["session_id"] for r in failed)
+    for licence in licences:
+        streak = cast(int, licence["streak"])
+        if streak:
+            failed = sorted(
+                [r for r in rows if source_of(r) == licence["source"] and failed_start(r) and not owner_stopped(r)],
+                key=lambda r: -cast(float, r["created_at"] or 0),
+            )[:streak]
+            reasons.append((2 if streak >= 3 else 1, f"{licence['name']}: {streak} failed starts", cast(str, failed[0]["session_id"])))
+            grouped.update(r["session_id"] for r in failed if signal(r)["level"] == "watch")
     uncollected = [r for r in rows if r["state"] == "done" and not r.get("delivered", True) and not owner_stopped(r)]
     if uncollected:
         reasons.append((1, f"{len(uncollected)} results never collected", cast(str, uncollected[0]["session_id"])))
@@ -270,3 +271,101 @@ def headline_for(rows: list[Record], reasons: list[tuple[int, str, str | None]],
 
 def signal(r: Record) -> dict[str, str | None]:
     return cast(dict[str, str | None], r["alert"])
+
+
+def failed_start(r: Record) -> bool:
+    start, end = cast(float | None, r["started_at"]), cast(float | None, r["ended_at"])
+    return (
+        r["state"] == "failed"
+        and start is not None
+        and end is not None
+        and 0 <= end - start < 30
+        and not any(cast(Record, r["tokens"]).values())
+    )
+
+
+def source_of(r: Record) -> str:
+    return catalog.CAPACITY_SOURCES.get(str(r["harness"]), str(r["harness"]))
+
+
+def window_level(w: Record) -> int:
+    projected = cast(float, w["projected_pct"] or 0)
+    return 2 if w["pace"] == "exhausted now" or projected > 100 else 1 if projected >= 80 else 0
+
+
+def limit_duration(seconds: float) -> str:
+    return f"{max(0, round(seconds / 3600))}h" if seconds >= 3600 else f"{max(0, int(seconds / 60))}m"
+
+
+def window_text(w: Record, now: float, compact: bool = False) -> str:
+    used, minutes = cast(float, w["used_pct"]), cast(float, w["window_minutes"])
+    reset, projected = cast(float | None, w["resets_at"]), cast(float | None, w["projected_pct"])
+    age = cast(float, w["age"])
+    text = f"{used:g}% {'wk' if minutes == 10080 else f'{minutes / 60:g}h'}"
+    if reset is not None:
+        remaining = max(0, reset - now)
+        if w["pace"] == "exhausted now":
+            text += f" · 0% left · resets in {limit_duration(remaining)}"
+        elif used and projected and window_level(w) == 2:
+            left = max(0, (100 - used) * minutes * 60 / projected)
+            text += (
+                f" · dry ~{limit_duration(max(0, remaining - left))} early"
+                if compact
+                else f" · {100 - used:g}% left ≈ {limit_duration(left)} at your pace · resets in {limit_duration(remaining)}"
+            )
+        elif projected and window_level(w) == 1:
+            text += f" · projected {projected:.0f}% · resets in {limit_duration(remaining)}"
+    return text + f" · {limit_duration(age)} old"
+
+
+def capacity(rows: list[Record], windows: list[Record], now: float) -> list[Record]:
+    found: list[Record] = []
+    for source, name in catalog.CAPACITY_NAMES.items():
+        readings = sorted(
+            [w for w in windows if w["source"] == source], key=lambda w: (-window_level(w), -cast(float, w["projected_pct"] or 0))
+        )
+        recent = sorted(
+            [r for r in rows if source_of(r) == source and 0 <= now - cast(float, r["created_at"] or 0) <= 604800],
+            key=lambda r: -cast(float, r["created_at"] or 0),
+        )
+        if not readings and not recent:
+            continue
+        streak = 0
+        for r in recent:
+            if owner_stopped(r):
+                continue
+            if not failed_start(r):
+                break
+            streak += 1
+        level = max(window_level(readings[0]) if readings else 0, 2 if streak >= 3 else 1 if streak else 0)
+        stale = bool(readings and not readings[0]["fresh"])
+        text = (
+            f"{name} ✕ {streak} failed starts"
+            if streak
+            else (
+                f"○ {name} no reading"
+                if not readings
+                else f"● {name}"
+                if not level
+                else f"{name} {window_text(readings[0], now, compact=True)}"
+            )
+        )
+        if streak and readings and window_level(readings[0]):
+            text += f" · {window_text(readings[0], now)}"
+        if stale and (not level or (streak and not window_level(readings[0]))):
+            text += f" · {limit_duration(cast(float, readings[0]['age']))} old"
+        detail = " · ".join(f"{name} {window_text(w, now)}" for w in readings) or f"{name} no reading"
+        found.append(
+            {
+                "source": source,
+                "name": name,
+                "level": level,
+                "streak": streak,
+                "stale": stale,
+                "text": text,
+                "detail": detail,
+                "title": detail,
+                "hollow": not readings,
+            }
+        )
+    return sorted(found, key=lambda p: (-cast(int, p["level"]), not p["level"] and not p["hollow"], p["source"]))

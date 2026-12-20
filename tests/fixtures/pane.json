@@ -3085,6 +3085,87 @@
       "projected_pct": 106.05016587700567,
       "fresh": false,
       "age": 35152.80763697624
+    },
+    {
+      "name": "five_hour",
+      "used_pct": 10.0,
+      "window_minutes": 300,
+      "resets_at": 1797735081.064637,
+      "source": "claude",
+      "at": 1797726081.064637,
+      "pace": "healthy",
+      "projected_pct": 20.0,
+      "fresh": true,
+      "age": 0
+    },
+    {
+      "name": "seven_day",
+      "used_pct": 20.0,
+      "window_minutes": 10080,
+      "resets_at": 1798028481.064637,
+      "source": "claude",
+      "at": 1797726081.064637,
+      "pace": "healthy",
+      "projected_pct": 40.0,
+      "fresh": true,
+      "age": 0
+    }
+  ],
+  "licences": [
+    {
+      "source": "codex",
+      "name": "Codex",
+      "level": 2,
+      "streak": 0,
+      "stale": true,
+      "text": "Codex 76% wk \u00b7 dry ~10h early \u00b7 10h old",
+      "detail": "Codex 76% wk \u00b7 24% left \u2248 38h at your pace \u00b7 resets in 48h \u00b7 10h old",
+      "title": "Codex 76% wk \u00b7 24% left \u2248 38h at your pace \u00b7 resets in 48h \u00b7 10h old",
+      "hollow": false
+    },
+    {
+      "source": "grok",
+      "name": "Grok",
+      "level": 2,
+      "streak": 3,
+      "stale": false,
+      "text": "Grok \u2715 3 failed starts",
+      "detail": "Grok no reading",
+      "title": "Grok no reading",
+      "hollow": true
+    },
+    {
+      "source": "deepseek",
+      "name": "DeepSeek",
+      "level": 0,
+      "streak": 0,
+      "stale": false,
+      "text": "\u25cb DeepSeek no reading",
+      "detail": "DeepSeek no reading",
+      "title": "DeepSeek no reading",
+      "hollow": true
+    },
+    {
+      "source": "glm",
+      "name": "GLM",
+      "level": 0,
+      "streak": 0,
+      "stale": false,
+      "text": "\u25cb GLM no reading",
+      "detail": "GLM no reading",
+      "title": "GLM no reading",
+      "hollow": true
+    },
+    {
+      "source": "claude",
+      "name": "Claude",
+      "level": 0,
+      "streak": 0,
+      "stale": false,
+      "text": "\u25cf Claude",
+      "detail": "Claude 20% wk \u00b7 0m old \u00b7 Claude 10% 5h \u00b7 0m old",
+      "title": "Claude 20% wk \u00b7 0m old \u00b7 Claude 10% 5h \u00b7 0m old",
+      "hollow": false
     }
   ],
   "verdict": {
@@ -3096,7 +3177,7 @@
         "session_id": null
       },
       {
-        "text": "Grok: 3 of 3 starts failed",
+        "text": "Grok: 3 failed starts",
         "session_id": "5c5c0241b7de42c5bc0495e0d262afcc"
       },
       {
