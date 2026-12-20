@@ -1,4 +1,4 @@
-import type { Limit, Row } from '../types'
+import type { Licence, Row } from '../types'
 
 /** Display only: timestamps are Unix seconds; missing observations stay unknown. */
 export const elapsed = (seconds: number) => {
@@ -69,41 +69,19 @@ export const dimensions = (source: string) => {
   const match = /viewBox="0 0 (\d+) (\d+)"/.exec(source)!
   return { width: Number(match[1]), height: Number(match[2]) }
 }
-export const pressingLimit = (limits: Limit[]) => {
-  const projected = limits.filter((l) => l.projected_pct != null), fresh = projected.filter((l) => l.fresh)
-  return (fresh.length ? fresh : projected)
-    .reduce<Limit | undefined>((held, l) => !held || l.projected_pct! > held.projected_pct! ? l : held, undefined) ?? limits[0]
+export const licencePills = (licences: Licence[]) => {
+  const visible = licences.filter((p, i) => i < 4 || p.level > 0 || p.hollow)
+  return { visible, hidden: licences.length - visible.length }
 }
-export const limitWindow = (l: Limit) =>
-  l.window_minutes >= 10080 ? 'weekly' : l.window_minutes % 60 === 0 ? `${l.window_minutes / 60}h` : `${l.window_minutes}m`
-export const limitLine = (l: Limit) =>
-  `Limit ${l.source} ${limitWindow(l)} ${Math.round(l.used_pct)}%` +
-  (l.projected_pct == null ? '' : ` · projected ${Math.round(l.projected_pct)}%`)
-const limitTitle = (l: Limit, now: number) => {
-  const minutes = l.resets_at == null ? null : Math.max(0, Math.ceil((l.resets_at - now) / 60))
-  const reset = minutes == null ? 'reset unknown' : `resets in ${Math.floor(minutes / 60)}h ${minutes % 60}m`
-  return `used ${Math.round(l.used_pct)}% · ${reset}` +
-    (l.projected_pct == null ? '' : ` · projected ${Math.round(l.projected_pct)}% at reset`)
-}
-export const limitColor = (l: Limit) => l.pace === 'healthy' ? 'success' : l.pace === 'watch' ? 'warning' :
-  ['will-run-out', 'exhausted now'].includes(l.pace) ? 'error' : 'muted'
-const limitRing = (limits: Limit[], now: number) => {
-  const l = pressingLimit(limits)
-  if (!l) return ''
-  const color = colors[limitColor(l)]
-  const title = [limitTitle(l, now), ...limits.filter((other) => other !== l)
-    .map((other) => `${other.source} · ${limitWindow(other)} · ${limitTitle(other, now)}`)].join('\n')
-  return `<g><title>${esc(title)}</title><rect x="0" y="2" width="240" height="64" rx="12" fill="#88888812"/>` +
-    `<g><circle cx="34" cy="34" r="25" fill="none" stroke="#88888833" stroke-width="5"/>` +
-    `<circle cx="34" cy="34" r="25" fill="none" stroke="${color}" stroke-width="5" pathLength="100"` +
-    ` stroke-dasharray="${Math.min(100, Math.max(0, l.used_pct))} 100" transform="rotate(-90 34 34)"/>` +
-    `<text x="34" y="39" text-anchor="middle" font-size="14" fill="${color}">${Math.round(l.used_pct)}%</text>` +
-    `<text x="72" y="28" font-size="12">${esc(fitLabel(`${l.source} · ${limitWindow(l)}`, 154))}</text>` +
-    (!l.fresh ? `<text x="72" y="49" font-size="12" fill="#888888">` +
-      `${l.age >= 3600 ? Math.round(l.age / 3600) + 'h' : elapsed(l.age)} old</text>` : '') +
-    `</g></g>`
-}
-export const limitTile = (limits: Limit[], now: number) => svg(68, limitRing(limits, now), 240)
+export const licenceColor = (p: Licence) => p.level === 2 ? 'error' : p.level === 1 ? 'warning' :
+  p.hollow ? 'muted' : 'success'
+export const licenceSvg = (p: Licence, width: number) => svg(28,
+  `<defs><pattern id="stale" width="6" height="6" patternUnits="userSpaceOnUse">` +
+  `<path d="M0 6L6 0" stroke="#88888833"/></pattern></defs><g><title>${esc(p.title)}</title>` +
+  `<rect x="1" y="1" width="${width - 2}" height="26" rx="12" stroke="${colors[licenceColor(p)]}"` +
+  ` fill="${p.stale ? 'url(#stale)' : p.hollow ? 'none' : '#88888812'}"/>` +
+  `<text x="8" y="18" font-size="12" fill="${colors[licenceColor(p)]}" opacity="${p.stale ? 0.65 : 1}">` +
+  `${esc(fitLabel(p.text, width - 16))}</text></g>`, width)
 export const timelineRows = (rows: Row[]) =>
   rows
     .filter((r) => r.started_at != null && (r.state === 'running' || r.ended_at != null))

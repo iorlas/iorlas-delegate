@@ -227,8 +227,9 @@ class Registry:
         return state
 
     def status(self, session: str, *, observe: bool = False) -> Session:
-        directory = self.path(session)
-        result_path = self.file(directory, "result.json")
+        # read() validates each file immediately before opening; avoid resolving the same paths twice.
+        directory = self.base / component(session)
+        result_path = directory / "result.json"
         try:
             result = self.read(directory, "result.json")
         except FileNotFoundError:
@@ -326,7 +327,10 @@ class Registry:
     def scan(self, directories: Iterable[tuple[Registry, Path]], *, observe: bool = False) -> Records:
         rows = []
         for scoped, p in directories:
-            if scoped.file(p, "state.json").is_file():
+            if p.parent != scoped.base:
+                raise ValueError("session outside parent scope")
+            # This is only an existence probe; status/read validate every path before opening it.
+            if (p / "state.json").is_file():
                 try:
                     rows.append(scoped.status(p.name, observe=observe))
                 except records.LegacyRecord:

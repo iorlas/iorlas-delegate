@@ -98,7 +98,7 @@ print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
         text = out.getvalue()
         snap = json.loads(text)
         self.assertEqual(text.count("\n"), 1)
-        self.assertEqual(set(snap), {"type", "seq", "now", "rows", "limits", "corrupt", "verdict", "blind", "expires_at"})
+        self.assertEqual(set(snap), {"type", "seq", "now", "rows", "limits", "licences", "corrupt", "verdict", "blind", "expires_at"})
         self.assertEqual(snap["limits"], [])
         self.assertEqual(snap["corrupt"], [{"session_id": name, "error": "invalid_record"} for name in ("broken", "invalid")])
         self.assertEqual({r["session_id"] for r in snap["rows"]}, {f"s{n:03}" for n in range(560)})
@@ -124,6 +124,31 @@ print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
             self.assertEqual(
                 next(r for r in json.loads(json.dumps(feed.snapshot()))["rows"] if r["session_id"] == "s000")["state"], "unknown"
             )
+
+    def test_observation_rejects_escaping_file_symlinks_before_read(self):
+        outside = Path.home() / "outside.json"
+        outside.write_text(json.dumps(session_record(state="done")))
+        for name in ("state.json", "result.json"):
+            directory = Registry("owner").path(name.split(".")[0])
+            directory.mkdir(parents=True)
+            raw = session_record(session_id=directory.name, parent_id="owner", state="done")
+            for file in ("state.json", "result.json"):
+                if file == name:
+                    (directory / file).symlink_to(outside)
+                else:
+                    (directory / file).write_text(json.dumps(raw))
+        original = Path.read_text
+
+        def read(path: Path, encoding: str | None = None, errors: str | None = None) -> str:
+            self.assertNotEqual(path.resolve(), outside)
+            return original(path, encoding=encoding, errors=errors)
+
+        with patch.object(Path, "read_text", read), patch.object(quota, "snapshot", return_value={}):
+            result = json.loads(json.dumps(feed.snapshot()))
+        self.assertEqual(result["rows"], [])
+        self.assertEqual([r["session_id"] for r in result["corrupt"]], ["result", "state"])
+        with self.assertRaisesRegex(ValueError, "outside parent scope"):
+            Registry("owner").scan([(Registry("owner"), outside.parent)])
 
     def test_attention_age_and_snapshot_detail(self):
         now = 1800000000
@@ -343,7 +368,7 @@ print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
         }
         reading: Reading = {"at": limit["at"], "reached": None, "windows": [window]}
         with patch.object(quota, "snapshot", return_value={limit["source"]: reading}):
-            self.assertEqual(feed.limits(fixture["now"]), fixture["limits"])
+            self.assertEqual(feed.limits(fixture["now"]), fixture["limits"][:1])
         self.assertEqual(limit["pace"], "will-run-out")
         self.assertFalse(limit["fresh"])
         self.assertGreater(limit["projected_pct"], 100)
@@ -360,6 +385,33 @@ print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
             self.assertTrue(reason.startswith("launch failed"))
             self.assertLessEqual(len(reason), 160)
             self.assertNotIn("\n", reason)
+
+    def test_native_claude_merge_and_empty_usage(self):
+        now = 1800000000
+        window: Window = {"name": "primary", "used": 40, "resets_at": now + 9000, "window_minutes": 300}
+        reading: Reading = {"at": now - 100, "reached": None, "windows": [window]}
+        with patch.object(quota, "snapshot", return_value={"codex": reading}):
+            empty = feed.limits(now, [])
+            self.assertEqual([w["source"] for w in empty], ["codex"])
+            merged = feed.limits(now, [f"claude:five_hour:60:{now + 9000}", f"claude:seven_day:20:{now + 302400}"])
+            self.assertEqual(merged[:1], empty)
+            five, week = merged[1:]
+            self.assertEqual((five["source"], five["at"], five["window_minutes"]), ("claude", now, 300))
+            self.assertEqual((five["pace"], five["projected_pct"], five["fresh"]), ("will-run-out", 120, True))
+            self.assertEqual((week["window_minutes"], week["pace"], week["projected_pct"]), (10080, "healthy", 40))
+        for value in [
+            "claude:five_hour:nan:1800009000",
+            "claude:seven_day:10:inf",
+            "grok:five_hour:20:1800009000",
+            "claude:spend_limit:0:1800009000",
+            "claude:five_hour:101:1800009000",
+            "bad",
+        ]:
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                feed.supplied_limits([value], now)
+        with patch.object(feed, "snapshot", return_value={}) as snapshot, patch("sys.stdout", new_callable=io.StringIO):
+            self.assertEqual(main(["feed", "snapshot", "--limit", f"claude:five_hour:60:{now + 9000}"]), 0)
+            self.assertEqual(snapshot.call_args.args[2], [f"claude:five_hour:60:{now + 9000}"])
 
     def test_freshness_scales_with_window(self):
         for minutes, threshold in [(60, 300), (300, 300), (1440, 864), (10080, 3600)]:
@@ -403,10 +455,51 @@ class Verdict(unittest.TestCase):
         self.assertEqual(result["verdict"]["level"], "problem")
         reasons = result["verdict"]["reasons"]
         self.assertEqual(
-            [r["text"] for r in reasons], ["Codex runs dry before reset", "Grok: 3 of 3 starts failed", "2 results never collected"]
+            [r["text"] for r in reasons], ["Codex runs dry before reset", "Grok: 3 failed starts", "2 results never collected"]
         )
         self.assertEqual(sum(r["alert"]["level"] == "watch" for r in d["rows"]), 6)
         self.assertNotIn("All quiet", result["verdict"]["headline"])
+
+    def test_capacity_streak_thresholds_order_stops_and_recency(self):
+        for count in (1, 2, 3, 4):
+            rows = [
+                self.row(
+                    session_id=f"f{i}",
+                    harness="grok",
+                    state="failed",
+                    failed=True,
+                    created_at=self.now - i * 10,
+                    started_at=self.now - i * 10 - 3,
+                    ended_at=self.now - i * 10,
+                    tokens={"in": None, "out": 0},
+                )
+                for i in range(count)
+            ]
+            stopped = self.row(harness="grok", state="stopped", created_at=self.now)
+            result = json.loads(json.dumps(feed.project([stopped, *reversed(rows)], [], self.now)))
+            pill = result["licences"][0]
+            self.assertEqual(pill["streak"], count)
+            self.assertEqual(pill["level"], 2 if count >= 3 else 1)
+            self.assertEqual(result["verdict"]["level"], "problem" if count >= 3 else "watch")
+            self.assertIn(f"{count} failed starts", result["verdict"]["reasons"][0]["text"])
+            success = self.row(harness="grok", created_at=self.now)
+            self.assertEqual(feed.capacity([success, *rows], [], self.now)[0]["streak"], 0)
+            self.assertEqual(feed.capacity([{**r, "stop_requested": True} for r in rows], [], self.now)[0]["streak"], 0)
+        rows = [
+            self.row(harness=h, created_at=self.now - age) for h, age in [("zai", 1), ("deepseek", 604801), ("grok", 604801), ("pi", 1)]
+        ]
+        pills = feed.capacity(rows, [], self.now)
+        self.assertEqual([p["source"] for p in pills], ["glm"])
+        self.assertEqual(pills[0]["text"], "○ GLM no reading")
+        w = {**self.fixture["limits"][0], "source": "glm"}
+        pills = feed.capacity(rows, [w], self.now)
+        self.assertEqual((pills[0]["level"], pills[0]["stale"]), (2, True))
+        self.assertIn("dry ~", str(pills[0]["text"]))
+        self.assertIn("resets in", str(pills[0]["detail"]))
+        exhausted = {**w, "used_pct": 100, "pace": "exhausted now", "projected_pct": None}
+        pill = feed.capacity(rows, [exhausted], self.now)[0]
+        self.assertEqual(pill["level"], 2)
+        self.assertIn("0% left · resets in", str(pill["text"]))
 
     def test_alert_boundaries(self):
         for field, thresholds in [
@@ -492,4 +585,4 @@ class Verdict(unittest.TestCase):
         self.assertEqual(json.loads(json.dumps(feed.project([], [], self.now, corrupt=["broken"])))["verdict"]["level"], "blind")
         with patch.object(feed, "snapshot", return_value=result) as snapshot, patch("sys.stdout", new_callable=io.StringIO):
             self.assertEqual(main(["feed", "snapshot", "--since", "123", "--ack", "a,b"]), 0)
-        snapshot.assert_called_once_with(123, frozenset({"a", "b"}))
+        snapshot.assert_called_once_with(123, frozenset({"a", "b"}), [])

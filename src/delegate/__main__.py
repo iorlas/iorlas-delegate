@@ -20,6 +20,7 @@ def parser() -> argparse.ArgumentParser:
     pane.add_argument("action", choices=["snapshot"], help="snapshot of all owners")
     pane.add_argument("--since", type=float, help="previous visit end, Unix seconds (default: last 24h)")
     pane.add_argument("--ack", default="", help="comma-separated inspected session IDs")
+    pane.add_argument("--limit", action="append", default=[], help="source:kind:used_pct:reset_epoch")
     for name, (required, properties, description) in VERBS.items():
         child = commands.add_parser(name, help=description, description=description)
         for key in properties:
@@ -45,7 +46,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     name, machine = args.pop("command"), args.pop("json", False)
     try:
         if name == "feed":
-            print(json.dumps(feed.snapshot(args["since"], frozenset(args["ack"].split(","))), separators=(",", ":"), allow_nan=False))
+            print(
+                json.dumps(
+                    feed.snapshot(args["since"], frozenset(args["ack"].split(",")), args["limit"]), separators=(",", ":"), allow_nan=False
+                )
+            )
             return 0
         if path := args.pop("brief_file", None):
             args["brief"] = path.read_text(encoding="utf-8")

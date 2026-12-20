@@ -7,7 +7,7 @@ test('flat fixture on both surfaces, new owner, reversible Earlier, reason detai
   mock.clock(on)
   on('session.id', () => ({ value: 'brand-new-session' }))
   on('state.get', { key: 'feed' }, () => ({
-    value: { value: { shape: 'feed-8', value: { snapshot: fixture, error: false, tick: 0 } }, version: 1 }
+    value: { value: { shape: 'feed-9', value: { snapshot: fixture, error: false, tick: 0 } }, version: 1 }
   }))
   for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface,
@@ -17,6 +17,18 @@ test('flat fixture on both surfaces, new owner, reversible Earlier, reason detai
     expect(await ui.find({ key: 'reason:1' })).toBeDefined()
     expect(await ui.find({ key: 'reason:2' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: 'Needs you · 6' })).toBeDefined()
+    if (surface === 'desktop') {
+      expect(await ui.find({ key: 'licence:grok' })).toBeDefined()
+      await ui.press({ key: 'licence:more' })
+      const detail = fixture.licences.find((p) => p.source === 'claude')!.detail
+      expect(await ui.find({ type: 'Text', text: detail })).toBeDefined()
+      expect(detail).toContain('5h')
+      expect(detail).toContain('wk')
+      await ui.press({ key: 'licence:more' })
+      expect(await ui.find({ type: 'Text', text: detail })).toBeUndefined()
+    } else {
+      expect(await ui.find({ type: 'Text', text: [...fixture.licences.slice(0, 4).map((p) => p.text), '+1 ok'].join('   ') })).toBeDefined()
+    }
     const buttons = await ui.findAll({ type: 'Button' })
     expect(buttons.some((b) => String(b.key).startsWith('group:'))).toBe(false)
     const visible = buttons.filter((b) => fixture.rows.some((r) => r.session_id === b.key))
@@ -38,7 +50,7 @@ test('flat fixture on both surfaces, new owner, reversible Earlier, reason detai
     for (const drawing of await ui.findAll({ type: 'Svg' })) {
       expect(Number(drawing.props.width)).toBeLessThanOrEqual(680)
       expect(Number(drawing.props.height)).toBeLessThanOrEqual(290)
-      expect(drawing.props.isInteractive).toBe(true)
+      expect(drawing.props.isInteractive).not.toBe(true)
     }
     await ui.press({ key: `close:${result.session_id}` })
     await ui.press({ key: 'tab:Timeline' })
@@ -59,6 +71,11 @@ test('poll passes persisted visit and acknowledgement; failure is blind and free
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.close', () => ({ value: undefined }))
   on('process.hookEnv', () => ({ value: {} }))
+  on('session.usage', () => ({ value: { rateLimits: [
+    { kind: 'five_hour', percentUsed: 25, resetsAt: '2026-12-20T12:00:00Z' },
+    { kind: 'seven_day', percentUsed: 30, resetsAt: '2026-12-24T12:00:00Z' },
+    { kind: 'spend_limit', percentUsed: 0 }
+  ] } }))
   let fail = false
   let calls = 0
   const running = { ...fixture.rows[0], session_id: 'running', state: 'running', section: 'Working',
@@ -68,6 +85,9 @@ test('poll passes persisted visit and acknowledgement; failure is blind and free
     expect(e.argv).toContain('--since')
     expect(e.argv).toContain('--ack')
     expect(e.argv).toContain('inspected')
+    expect(e.argv).toContain(`claude:five_hour:25:${Date.parse('2026-12-20T12:00:00Z') / 1000}`)
+    expect(e.argv).toContain(`claude:seven_day:30:${Date.parse('2026-12-24T12:00:00Z') / 1000}`)
+    expect(e.argv.some((v) => v.includes('spend_limit'))).toBe(false)
     return { value: { exitCode: fail ? 1 : 0, stdout: JSON.stringify({ ...fixture, rows: [running] }),
       stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
@@ -99,7 +119,7 @@ test('stale snapshots are blind and a section exception leaves the verdict and t
   }))
   const broken = { ...fixture, rows: [{ ...fixture.rows[0], alert: null }] } as unknown as Snapshot
   on('state.get', { key: 'feed' }, () => ({
-    value: { value: { shape: 'feed-8', value: { snapshot: broken, error: false, tick: 0 } }, version: 1 }
+    value: { value: { shape: 'feed-9', value: { snapshot: broken, error: false, tick: 0 } }, version: 1 }
   }))
   const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface: 'desktop',
     props: { title: 'Delegate', isFocused: true, bodyColumns: 80, placement: 'dock',
@@ -123,6 +143,7 @@ test('a new visit uses the last render after 30 minutes away; a first failed ref
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', () => ({ value: { command: 'delegate-pane' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.usage', () => ({ value: { rateLimits: [] } }))
   on('process.hookEnv', () => ({ value: {} }))
   on('process.run', (_, e) => {
     expect(e.argv[e.argv.indexOf('--since') + 1]).toBe('0')

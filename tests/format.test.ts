@@ -1,10 +1,10 @@
 import fixture from './fixtures/pane'
 import { expect, test } from 'claude-code/testing'
 import type { Row, Snapshot } from '../types'
-import { appearance, elapsed, rowDetail, limitTile, dimensions, ownerName, timeline, pressingLimit } from '../hooks/format'
+import { appearance, elapsed, rowDetail, licencePills, licenceSvg, licenceColor, dimensions, ownerName, timeline } from '../hooks/format'
 
-test('real fixture has neutral unverified ticks, alert text and the retained red limit ring', () => {
-  const { rows, limits, now } = fixture as Snapshot
+test('real fixture has neutral unverified ticks, alert text and the licences line', () => {
+  const { rows, licences, now } = fixture as Snapshot
   expect(rows.filter((r) => r.verification_text.startsWith('✓ accepted')).length).toBe(0)
   for (const r of rows.filter((r) => r.state === 'done')) {
     expect(appearance(r, true).glyph).toBe('✓')
@@ -15,14 +15,26 @@ test('real fixture has neutral unverified ticks, alert text and the retained red
   expect(appearance({ ...r, verification_text: '✓ accepted · gate' }).color).toBe('success')
   const open = rows.find((r) => r.alert.why === 'result never collected')!
   expect(rowDetail(open, now).activity).toBe('result never collected')
-  const source = limitTile(limits, now)
-  expect(source).toContain('stroke="#c4453c"')
-  expect(source).toContain('>76%</text>')
+  const codex = licences.find((p) => p.source === 'codex')!
+  const source = licenceSvg(codex, 200)
+  expect(licenceColor(codex)).toBe('error')
+  expect(source).toContain('pattern')
   expect(source).toContain('10h old')
-  expect(source).not.toContain('Session starts')
-  expect(source).not.toContain('New tokens')
-  expect(dimensions(source)).toEqual({ width: 240, height: 68 })
-  expect(pressingLimit(limits)?.source).toBe('codex')
+  expect(source).not.toContain('<circle')
+  expect(dimensions(source)).toEqual({ width: 200, height: 28 })
+  expect(licences[0].source).toBe('codex')
+  expect(licences[1].text).toBe('Grok ✕ 3 failed starts')
+  expect(licenceColor(licences[1])).toBe('error')
+  expect(licenceColor({ ...codex, level: 1 })).toBe('warning')
+  expect(licenceColor(licences.find((p) => p.source === 'claude')!)).toBe('success')
+  expect(licenceColor(licences.find((p) => p.source === 'glm')!)).toBe('muted')
+  expect(licences.find((p) => p.source === 'glm')!.text).toBe('○ GLM no reading')
+  expect(licences.find((p) => p.source === 'claude')!.text).toBe('● Claude')
+  const all = licences
+  expect(licencePills(all).visible.length).toBe(4)
+  expect(licencePills(all).hidden).toBe(1)
+  expect(licencePills([...licences.slice(0, 4), { ...codex, level: 0, hollow: true }]).hidden).toBe(0)
+  expect(licencePills([...licences.slice(0, 4), codex]).visible.length).toBe(5)
   expect(ownerName(r, r.parent_id!)).toBe('This session')
   expect(ownerName(r, 'fresh')).not.toBe('This session')
 })

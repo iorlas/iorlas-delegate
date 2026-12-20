@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.173.0 - 2026-12-20
+
+- Delegate pane slice 3 (Fable review): licences line, Claude limits from the mod API, start-failure streaks
+
 ## 0.172.0 - 2026-12-20
 
 - Delegate pane slice 2 (Fable review): verdict line, flat urgency list, script-side alerts

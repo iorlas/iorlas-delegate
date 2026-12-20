@@ -7,10 +7,9 @@ import {
   relative,
   timestamp,
   working,
-  limitTile,
-  limitColor,
-  pressingLimit,
-  limitLine,
+  licencePills,
+  licenceColor,
+  licenceSvg,
   dimensions,
   timeline,
   timelineRows,
@@ -22,10 +21,12 @@ import {
 const PANE = 'delegate'
 // Shape is the persisted value contract: mismatches read the initial value, never migrate old snapshots or view state.
 const feed = atom({ plugin: 'iorlas-delegate', key: 'feed' } as const, { snapshot: null, error: false, tick: 0 } as Feed, {
-  shape: 'feed-8'
+  shape: 'feed-9'
 })
-const view = atom({ plugin: 'iorlas-delegate', key: 'view' } as const, { earlier: false, selected: null, tab: 'Sessions' } as View, {
-  shape: 'view-4'
+const view = atom({ plugin: 'iorlas-delegate', key: 'view' } as const, {
+  earlier: false, selected: null, licence: null, tab: 'Sessions'
+} as View, {
+  shape: 'view-5'
 })
 const tick = atom({ plugin: 'iorlas-delegate', key: 'tick' } as const, 0)
 const sections = ['Needs you', 'Working', 'Since you left', 'Earlier'] as const
@@ -54,6 +55,12 @@ export const register: Register = (on) => {
         const seen = ((await $.store.get('pane-ack')) ?? {}) as Record<string, boolean>
         const argv = ['/bin/sh', `${$.plugin.root}/launch.sh`, 'feed', 'snapshot', '--since', String(since),
           '--ack', Object.keys(seen).join(',')]
+        const usage = await $.session.usage()
+        for (const w of usage.rateLimits) {
+          const reset = Date.parse(w.resetsAt ?? '') / 1000
+          if (['five_hour', 'seven_day'].includes(w.kind) && Number.isFinite(reset))
+            argv.push('--limit', `claude:${w.kind}:${w.percentUsed}:${reset}`)
+        }
         const result = await $.process.run(argv, {
           env: await $.process.hookEnv(),
           timeoutMs: 30000
@@ -62,7 +69,7 @@ export const register: Register = (on) => {
         const snapshot = JSON.parse(result.stdout)
         if (
           snapshot.type !== 'snapshot' || !Array.isArray(snapshot.rows) ||
-          !Array.isArray(snapshot.limits) || !snapshot.verdict || !snapshot.blind
+          !Array.isArray(snapshot.limits) || !Array.isArray(snapshot.licences) || !snapshot.verdict || !snapshot.blind
         )
           throw Error('invalid snapshot')
         if (current === generation) {
@@ -104,8 +111,9 @@ export const register: Register = (on) => {
     return { text: 'Delegate pane opened.' }
   })
   on('ui.key', { component: 'Pane', requestId: PANE, key: 'escape' }, async ($, e, next) => {
-    if (!(await read($, view)).selected) return next(e)
-    await update($, view, (old) => ({ ...old, selected: null }))
+    const state = await read($, view)
+    if (!state.selected && !state.licence) return next(e)
+    await update($, view, (old) => ({ ...old, selected: null, licence: null }))
     return {}
   })
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
@@ -219,14 +227,28 @@ export const register: Register = (on) => {
         return null
       }
     }
-    const renderWidgets = () => {
+    const renderLicences = () => {
       try {
-        const limits = snap?.limits ?? []
-        const limit = pressingLimit(limits)
-        if (e.surface !== 'desktop') return limit && <Text color={limitColor(limit)}>{limitLine(limit)}</Text>
+        const { visible, hidden } = licencePills(snap?.licences ?? [])
+        const suffix = hidden ? `+${hidden} ok` : ''
+        const collapsed = snap?.licences.find((p) => !visible.includes(p))?.source ?? null
+        const detail = snap?.licences.find((p) => p.source === state.licence)
+        if (e.surface !== 'desktop') return <Text>{[...visible.map((p) => p.text), suffix].filter(Boolean).join('   ')}</Text>
         const { Svg } = $.ui.resolve(e)
-        const source = limitTile(limits, now)
-        return <Svg source={source} alt="Plan limit" {...dimensions(source)} isInteractive />
+        const width = (length: number) => Math.floor((680 - (hidden ? 56 : 0)) * length /
+          Math.max(1, visible.reduce((sum, p) => sum + p.text.length, 0)))
+        return <Box flexDirection="column">
+          <Box flexDirection="row">
+            {visible.map((p) => <Button key={`licence:${p.source}`} plain label={p.title}
+              onPress={() => update($, view, (old) => ({ ...old, licence: old.licence === p.source ? null : p.source }))}>
+              <Svg source={licenceSvg(p, width(p.text.length))} alt={p.text} width={width(p.text.length)} height={28} />
+            </Button>)}
+            {hidden > 0 && <Button key="licence:more" plain label={suffix}
+              onPress={() => update($, view, (old) => ({ ...old,
+                licence: old.licence === collapsed ? null : collapsed }))} /> }
+          </Box>
+          {detail && <Text color={licenceColor(detail)}>{detail.detail}</Text>}
+        </Box>
       } catch {
         return null
       }
@@ -275,7 +297,7 @@ export const register: Register = (on) => {
     return (
       <Box flexDirection="column" gap={1}>
         {renderVerdict()}
-        {renderWidgets()}
+        {renderLicences()}
         <Box flexDirection="row" gap={1}>
           {(['Sessions', 'Timeline'] as const).map((tab) => (
             <Button key={`tab:${tab}`} onPress={() => update($, view, (old) => ({ ...old, tab }))}>
