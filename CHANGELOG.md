@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.172.0 - 2026-12-20
+
+- Delegate pane slice 2 (Fable review): verdict line, flat urgency list, script-side alerts
+
 ## 0.171.0 - 2026-12-20
 
 - Delegate pane slice 1 (Fable review): new tokens, failures persist, agreeing counts, red stale limit
