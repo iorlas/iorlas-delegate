@@ -6,6 +6,7 @@ import {
   compact,
   cost,
   counts,
+  bySection,
   elapsed,
   relative,
   timestamp,
@@ -20,13 +21,14 @@ import {
   timelineRows,
   ownerName,
   rowDetail,
+  modelName,
   attentionKey
 } from './format'
 
 const PANE = 'delegate'
 // Shape is the persisted value contract: mismatches read the initial value, never migrate old snapshots or view state.
 const feed = atom({ plugin: 'iorlas-delegate', key: 'feed' } as const, { snapshot: null, error: false, tick: 0 } as Feed, {
-  shape: 'feed-6'
+  shape: 'feed-7'
 })
 const view = atom({ plugin: 'iorlas-delegate', key: 'view' } as const, { groups: {}, older: {}, selected: null, tab: 'Sessions' } as View, {
   shape: 'view-3'
@@ -36,7 +38,7 @@ const tick = atom({ plugin: 'iorlas-delegate', key: 'tick' } as const, 0)
 const sections = [
   ['NEEDS ATTENTION', 'NEEDS YOU'],
   ['ACTIVE', 'WORKING'],
-  ['RECENT', 'COMPLETED']
+  ['RECENT', 'EARLIER']
 ] as const
 
 export const register: Register = (on) => {
@@ -119,13 +121,13 @@ export const register: Register = (on) => {
     const seen = ((await $.store.get('pane-seen')) ?? {}) as Record<string, boolean>
     const sessionId = await $.session.id()
     const rows = (snap?.rows ?? []).map((r) =>
-      r.section === 'NEEDS ATTENTION' && seen[attentionKey(r)] ? { ...r, section: 'RECENT' as const } : r
+      r.section === 'NEEDS ATTENTION' && !r.stuck && seen[attentionKey(r)] ? { ...r, section: 'RECENT' as const } : r
     )
     const quiet = !!snap && rows.length > 0 && !rows.some((r) => working(r) || r.section === 'NEEDS ATTENTION')
     const finished = rows.reduce<number | null>((last, r) => (r.ended_at == null ? last : Math.max(last ?? r.ended_at, r.ended_at)), null)
     const select = async (id: string) => {
       const row = rows.find((r) => r.session_id === id)
-      if (row?.section === 'NEEDS ATTENTION') {
+      if (row?.section === 'NEEDS ATTENTION' && !row.stuck) {
         // Compare-and-set preserves inspections made by another open Claude session.
         while (true) {
           const held = await $.store.get('pane-seen', { isVersioned: true })
@@ -144,10 +146,7 @@ export const register: Register = (on) => {
           <Button key={r.session_id} plain onPress={() => select(r.session_id)}>
             <Box flexDirection="column">
               <Box flexDirection="row" gap={1}>
-                <Text color={style.color}>
-                  {style.glyph}
-                  {r.attempts > 1 ? (e.surface === 'desktop' ? ' 🔁' : ' ↻') : ''}
-                </Text>
+                <Text color={style.color}>{style.glyph}</Text>
                 <Box flexGrow={1} flexShrink={1} minWidth={0}>
                   <Text wrap="truncate-end" maxLines={1} weight={selected ? 'semibold' : 'regular'}>
                     {selected ? '▾ ' : ''}
@@ -177,14 +176,10 @@ export const register: Register = (on) => {
           {selected && (
             <Box flexDirection="column" borderStyle="round" borderColor={style.color} padding={1}>
               <Text color={style.color}>
-                {style.glyph} {r.state} · {r.harness ?? '—'} / {r.actual_model || r.model || 'default'}
+                {style.glyph} {r.state} · {r.harness ?? '—'} / {modelName(r)}
               </Text>
-              <Text dimColor>
-                Attempts: {r.attempts} · Requested alias: {r.requested || '—'} · ID {r.session_id.slice(0, 8)}
-              </Text>
-              <Text tabular>
-                Started {timestamp(r.started_at)} · ended {timestamp(r.ended_at)}
-              </Text>
+              <Text dimColor>Attempts: {r.attempts} · Requested alias: {r.requested || '—'} · ID {r.session_id.slice(0, 8)}</Text>
+              <Text tabular>Started {timestamp(r.started_at)} · ended {timestamp(r.ended_at)}</Text>
               <Text tabular>
                 Duration{' '}
                 {r.started_at == null || (r.ended_at == null && !working(r)) ? '—' : elapsed((r.ended_at ?? now) - r.started_at)}
@@ -192,9 +187,7 @@ export const register: Register = (on) => {
               <Text tabular>
                 {tokens(r.tokens)} · {compact(r.tokens.reasoning)} reasoning{r.usage_incomplete ? ' · incomplete' : ''}
               </Text>
-              <Text tabular>
-                Cost {cost(r.cost_usd)} · {r.cost_source}
-              </Text>
+              <Text tabular>Cost {cost(r.cost_usd)} · {r.cost_source}</Text>
               {r.problems.slice(0, 5).map((problem) => (
                 <Text color="warning">{problem}</Text>
               ))}
@@ -235,8 +228,7 @@ export const register: Register = (on) => {
                     </Text>
                   </Button>
                   {sections.map(([section, label]) => {
-                    const all = members
-                      .filter((r) => r.section === section)
+                    const all = bySection(members)[section]
                       .sort(
                         (a, b) =>
                           (section === 'ACTIVE'
@@ -287,14 +279,14 @@ export const register: Register = (on) => {
           return (
             <Box flexDirection="column">
               <Text>
-                {counts(rows)} · Tokens (shown set, in + out): {shownTokens(rows)}
+                {counts(rows)} · New tokens (shown set): {shownTokens(rows)}
               </Text>
-              {limit && <Text dimColor={limit.stale}>{limitLine(limit)}</Text>}
+              {limit && <Text dimColor={!limit.fresh}>{limitLine(limit)}</Text>}
             </Box>
           )
         const { Svg } = $.ui.resolve(e)
         const source = dashboard(rows, now, limits)
-        return <Svg source={source} alt={`Delegate · ${counts(rows)} · tokens in + out, shown set`} {...dimensions(source)} isInteractive />
+        return <Svg source={source} alt={`Delegate · ${counts(rows)} · new tokens, shown set`} {...dimensions(source)} isInteractive />
       } catch {
         return <Text color="error">Widgets unavailable</Text>
       }

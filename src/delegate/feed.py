@@ -21,18 +21,20 @@ def row(raw: Session, now: float) -> Record:
     problems = raw["result"].get("problems", [])
     verification = verification_text(raw)
     active = state in {"launching", "queued", "running", "verifying"}
-    failed = state in {"failed", "interrupted", "stopped"}
+    failed = state in {"failed", "interrupted", "unknown"}
     issues = state == "done" and bool(problems or "rejected" in verification)
     live = raw["liveness"]
-    recent = now - (live.get("ended_at") or live.get("updated_at") or live.get("created_at") or 0) < 7200
     activity = live_activity(raw) if state == "running" else {}
     stuck = is_stuck(raw, now)
-    attention = stuck or (failed and recent) or (state == "done" and "rejected" in verification)
+    attention = stuck or failed or (state == "done" and "rejected" in verification)
+    tokens = {key: raw["usage"].get("tokens", {}).get(key) for key in ("in", "cached", "out", "reasoning")}
+    fresh = None if tokens["in"] is None else max(0, tokens["in"] - (tokens["cached"] or 0))
     return {
         **{key: clean(value, 160) if isinstance(value := flat.get(key), str) else value for key in FIELDS.split()},
         "owner_label": clean(owner_label(raw), 80),
         "section": "NEEDS ATTENTION" if attention else "ACTIVE" if active else "RECENT",
         "failed": failed,
+        "reason": clean(live.get("reason") or "", 160) if failed else "",
         "issues": issues,
         "title": clean(raw["identity"].get("title") or "", 160),
         "stop_requested": bool(raw["liveness"].get("stop_requested")),
@@ -41,7 +43,7 @@ def row(raw: Session, now: float) -> Record:
         "attempts": len(raw["result"].get("attempts", [])),
         **activity,
         "resumable": resumable(raw),
-        "tokens": {key: raw["usage"].get("tokens", {}).get(key) for key in ("in", "cached", "out", "reasoning")},
+        "tokens": {**tokens, "fresh": fresh, "new": None if fresh is None else fresh + (tokens["out"] or 0)},
         "usage_incomplete": raw["usage"].get("accounting", {}).get("usage_incomplete"),
         "cost_usd": float(amount) if amount is not None else None,
         "cost_source": "harness" if amount is not None else "unknown",
@@ -71,7 +73,8 @@ def limits(now: float) -> list[Record]:
     found: list[Record] = []
     for source, reading in quota.snapshot().items():
         for window in reading["windows"]:
-            health = quota.pace(window, reading["at"], now)
+            # Floor projection assumes no use since the reading, evaluated at this snapshot.
+            pace = quota.pace(window, now, now) if reading["at"] <= now else "unknown"
             found.append(
                 {
                     "name": window["name"],
@@ -80,9 +83,10 @@ def limits(now: float) -> list[Record]:
                     "resets_at": window["resets_at"],
                     "source": source,
                     "at": reading["at"],
-                    "health": health,
-                    "projected_pct": quota.projected(window, reading["at"]) if health in {"healthy", "watch", "will-run-out"} else None,
-                    "stale": now - reading["at"] >= 300,
+                    "pace": pace,
+                    "projected_pct": quota.projected(window, now) if pace in {"healthy", "watch", "will-run-out"} else None,
+                    "fresh": quota.fresh(window, reading["at"], now),
+                    "age": max(0, now - reading["at"]),
                 }
             )
     return found

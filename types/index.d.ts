@@ -1,17 +1,18 @@
 export type Row = {
   session_id: string; parent_id: string | null; host: string | null; owner_label: string; title: string; state: string
-  attempts: number; current_since?: number | null; stuck: boolean
+  attempts: number; reason: string; current_since?: number | null; stuck: boolean
   last_activity_at?: number | null; waiting_on?: 'model' | 'command' | 'tool' | null; current?: string | null
   section: 'ACTIVE' | 'NEEDS ATTENTION' | 'RECENT'; failed: boolean; issues: boolean
   harness: string | null; model: string | null; actual_model: string | null; requested: string | null
   created_at: number | null; started_at: number | null; ended_at: number | null; updated_at: number | null
-  tokens: { in: number | null; cached: number | null; out: number | null; reasoning: number | null }
+  tokens: { in: number | null; cached: number | null; out: number | null;
+    reasoning: number | null; fresh: number | null; new: number | null }
   cost_usd: number | null; cost_source: string; usage_incomplete: boolean | null; problems: string[]; verification_text: string
 }
 export type Limit = {
   name: string; used_pct: number; window_minutes: number; resets_at: number | null; source: string; at: number
-  health: 'healthy' | 'watch' | 'will-run-out' | 'unknown' | 'stale' | 'gathering pace' | 'exhausted now'
-  projected_pct: number | null; stale: boolean
+  pace: 'healthy' | 'watch' | 'will-run-out' | 'unknown' | 'gathering pace' | 'exhausted now'
+  projected_pct: number | null; fresh: boolean; age: number
 }
 export type Snapshot = { type: 'snapshot'; now: number; rows: Row[]; limits: Limit[]; corrupt: unknown[] }
 export type Feed = { snapshot: Snapshot | null; error: boolean; tick: number }
