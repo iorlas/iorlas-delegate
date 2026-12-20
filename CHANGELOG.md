@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.176.0 - 2026-12-20
+
+- release.py: marketplace bump on a detached origin/main worktree, verified on origin
+
 ## 0.175.0 - 2026-12-20
 
 - Delegate pane v2: tabs, session tree, compact pills, token bars, live tail
