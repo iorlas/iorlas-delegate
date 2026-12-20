@@ -1,4 +1,4 @@
-import type { Licence, Row } from '../types'
+import type { Activity, Licence, Row, Spend } from '../types'
 
 /** Display only: timestamps are Unix seconds; missing observations stay unknown. */
 export const elapsed = (seconds: number) => {
@@ -82,10 +82,6 @@ export const licenceSvg = (p: Licence, width: number) => svg(28,
   ` fill="${p.stale ? 'url(#stale)' : p.hollow ? 'none' : '#88888812'}"/>` +
   `<text x="8" y="18" font-size="12" fill="${colors[licenceColor(p)]}" opacity="${p.stale ? 0.65 : 1}">` +
   `${esc(fitLabel(p.text, width - 16))}</text></g>`, width)
-export const timelineRows = (rows: Row[]) =>
-  rows
-    .filter((r) => r.started_at != null && (r.state === 'running' || r.ended_at != null))
-    .sort((a, b) => Number(b.state === 'running') - Number(a.state === 'running') || b.started_at! - a.started_at!)
 // Estimate proportional sans glyph widths so the ellipsis fits the label column.
 export const fitLabel = (title: string, width = 106) => {
   const size = (c: string) => (/[ilI.,' ]/.test(c) ? 3 : /[MW@]/.test(c) ? 10 : c.charCodeAt(0) > 255 ? 12 : 6.5)
@@ -99,38 +95,28 @@ export const fitLabel = (title: string, width = 106) => {
   }
   return text + '…'
 }
-export const timeline = (rows: Row[], now: number) => {
-  const items = timelineRows(rows).slice(0, 8)
-  const start = Math.min(now - 60, ...items.map((r) => r.started_at!))
-  const end = Math.max(now, ...items.map((r) => r.ended_at ?? now))
-  // Reserve room after the longest bar for its duration.
-  const x = (stamp: number) => 120 + ((stamp - start) / (end - start)) * 436
-  const height = 42 + items.length * 29
-  const ticks = [0, 1 / 3, 2 / 3, 1]
-    .map((f) => {
-      const stamp = start + (end - start) * f
-      return (
-        `<line x1="${x(stamp)}" x2="${x(stamp)}" y1="26" y2="${height - 8}" stroke="#88888822"/>` +
-        `<text x="${x(stamp)}" y="18" text-anchor="middle" font-size="12">${f === 1 ? 'now' : '-' + elapsed(now - stamp)}</text>`
-      )
-    })
-    .join('')
-  const bars = items
-    .map((r, i) => {
-      const finish = r.state === 'running' ? now : r.ended_at!
-      const width = Math.max(1, x(Math.max(r.started_at!, finish)) - x(r.started_at!))
-      const color = colors[appearance(r).color]
-      return (
-        `<g><title>${esc(r.title || r.session_id)} · ${esc(r.state)} · ${timestamp(r.started_at)} → ` +
-        `${r.state === 'running' ? 'now' : timestamp(finish)} · ${elapsed(finish - r.started_at!)}</title>` +
-        `<svg x="4" y="${34 + i * 29}" width="108" height="22"><text y="14" font-size="12">` +
-        `${esc(fitLabel(r.title || r.session_id))}</text></svg>` +
-        `<rect x="${x(r.started_at!)}" y="${34 + i * 29}" width="${width}" height="20" rx="6" fill="${color}">` +
-        (r.state === 'running' ? '<animate attributeName="opacity" values="1;.45;1" dur="1.6s" repeatCount="indefinite"/>' : '') +
-        `</rect><text x="${x(r.started_at!) + width + 6}" y="${48 + i * 29}" font-size="12" fill="${color}" opacity=".7">` +
-        `${elapsed(finish - r.started_at!)}</text></g>`
-      )
-    })
-    .join('')
-  return svg(height, ticks + bars)
+export const spendColor = (s: { level: number; day: { hit: number | null } }) =>
+  s.level === 2 ? 'error' : s.level === 1 ? 'warning' : s.day.hit == null ? 'muted' : 'success'
+export const strip = (rows: Row[], activity: Activity, spend: Spend, now: number) => {
+  const width = 590, height = 30 + activity.lanes.length * 20
+  const x = (stamp: number) => 3 + Math.max(0, Math.min(1, (stamp - activity.start) / (activity.end - activity.start))) * 584
+  const ticks = [0, 0.5, 1].map((f) => {
+    const at = activity.start + (activity.end - activity.start) * f
+    return `<text x="${x(at)}" y="${height - 1}" text-anchor="${f === 0 ? 'start' : f === 1 ? 'end' : 'middle'}"` +
+      ` font-size="10" fill="${colors.muted}">${f === 1 ? 'now' : '-' + elapsed(activity.end - at)}</text>`
+  }).join('')
+  const bars = activity.lanes.map((lane, i) => lane.session_ids.map((id) => {
+    const r = rows.find((r) => r.session_id === id)!
+    const start = r.started_at ?? r.created_at ?? activity.start
+    const end = working(r) ? now : r.ended_at ?? r.updated_at ?? start
+    const left = Math.min(584, x(start)), size = Math.max(3, x(end) - left)
+    const color = colors[appearance(r).color]
+    const usage = r.tokens.new == null ? 'unknown new' : `${r.tokens.new.toLocaleString('en-US')} new`
+    return `<g><title>${esc(r.title)} · ${elapsed(end - start)} · ${usage}</title>` +
+      `<rect x="${left}" y="${20 + i * 20}" width="${size}" height="12" rx="2" fill="${color}">` +
+      (working(r) ? '<animate attributeName="opacity" values="1;.45;1" dur="1.6s" repeatCount="indefinite"/>' : '') +
+      '</rect></g>'
+  }).join('')).join('')
+  return svg(height, `<text x="587" y="12" text-anchor="end" font-size="12" fill="${colors[spendColor(spend)]}">` +
+    `${esc(spend.pair)}</text>${bars}<path d="M3 ${height - 12}H587" stroke="#88888844"/>${ticks}`, width)
 }

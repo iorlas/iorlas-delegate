@@ -1,7 +1,8 @@
 import fixture from './fixtures/pane'
 import { expect, test } from 'claude-code/testing'
 import type { Row, Snapshot } from '../types'
-import { appearance, elapsed, rowDetail, licencePills, licenceSvg, licenceColor, dimensions, ownerName, timeline } from '../hooks/format'
+import { appearance, elapsed, rowDetail, licencePills, licenceSvg, licenceColor,
+  dimensions, ownerName, strip, spendColor } from '../hooks/format'
 
 test('real fixture has neutral unverified ticks, alert text and the licences line', () => {
   const { rows, licences, now } = fixture as Snapshot
@@ -50,10 +51,44 @@ test('the pane uses feed severity, without local wait thresholds', () => {
   expect(elapsed(125)).toBe('2m 5s')
 })
 
-test('retained timeline stays within native SVG bounds and escapes worker titles', () => {
-  const rows = fixture.rows.slice(0, 10).map((r) => ({ ...r, title: '<& unsafe' })) as Row[]
-  const source = timeline(rows, fixture.now)
-  expect(source).toContain('&lt;&amp;')
+test('activity strip has a fixed window, bounded minimum bars, escaping and only new-token labels', () => {
+  const { activity, spend, now } = fixture as Snapshot
+  const rows = fixture.rows.map((r) => ({ ...r, title: '<& unsafe' })) as Row[]
+  const source = strip(rows, activity, spend, now)
+  expect(source).toContain('&lt;&amp; unsafe')
+  expect(source).toContain('2.1M new')
+  expect(source).not.toContain('tok')
   expect(dimensions(source).width).toBeLessThanOrEqual(680)
-  expect(dimensions(source).height).toBeLessThanOrEqual(290)
+  expect(dimensions(source).height).toBeLessThanOrEqual(130)
+  expect(source).toContain('-1d')
+  const bars = [...source.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)"/g)]
+  expect(bars.length).toBe(activity.lanes.reduce((n, lane) => n + lane.session_ids.length, 0))
+  for (const bar of bars) {
+    expect(Number(bar[1])).toBeGreaterThanOrEqual(3)
+    expect(Number(bar[3])).toBeGreaterThanOrEqual(3)
+    expect(Number(bar[1]) + Number(bar[3])).toBeLessThanOrEqual(590)
+  }
+  expect(spendColor(spend)).toBe('success')
+  expect(spendColor({ ...spend, level: 1 })).toBe('warning')
+  expect(spendColor({ ...spend, level: 2 })).toBe('error')
+  expect(spendColor({ ...spend, day: { ...spend.day, hit: null } })).toBe('muted')
+})
+
+test('activity scale starts at window edge, includes short and active states, and pulses to now', () => {
+  const now = fixture.now
+  const rows = ['launching', 'queued', 'verifying', 'running', 'done'].map((state, i) => ({
+    ...fixture.rows[0], session_id: String(i), title: state, state, started_at: null,
+    created_at: now - 1, ended_at: state === 'done' ? now - 0.5 : null,
+    alert: { level: 'good', why: null }
+  })) as Row[]
+  const activity = { start: now - 21600, end: now, lanes: [
+    { harness: 'claude', session_ids: rows.map((r) => r.session_id), text: 'Claude · 5 runs' }
+  ] }
+  const source = strip(rows, activity, fixture.spend, now)
+  expect(source).toContain('-6h')
+  expect([...source.matchAll(/<rect /g)].length).toBe(5)
+  expect([...source.matchAll(/width="3"/g)].length).toBe(5)
+  expect([...source.matchAll(/<animate /g)].length).toBe(4)
+  const five = strip(rows, { ...activity, lanes: Array(5).fill(activity.lanes[0]) }, fixture.spend, now)
+  expect(dimensions(five).height).toBe(130)
 })

@@ -3192,5 +3192,548 @@
     "reasons": []
   },
   "expires_at": 1797726096.064637,
-  "corrupt": []
+  "corrupt": [],
+  "spend": {
+    "day": {
+      "runs": 29,
+      "fresh": 1772274,
+      "out": 301231,
+      "new": 2073505,
+      "hit": 97.45948711761514,
+      "median_fresh": 44668,
+      "new_per_run": 71500.1724137931,
+      "commands_known": 0
+    },
+    "week": {
+      "runs": 69,
+      "fresh": 3402566,
+      "out": 592168,
+      "new": 3994734,
+      "hit": 96.67942320280433,
+      "median_fresh": 31409.0,
+      "new_per_run": 57894.69565217391,
+      "commands_known": 0
+    },
+    "level": 0,
+    "reason": "All cache: 2.1M new \u00b7 97% cached; resume the workstream",
+    "pair": "2.1M new \u00b7 97% cached",
+    "harnesses": [
+      {
+        "day": {
+          "runs": 5,
+          "fresh": 24856,
+          "out": 1034,
+          "new": 25890,
+          "hit": null,
+          "median_fresh": 4888,
+          "new_per_run": 5178.0,
+          "commands_known": 0
+        },
+        "week": {
+          "runs": 15,
+          "fresh": 365976,
+          "out": 148901,
+          "new": 514877,
+          "hit": 95.18467250323746,
+          "median_fresh": 18034,
+          "new_per_run": 34325.13333333333,
+          "commands_known": 0
+        },
+        "level": 0,
+        "reason": "Claude cache: 26k new \u00b7 n/a cached; resume the workstream",
+        "pair": "26k new \u00b7 n/a cached",
+        "harness": "claude",
+        "models": [
+          {
+            "model": "fable",
+            "day": {
+              "runs": 1,
+              "fresh": 0,
+              "out": 0,
+              "new": 0,
+              "hit": null,
+              "median_fresh": 0,
+              "new_per_run": 0.0,
+              "commands_known": 0
+            },
+            "week": {
+              "runs": 1,
+              "fresh": 0,
+              "out": 0,
+              "new": 0,
+              "hit": null,
+              "median_fresh": 0,
+              "new_per_run": 0.0,
+              "commands_known": 0
+            },
+            "level": 0,
+            "reason": "Fable cache: 0 new \u00b7 n/a cached; resume the workstream",
+            "pair": "0 new \u00b7 n/a cached"
+          },
+          {
+            "model": "haiku",
+            "day": {
+              "runs": 4,
+              "fresh": 24856,
+              "out": 1034,
+              "new": 25890,
+              "hit": null,
+              "median_fresh": 4892.0,
+              "new_per_run": 6472.5,
+              "commands_known": 0
+            },
+            "week": {
+              "runs": 11,
+              "fresh": 321225,
+              "out": 139003,
+              "new": 460228,
+              "hit": 95.18467250323746,
+              "median_fresh": 19537,
+              "new_per_run": 41838.90909090909,
+              "commands_known": 0
+            },
+            "level": 0,
+            "reason": "Haiku cache: 26k new \u00b7 n/a cached; resume the workstream",
+            "pair": "26k new \u00b7 n/a cached"
+          },
+          {
+            "model": "sonnet",
+            "day": {
+              "runs": 0,
+              "fresh": 0,
+              "out": 0,
+              "new": 0,
+              "hit": null,
+              "median_fresh": null,
+              "new_per_run": 0,
+              "commands_known": 0
+            },
+            "week": {
+              "runs": 3,
+              "fresh": 44751,
+              "out": 9898,
+              "new": 54649,
+              "hit": null,
+              "median_fresh": 18034,
+              "new_per_run": 18216.333333333332,
+              "commands_known": 0
+            },
+            "level": 0,
+            "reason": "Sonnet cache: 0 new \u00b7 n/a cached; resume the workstream",
+            "pair": "0 new \u00b7 n/a cached"
+          }
+        ],
+        "flags": [],
+        "detail": [
+          "24h: 5 runs \u00b7 26k new \u00b7 n/a cached \u00b7 5k median fresh \u00b7 command counts absent",
+          "7d: 15 runs \u00b7 515k new \u00b7 95% cached \u00b7 18k median fresh \u00b7 command counts absent",
+          "fable 24h: 1 runs \u00b7 0 new \u00b7 n/a cached \u00b7 0 median fresh \u00b7 command counts absent",
+          "fable 7d: 1 runs \u00b7 0 new \u00b7 n/a cached \u00b7 0 median fresh \u00b7 command counts absent",
+          "haiku 24h: 4 runs \u00b7 26k new \u00b7 n/a cached \u00b7 5k median fresh \u00b7 command counts absent",
+          "haiku 7d: 11 runs \u00b7 460k new \u00b7 95% cached \u00b7 20k median fresh \u00b7 command counts absent",
+          "sonnet 24h: 0 runs \u00b7 0 new \u00b7 n/a cached \u00b7 n/a median fresh \u00b7 command counts absent",
+          "sonnet 7d: 3 runs \u00b7 55k new \u00b7 n/a cached \u00b7 18k median fresh \u00b7 command counts absent"
+        ]
+      },
+      {
+        "day": {
+          "runs": 19,
+          "fresh": 1715287,
+          "out": 299868,
+          "new": 2015155,
+          "hit": 97.45948711761514,
+          "median_fresh": 95866,
+          "new_per_run": 106060.78947368421,
+          "commands_known": 0
+        },
+        "week": {
+          "runs": 41,
+          "fresh": 2963434,
+          "out": 425383,
+          "new": 3388817,
+          "hit": 96.76614007918906,
+          "median_fresh": 55861,
+          "new_per_run": 82654.0731707317,
+          "commands_known": 0
+        },
+        "level": 0,
+        "reason": "Codex cache: 2.0M new \u00b7 97% cached; resume the workstream",
+        "pair": "2.0M new \u00b7 97% cached",
+        "harness": "codex",
+        "models": [
+          {
+            "model": "astra",
+            "day": {
+              "runs": 0,
+              "fresh": 0,
+              "out": 0,
+              "new": 0,
+              "hit": null,
+              "median_fresh": null,
+              "new_per_run": 0,
+              "commands_known": 0
+            },
+            "week": {
+              "runs": 4,
+              "fresh": 465675,
+              "out": 37113,
+              "new": 502788,
+              "hit": 92.40588507825522,
+              "median_fresh": 114025.5,
+              "new_per_run": 125697.0,
+              "commands_known": 0
+            },
+            "level": 0,
+            "reason": "Astra cache: 0 new \u00b7 n/a cached; resume the workstream",
+            "pair": "0 new \u00b7 n/a cached"
+          },
+          {
+            "model": "sol",
+            "day": {
+              "runs": 19,
+              "fresh": 1715287,
+              "out": 299868,
+              "new": 2015155,
+              "hit": 97.45948711761514,
+              "median_fresh": 95866,
+              "new_per_run": 106060.78947368421,
+              "commands_known": 0
+            },
+            "week": {
+              "runs": 37,
+              "fresh": 2497759,
+              "out": 388270,
+              "new": 2886029,
+              "hit": 97.09247787599818,
+              "median_fresh": 55702,
+              "new_per_run": 78000.78378378379,
+              "commands_known": 0
+            },
+            "level": 0,
+            "reason": "Sol cache: 2.0M new \u00b7 97% cached; resume the workstream",
+            "pair": "2.0M new \u00b7 97% cached"
+          }
+        ],
+        "flags": [
+          {
+            "kind": "cold_start",
+            "harness": "codex",
+            "text": "Cold start on a warm workstream (title heuristic): resume the sibling.",
+            "session_ids": [
+              "fc22958d5f964105ba87272fabf5a660"
+            ]
+          },
+          {
+            "kind": "heavy_read",
+            "harness": "codex",
+            "text": "Heavy read: name files and lines in the brief.",
+            "session_ids": [
+              "efc847669c8d4f9e8edbd8730cd389fa"
+            ]
+          }
+        ],
+        "detail": [
+          "24h: 19 runs \u00b7 2.0M new \u00b7 97% cached \u00b7 96k median fresh \u00b7 command counts absent",
+          "7d: 41 runs \u00b7 3.4M new \u00b7 97% cached \u00b7 56k median fresh \u00b7 command counts absent",
+          "astra 24h: 0 runs \u00b7 0 new \u00b7 n/a cached \u00b7 n/a median fresh \u00b7 command counts absent",
+          "astra 7d: 4 runs \u00b7 503k new \u00b7 92% cached \u00b7 114k median fresh \u00b7 command counts absent",
+          "sol 24h: 19 runs \u00b7 2.0M new \u00b7 97% cached \u00b7 96k median fresh \u00b7 command counts absent",
+          "sol 7d: 37 runs \u00b7 2.9M new \u00b7 97% cached \u00b7 56k median fresh \u00b7 command counts absent"
+        ]
+      },
+      {
+        "day": {
+          "runs": 0,
+          "fresh": 0,
+          "out": 0,
+          "new": 0,
+          "hit": null,
+          "median_fresh": null,
+          "new_per_run": 0,
+          "commands_known": 0
+        },
+        "week": {
+          "runs": 2,
+          "fresh": 15465,
+          "out": 8072,
+          "new": 23537,
+          "hit": null,
+          "median_fresh": 7732.5,
+          "new_per_run": 11768.5,
+          "commands_known": 0
+        },
+        "level": 0,
+        "reason": "Deepseek cache: 0 new \u00b7 n/a cached; resume the workstream",
+        "pair": "0 new \u00b7 n/a cached",
+        "harness": "deepseek",
+        "models": [
+          {
+            "model": "deepseek",
+            "day": {
+              "runs": 0,
+              "fresh": 0,
+              "out": 0,
+              "new": 0,
+              "hit": null,
+              "median_fresh": null,
+              "new_per_run": 0,
+              "commands_known": 0
+            },
+            "week": {
+              "runs": 2,
+              "fresh": 15465,
+              "out": 8072,
+              "new": 23537,
+              "hit": null,
+              "median_fresh": 7732.5,
+              "new_per_run": 11768.5,
+              "commands_known": 0
+            },
+            "level": 0,
+            "reason": "Deepseek cache: 0 new \u00b7 n/a cached; resume the workstream",
+            "pair": "0 new \u00b7 n/a cached"
+          }
+        ],
+        "flags": [],
+        "detail": [
+          "24h: 0 runs \u00b7 0 new \u00b7 n/a cached \u00b7 n/a median fresh \u00b7 command counts absent",
+          "7d: 2 runs \u00b7 24k new \u00b7 n/a cached \u00b7 8k median fresh \u00b7 command counts absent"
+        ]
+      },
+      {
+        "day": {
+          "runs": 5,
+          "fresh": 32131,
+          "out": 329,
+          "new": 32460,
+          "hit": null,
+          "median_fresh": 6393,
+          "new_per_run": 6492.0,
+          "commands_known": 0
+        },
+        "week": {
+          "runs": 7,
+          "fresh": 53617,
+          "out": 8820,
+          "new": 62437,
+          "hit": null,
+          "median_fresh": 6393,
+          "new_per_run": 8919.57142857143,
+          "commands_known": 0
+        },
+        "level": 0,
+        "reason": "Glm cache: 32k new \u00b7 n/a cached; resume the workstream",
+        "pair": "32k new \u00b7 n/a cached",
+        "harness": "glm",
+        "models": [
+          {
+            "model": "glm",
+            "day": {
+              "runs": 5,
+              "fresh": 32131,
+              "out": 329,
+              "new": 32460,
+              "hit": null,
+              "median_fresh": 6393,
+              "new_per_run": 6492.0,
+              "commands_known": 0
+            },
+            "week": {
+              "runs": 7,
+              "fresh": 53617,
+              "out": 8820,
+              "new": 62437,
+              "hit": null,
+              "median_fresh": 6393,
+              "new_per_run": 8919.57142857143,
+              "commands_known": 0
+            },
+            "level": 0,
+            "reason": "Glm cache: 32k new \u00b7 n/a cached; resume the workstream",
+            "pair": "32k new \u00b7 n/a cached"
+          }
+        ],
+        "flags": [],
+        "detail": [
+          "24h: 5 runs \u00b7 32k new \u00b7 n/a cached \u00b7 6k median fresh \u00b7 command counts absent",
+          "7d: 7 runs \u00b7 62k new \u00b7 n/a cached \u00b7 6k median fresh \u00b7 command counts absent"
+        ]
+      },
+      {
+        "day": {
+          "runs": 0,
+          "fresh": 0,
+          "out": 0,
+          "new": 0,
+          "hit": null,
+          "median_fresh": null,
+          "new_per_run": 0,
+          "commands_known": 0
+        },
+        "week": {
+          "runs": 3,
+          "fresh": 0,
+          "out": 0,
+          "new": 0,
+          "hit": null,
+          "median_fresh": null,
+          "new_per_run": 0.0,
+          "commands_known": 0
+        },
+        "level": 0,
+        "reason": "Grok cache: 0 new \u00b7 n/a cached; resume the workstream",
+        "pair": "0 new \u00b7 n/a cached",
+        "harness": "grok",
+        "models": [
+          {
+            "model": "grok",
+            "day": {
+              "runs": 0,
+              "fresh": 0,
+              "out": 0,
+              "new": 0,
+              "hit": null,
+              "median_fresh": null,
+              "new_per_run": 0,
+              "commands_known": 0
+            },
+            "week": {
+              "runs": 3,
+              "fresh": 0,
+              "out": 0,
+              "new": 0,
+              "hit": null,
+              "median_fresh": null,
+              "new_per_run": 0.0,
+              "commands_known": 0
+            },
+            "level": 0,
+            "reason": "Grok cache: 0 new \u00b7 n/a cached; resume the workstream",
+            "pair": "0 new \u00b7 n/a cached"
+          }
+        ],
+        "flags": [],
+        "detail": [
+          "24h: 0 runs \u00b7 0 new \u00b7 n/a cached \u00b7 n/a median fresh \u00b7 command counts absent",
+          "7d: 3 runs \u00b7 0 new \u00b7 n/a cached \u00b7 n/a median fresh \u00b7 command counts absent"
+        ]
+      },
+      {
+        "day": {
+          "runs": 0,
+          "fresh": 0,
+          "out": 0,
+          "new": 0,
+          "hit": null,
+          "median_fresh": null,
+          "new_per_run": 0,
+          "commands_known": 0
+        },
+        "week": {
+          "runs": 1,
+          "fresh": 4074,
+          "out": 992,
+          "new": 5066,
+          "hit": null,
+          "median_fresh": 4074,
+          "new_per_run": 5066.0,
+          "commands_known": 0
+        },
+        "level": 0,
+        "reason": "Pi cache: 0 new \u00b7 n/a cached; resume the workstream",
+        "pair": "0 new \u00b7 n/a cached",
+        "harness": "pi",
+        "models": [
+          {
+            "model": "qwen",
+            "day": {
+              "runs": 0,
+              "fresh": 0,
+              "out": 0,
+              "new": 0,
+              "hit": null,
+              "median_fresh": null,
+              "new_per_run": 0,
+              "commands_known": 0
+            },
+            "week": {
+              "runs": 1,
+              "fresh": 4074,
+              "out": 992,
+              "new": 5066,
+              "hit": null,
+              "median_fresh": 4074,
+              "new_per_run": 5066.0,
+              "commands_known": 0
+            },
+            "level": 0,
+            "reason": "Qwen cache: 0 new \u00b7 n/a cached; resume the workstream",
+            "pair": "0 new \u00b7 n/a cached"
+          }
+        ],
+        "flags": [],
+        "detail": [
+          "24h: 0 runs \u00b7 0 new \u00b7 n/a cached \u00b7 n/a median fresh \u00b7 command counts absent",
+          "7d: 1 runs \u00b7 5k new \u00b7 n/a cached \u00b7 4k median fresh \u00b7 command counts absent"
+        ]
+      }
+    ],
+    "new": 2073505,
+    "hit": 97.45948711761514,
+    "new_per_run": 57894.69565217391,
+    "note": "Failure % uses recorded commands. Standing cost: cold starts pay setup input; trim AGENTS.md and tool descriptions."
+  },
+  "activity": {
+    "start": 1797639681.064637,
+    "end": 1797726081.064637,
+    "lanes": [
+      {
+        "harness": "codex",
+        "session_ids": [
+          "fc22958d5f964105ba87272fabf5a660",
+          "cba38611fd964838b190c2109a3716f6",
+          "d87822c41a8845ac9ff8037d96063713",
+          "bf86bcdd87404f4c8b0183b0b794cab2",
+          "efc847669c8d4f9e8edbd8730cd389fa",
+          "dbd066eff7f741e39850ab395bde24f2",
+          "7710a551f28d45ae8ac7dd174a76a9a0",
+          "61d69558327445afb0491122fe8424e6",
+          "b84d3d4fd2874956bacb82414b6bcda7",
+          "8756467835ac4324a33004f79dcae06d",
+          "e5833cb329af4d6d9970ad832891653e",
+          "b86b109e3c2d4620ac3bc037eed83720",
+          "9c27f2c1a3c045b180691192e8b98eee",
+          "9880e021634742b0bc7d2a9ccfff5e81",
+          "6ca5b5a86fc747c98973fbffaea7b133",
+          "0cdfcfc88be44e608c68c8bb43c91e45",
+          "72add8364d3e49f78d9432b253e22b32",
+          "1c2244916e3148e7a5f4846a92e70305",
+          "00d25ba0ff1a4de5be1cdaf1c84ebebf"
+        ],
+        "text": "Codex \u00b7 19 runs"
+      },
+      {
+        "harness": "claude",
+        "session_ids": [
+          "d7134f2c9eb84138b4a74c5bb911a1f6",
+          "5d3d222007a34ce08ca1467dd7cc01d6",
+          "e3ce791042ba485ea4a44a79704319ee",
+          "f9ace07d1d00488d9a210f87e39de73e",
+          "5378438175dd4379adfbf4d09dbe7171"
+        ],
+        "text": "Claude \u00b7 5 runs"
+      },
+      {
+        "harness": "glm",
+        "session_ids": [
+          "66e42e2fdbdc44a292b96dd629ef80b0",
+          "ffacaa23025c467681dbbc9ef933ef75",
+          "ed2a91e1865a428e952bd6ce9a62b2f4",
+          "16d94d78c96e408883029bd3a2358b2c",
+          "977f5decbd054e358bbc535c243044ef"
+        ],
+        "text": "Glm \u00b7 5 runs"
+      }
+    ]
+  }
 }

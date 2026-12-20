@@ -21,6 +21,8 @@ MODELS = {
 
 CAPACITY_NAMES = {"codex": "Codex", "claude": "Claude", "glm": "GLM", "grok": "Grok", "deepseek": "DeepSeek"}
 CAPACITY_SOURCES = {"zai": "glm"}
+PANE_LANES = ("codex", "claude", "glm", "grok")
+PREMIUM_MODELS = {"codex": {"sol", "astra"}, "claude": {"sonnet", "fable"}}
 SESSION_LIMITS = {"claude": {"five_hour": 300, "seven_day": 10080}}
 
 TIERS = {

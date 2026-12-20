@@ -7,7 +7,7 @@ test('flat fixture on both surfaces, new owner, reversible Earlier, reason detai
   mock.clock(on)
   on('session.id', () => ({ value: 'brand-new-session' }))
   on('state.get', { key: 'feed' }, () => ({
-    value: { value: { shape: 'feed-9', value: { snapshot: fixture, error: false, tick: 0 } }, version: 1 }
+    value: { value: { shape: 'feed-10', value: { snapshot: fixture, error: false, tick: 0 } }, version: 1 }
   }))
   for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface,
@@ -50,12 +50,24 @@ test('flat fixture on both surfaces, new owner, reversible Earlier, reason detai
     for (const drawing of await ui.findAll({ type: 'Svg' })) {
       expect(Number(drawing.props.width)).toBeLessThanOrEqual(680)
       expect(Number(drawing.props.height)).toBeLessThanOrEqual(290)
-      expect(drawing.props.isInteractive).not.toBe(true)
+      expect(drawing.props.isInteractive === true).toBe(String(drawing.props.alt).startsWith('Activity ·'))
     }
     await ui.press({ key: `close:${result.session_id}` })
-    await ui.press({ key: 'tab:Timeline' })
-    expect((await ui.find({ type: 'Text', text: 'Timeline' }))?.props.weight).toBe('semibold')
-    await ui.press({ key: 'tab:Sessions' })
+    expect(buttons.some((b) => String(b.key).startsWith('tab:'))).toBe(false)
+    const codex = fixture.spend.harnesses.find((p) => p.harness === 'codex')!
+    await ui.press({ key: 'lane:codex' })
+    expect(await ui.find({ type: 'Text', text: codex.detail[0] })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: codex.flags[0].text })).toBeDefined()
+    await ui.press({ key: 'lane:codex' })
+    expect(await ui.find({ type: 'Text', text: codex.detail[0] })).toBeUndefined()
+    if (surface === 'terminal') {
+      const lines = (await ui.findAll({ type: 'Button' })).filter((b) => String(b.key).startsWith('lane:'))
+      expect(lines.length).toBe(fixture.activity.lanes.length)
+      expect(lines.every((b) => b.text.includes('new') && b.text.includes('cached'))).toBe(true)
+    } else {
+      expect((await ui.findAll({ type: 'Svg' })).filter((s) => s.props.isInteractive).length).toBe(1)
+      expect(buttons.every((b) => !b.children.some((c) => c.type === 'Svg' && c.props.isInteractive))).toBe(true)
+    }
     await ui.unmount()
   }
 })
@@ -109,7 +121,7 @@ test('poll passes persisted visit and acknowledgement; failure is blind and free
   await ui.unmount()
 })
 
-test('stale snapshots are blind and a section exception leaves the verdict and tabs', async ($, on) => {
+test('stale snapshots are blind and a section exception leaves the verdict and licences', async ($, on) => {
   mock.store(on)
   mock.clock(on)
   on('session.id', () => ({ value: 'fresh' }))
@@ -119,13 +131,14 @@ test('stale snapshots are blind and a section exception leaves the verdict and t
   }))
   const broken = { ...fixture, rows: [{ ...fixture.rows[0], alert: null }] } as unknown as Snapshot
   on('state.get', { key: 'feed' }, () => ({
-    value: { value: { shape: 'feed-9', value: { snapshot: broken, error: false, tick: 0 } }, version: 1 }
+    value: { value: { shape: 'feed-10', value: { snapshot: broken, error: false, tick: 0 } }, version: 1 }
   }))
   const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface: 'desktop',
     props: { title: 'Delegate', isFocused: true, bodyColumns: 80, placement: 'dock',
       scroll: { offset: 0, bodyRows: 20 }, view: {} } })
   expect(await ui.find({ type: 'Text', text: '🔴 Codex runs dry before reset' })).toBeDefined()
-  expect(await ui.find({ key: 'tab:Timeline' })).toBeDefined()
+  expect(await ui.find({ key: 'licence:codex' })).toBeDefined()
+  expect(await ui.find({ key: 'tab:Timeline' })).toBeUndefined()
   await ui.unmount()
   frame = 16
   const stale = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface: 'desktop',
@@ -156,4 +169,25 @@ test('a new visit uses the last render after 30 minutes away; a first failed ref
   expect(await ui.find({ type: 'Text', text: /⚪ No fresh data · as of/ })).toBeDefined()
   await clock.advance(3000)
   await ui.unmount()
+})
+
+
+test('empty activity is one dim line on both surfaces with no ghost bars or axis', async ($, on) => {
+  mock.store(on)
+  mock.clock(on)
+  on('session.id', () => ({ value: 'fresh' }))
+  const empty = { ...fixture, activity: { ...fixture.activity, lanes: [] } }
+  on('state.get', { key: 'feed' }, () => ({
+    value: { value: { shape: 'feed-10', value: { snapshot: empty, error: false, tick: 0 } }, version: 1 }
+  }))
+  for (const surface of ['desktop', 'terminal'] as const) {
+    const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface,
+      props: { title: 'Delegate', isFocused: true, bodyColumns: 80, placement: 'dock',
+        scroll: { offset: 0, bodyRows: 20 }, view: {} } })
+    const line = await ui.find({ type: 'Text', text: /^No runs since / })
+    expect(line?.props.dimColor).toBe(true)
+    expect((await ui.findAll({ type: 'Svg' })).some((s) => s.props.isInteractive)).toBe(false)
+    expect((await ui.findAll({ type: 'Button' })).some((b) => String(b.key).startsWith('lane:'))).toBe(false)
+    await ui.unmount()
+  }
 })
