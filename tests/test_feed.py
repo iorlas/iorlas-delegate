@@ -20,6 +20,7 @@ from delegate.console import activity_summary
 from delegate.process import invoke
 from delegate.records import Reading, Record, Window
 from delegate.registry import Registry
+from delegate.spend import Metrics, cache_level, metrics, warm_sibling
 
 
 class Feed(unittest.TestCase):
@@ -98,7 +99,10 @@ print(json.dumps({'seconds': seconds, 'rows': len(snapshot['rows'])}))
         text = out.getvalue()
         snap = json.loads(text)
         self.assertEqual(text.count("\n"), 1)
-        self.assertEqual(set(snap), {"type", "seq", "now", "rows", "limits", "licences", "corrupt", "verdict", "blind", "expires_at"})
+        self.assertEqual(
+            set(snap),
+            {"type", "seq", "now", "rows", "limits", "licences", "corrupt", "verdict", "blind", "expires_at", "spend", "activity"},
+        )
         self.assertEqual(snap["limits"], [])
         self.assertEqual(snap["corrupt"], [{"session_id": name, "error": "invalid_record"} for name in ("broken", "invalid")])
         self.assertEqual({r["session_id"] for r in snap["rows"]}, {f"s{n:03}" for n in range(560)})
@@ -586,3 +590,155 @@ class Verdict(unittest.TestCase):
         with patch.object(feed, "snapshot", return_value=result) as snapshot, patch("sys.stdout", new_callable=io.StringIO):
             self.assertEqual(main(["feed", "snapshot", "--since", "123", "--ack", "a,b"]), 0)
         snapshot.assert_called_once_with(123, frozenset({"a", "b"}), [])
+
+    def test_spend_fixture_exact_observed_sums(self):
+        s = json.loads(json.dumps(feed.spend(self.fixture["rows"], self.now)))
+        day, week = s["day"], s["week"]
+        # Hand sums: 1,772,274 + 301,231; eligible cached/input = 65,802,064 / 67,517,351.
+        self.assertEqual((day["runs"], day["fresh"], day["out"], day["new"]), (29, 1772274, 301231, 2073505))
+        self.assertAlmostEqual(day["hit"], 100 * 65802064 / 67517351)
+        self.assertEqual((week["runs"], week["fresh"], week["out"], week["new"]), (69, 3402566, 592168, 3994734))
+        self.assertAlmostEqual(week["hit"], 100 * 90078507 / 93172367)
+        self.assertEqual(s["new_per_run"], 3994734 / 69)
+        self.assertNotIn("failure_pct", day)
+        codex = next(lane for lane in s["harnesses"] if lane["harness"] == "codex")
+        self.assertEqual(codex["week"]["median_fresh"], 55861)
+        self.assertEqual(codex["level"], 0)
+        self.assertTrue(any(f["kind"] == "heavy_read" for f in codex["flags"]))
+        glm = next(lane for lane in s["harnesses"] if lane["harness"] == "glm")
+        self.assertIsNone(glm["week"]["hit"])
+        self.assertEqual(glm["level"], 0)
+
+    def test_spend_clamps_fresh_and_hit_exempts_small_runs_and_window_edges(self):
+        rows = [
+            self.row(tokens={"in": 100, "cached": 200, "out": 3}),
+            self.row(tokens={"in": 199999, "cached": 0, "out": 0}),
+            self.row(tokens={"in": 200000, "cached": 180000, "out": 0}, created_at=self.now - 86400),
+            self.row(tokens={"in": 1000, "out": 1}, created_at=self.now - 604800),
+            self.row(tokens={"in": 1000000, "out": 0}, created_at=self.now - 604801),
+        ]
+        s = json.loads(json.dumps(feed.spend(rows, self.now)))
+        self.assertEqual(s["day"]["fresh"], 219999)
+        self.assertEqual(s["day"]["new"], 220002)
+        self.assertEqual(s["hit"], 90)
+        self.assertEqual((s["day"]["runs"], s["week"]["runs"]), (3, 4))
+        self.assertEqual(json.loads(json.dumps(feed.spend([], self.now)))["day"]["hit"], None)
+
+    def test_waste_each_rule_and_owner_action(self):
+        def case(**changes: object):
+            return self.row(harness="codex", model="gpt-6.1-sol", actual_model="gpt-6.1-sol", **changes)
+
+        base = [case(session_id=f"base{i}", tokens={"in": 10000, "cached": 0, "out": 2000}, created_at=self.now - 90000) for i in range(5)]
+        examples = {
+            "micro": [case(session_id=f"micro{i}", tokens={"in": 1000, "out": 999}) for i in range(3)],
+            "heavy_read": [case(session_id="heavy", tokens={"in": 150001, "out": 0})],
+            "cache_break": [case(session_id="break", tokens={"in": 1000000, "cached": 849999, "out": 0})],
+            "command_failure": [case(session_id="tax", tokens={"in": 0}, commands={"total": 4, "failed": 1})],
+            "cold_start": [
+                case(session_id="sibling", title="warm stream", ended_at=self.now - 200),
+                case(session_id="cold", title="warm stream", tokens={"in": 60001, "out": 0}),
+            ],
+        }
+        for kind, rows in examples.items():
+            with self.subTest(kind=kind):
+                s = json.loads(json.dumps(feed.spend(base + rows, self.now)))
+                flags = s["harnesses"][0]["flags"]
+                flag = next(f for f in flags if f["kind"] == kind)
+                self.assertEqual(flag["harness"], "codex")
+                self.assertTrue(flag["session_ids"])
+                self.assertTrue(any(action in flag["text"] for action in ("batch", "resume", "fix", "brief")))
+                if kind == "cold_start":
+                    self.assertIn("title heuristic", flag["text"])
+        rows = [case(session_id=f"tax{i}", tokens={"in": 0}, commands={"total": 20, "failed": 3}) for i in range(3)]
+        s = json.loads(json.dumps(feed.spend(rows, self.now)))
+        self.assertEqual(s["day"]["failure_pct"], 15)
+        self.assertEqual(s["harnesses"][0]["flags"][0]["kind"], "command_failure")
+        self.assertEqual(s["level"], 1)
+        for alias in ("sol", "astra", "sonnet", "fable", "haiku"):
+            harness = "codex" if alias in ("sol", "astra") else "claude"
+            rows = [
+                self.row(session_id=str(i), harness=harness, model=alias, actual_model=alias, tokens={"in": 0, "out": 0}) for i in range(3)
+            ]
+            flags = json.loads(json.dumps(feed.spend(rows, self.now)))["harnesses"][0]["flags"]
+            self.assertEqual(any(f["kind"] == "micro" for f in flags), alias != "haiku")
+
+    def test_warm_sibling_title_heuristic_boundaries(self):
+
+        r = self.row(title="pane strip spend", parent_id="parent")
+        for title, parent, gap, expected in [
+            ("pane strip spend", "other", 3599, True),
+            ("pane strip spend", "parent", 3600, False),
+            ("pane strip spend tests", "parent", 20, True),
+            ("pane strip spend tests", "other", 20, False),
+            ("unrelated", "parent", 20, False),
+            ("pane strip spend", "parent", -1, False),
+        ]:
+            sibling = self.row(title=title, parent_id=parent, ended_at=self.now - gap)
+            self.assertEqual(warm_sibling(r, [sibling], self.now), expected)
+
+    def test_cache_verdict_exact_boundaries_and_model_families(self):
+
+        base = metrics([])
+        for hit, ratio, failure, peak, expected in [
+            (90, 1.5, 0, 400000, 0),
+            (89.99, 1, 0, 0, 1),
+            (80, 1, 0, 0, 1),
+            (79.99, 1, 0, 0, 2),
+            (95, 1.50001, 0, 0, 1),
+            (95, 2.5, 0, 0, 1),
+            (95, 2.50001, 0, 0, 2),
+            (95, 1, 15, 0, 1),
+            (95, 1, 14.99, 0, 0),
+            (95, 1, 0, 400001, 2),
+            (None, 1, 0, 0, 0),
+        ]:
+            d = {**base, "hit": hit, "new_per_run": ratio * 100, "failure_pct": failure}
+            self.assertEqual(cache_level(cast(Metrics, d), {**base, "new_per_run": 100}, peak), expected)
+        rows = [self.row(session_id="read", actual_model="sonnet", tokens={"in": 1000000, "cached": 590000, "out": 1})]
+        result = json.loads(json.dumps(feed.project(rows, [], self.now)))
+        self.assertEqual(result["verdict"]["level"], "problem")
+        self.assertIn("heavy read", result["verdict"]["reasons"][0]["text"])
+        self.assertLessEqual(len(result["verdict"]["reasons"]), 3)
+        rows += [self.row(session_id="haiku", actual_model="haiku", tokens={"in": 3000000, "cached": 3000000})]
+        lane = json.loads(json.dumps(feed.spend(rows, self.now)))["harnesses"][0]
+        self.assertEqual(len(lane["models"]), 2)
+        self.assertEqual(lane["level"], 2)
+
+    def test_activity_window_overlap_all_states_and_collapsed_lanes(self):
+        rows = [
+            self.row(session_id=state, harness=harness, state=state, started_at=None, ended_at=None)
+            for state, harness in [
+                ("queued", "codex"),
+                ("launching", "claude"),
+                ("verifying", "zai"),
+                ("running", "grok"),
+                ("done", "deepseek"),
+                ("done", "pi"),
+            ]
+        ]
+        rows += [self.row(session_id="old", ended_at=self.now - 86401, started_at=self.now - 90000)]
+        for since, seconds in [(self.now, 21600), (self.now - 40000, 40000), (self.now - 90000, 86400)]:
+            a = json.loads(json.dumps(feed.activity_strip(rows, self.now, since)))
+            self.assertEqual((a["start"], a["end"]), (self.now - seconds, self.now))
+            self.assertEqual([lane["harness"] for lane in a["lanes"]], ["codex", "claude", "glm", "grok", "other"])
+            self.assertEqual(sum(len(lane["session_ids"]) for lane in a["lanes"]), 6)
+        self.assertEqual(feed.activity_strip(rows[-1:], self.now, self.now)["lanes"], [])
+
+    def test_persisted_command_counts_are_numeric_only_and_absent_is_omitted(self):
+        raw = session_record(
+            session_id="counted",
+            parent_id="owner",
+            state="done",
+            created_at=self.now - 60,
+            tokens={"in": 100, "cached": 0, "out": 10},
+            summary={"res": {"commands": {"total": 20, "failed": 3, "private": "synthetic-private"}}},
+        )
+        r = feed.row(raw, self.now)
+        self.assertEqual(r["commands"], {"total": 20, "failed": 3})
+        self.assertNotIn("synthetic-private", json.dumps(r))
+        s = json.loads(json.dumps(feed.spend([r], self.now)))
+        self.assertEqual(s["day"]["failure_pct"], 15)
+        self.assertEqual(s["level"], 1)
+        for counts in [None, dict[str, int](), {"total": 20}, {"total": -1, "failed": 3}, {"total": "20", "failed": 3}]:
+            raw["result"]["summary"] = {"res": {"commands": counts}}
+            self.assertNotIn("commands", feed.row(raw, self.now))

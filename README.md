@@ -298,8 +298,19 @@ Click a desktop pill for all its windows and ages; hover for the full source/win
 After four pills, additional healthy sources collapse to “+N ok”; alerts always remain visible.
 Claude's native session usage supplies 5h and weekly windows during the existing refresh, with no configuration or extra timer.
 An empty native rateLimits array adds no reading. Gateway spend limits are ignored.
-Desktop retains the Sessions / Timeline tabs.
-Timeline shows up to eight observed intervals; the terminal uses text intervals.
+The pane has four blocks: verdict, licences line, activity strip, sessions list. There are no tabs.
+Activity uses a fixed since-last-visit window clamped to 6–24 hours, with at most five harness lanes
+(Codex, Claude, GLM, Grok, other). Bars are at least three pixels; active states extend and pulse to now.
+An empty window says “No runs since …”. Hover a bar for title, duration and new tokens; click its lane label for spend and waste.
+The terminal shows one text line per lane. Spend uses rolling 24-hour and seven-day windows, assigned by run creation time.
+Fresh input is max(0, input − cached); new is fresh + output. Hit is cached/input, weighted only over runs with input ≥200k;
+small runs show n/a. The strip's pair is 24-hour new and hit, coloured by cache waste against the seven-day new-per-run baseline.
+Lane details show both windows, model families, median fresh per run and command failure percentage where counts exist.
+Missing command counts are stated and omitted; percentages use observed commands, never the capped problem strings.
+Waste flags name an owner action: batch premium micro-runs, resume warm siblings (a title heuristic), fix failing commands,
+name files for heavy reads, or check cache-prefix breaks. Standing cost is a note, not an alert.
+Cache waste joins verdict reasons, still capped at three: hit <80%, >2.5× usual new/run, or >400k fresh in one run is red;
+hit <90%, >1.5× usual, or ≥15% commands failed is amber. Unknown hit stays neutral unless another waste rule applies.
 It refreshes every three seconds. A failed refresh or a snapshot older than 15 seconds shows “No fresh data · as of …”
 and freezes local elapsed text. A section rendering failure leaves the other sections usable.
 Arrow keys scroll. Close details by clicking again or using Close details; Esc also works in the terminal.

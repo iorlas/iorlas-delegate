@@ -11,8 +11,8 @@ import {
   licenceColor,
   licenceSvg,
   dimensions,
-  timeline,
-  timelineRows,
+  strip,
+  spendColor,
   ownerName,
   rowDetail,
   modelName
@@ -21,12 +21,12 @@ import {
 const PANE = 'delegate'
 // Shape is the persisted value contract: mismatches read the initial value, never migrate old snapshots or view state.
 const feed = atom({ plugin: 'iorlas-delegate', key: 'feed' } as const, { snapshot: null, error: false, tick: 0 } as Feed, {
-  shape: 'feed-9'
+  shape: 'feed-10'
 })
 const view = atom({ plugin: 'iorlas-delegate', key: 'view' } as const, {
-  earlier: false, selected: null, licence: null, tab: 'Sessions'
+  earlier: false, selected: null, licence: null, lane: null
 } as View, {
-  shape: 'view-5'
+  shape: 'view-6'
 })
 const tick = atom({ plugin: 'iorlas-delegate', key: 'tick' } as const, 0)
 const sections = ['Needs you', 'Working', 'Since you left', 'Earlier'] as const
@@ -69,7 +69,8 @@ export const register: Register = (on) => {
         const snapshot = JSON.parse(result.stdout)
         if (
           snapshot.type !== 'snapshot' || !Array.isArray(snapshot.rows) ||
-          !Array.isArray(snapshot.limits) || !Array.isArray(snapshot.licences) || !snapshot.verdict || !snapshot.blind
+          !Array.isArray(snapshot.limits) || !Array.isArray(snapshot.licences) ||
+          !snapshot.verdict || !snapshot.blind || !snapshot.spend || !snapshot.activity
         )
           throw Error('invalid snapshot')
         if (current === generation) {
@@ -112,8 +113,8 @@ export const register: Register = (on) => {
   })
   on('ui.key', { component: 'Pane', requestId: PANE, key: 'escape' }, async ($, e, next) => {
     const state = await read($, view)
-    if (!state.selected && !state.licence) return next(e)
-    await update($, view, (old) => ({ ...old, selected: null, licence: null }))
+    if (!state.selected && !state.licence && !state.lane) return next(e)
+    await update($, view, (old) => ({ ...old, selected: null, licence: null, lane: null }))
     return {}
   })
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
@@ -144,7 +145,7 @@ export const register: Register = (on) => {
         }
       }
       await update($, view, (old) => ({ ...old, selected: old.selected === id ? null : id,
-        earlier: old.earlier || row?.section === 'Earlier', tab: 'Sessions' }))
+        earlier: old.earlier || row?.section === 'Earlier', lane: null }))
       await refresh?.()
     }
     const renderRow = (r: Row) => {
@@ -253,28 +254,36 @@ export const register: Register = (on) => {
         return null
       }
     }
-    const renderTimeline = () => {
+    const renderActivity = () => {
       try {
-        const items = timelineRows(rows)
-        const source = timeline(rows, now)
-        return (
-          <Box flexDirection="column">
-            {e.surface === 'desktop'
-              ? (() => {
-                  const { Svg } = $.ui.resolve(e)
-                  return <Svg source={source} alt="Session timeline · up to 8 lanes" {...dimensions(source)} isInteractive />
-                })()
-              : items.slice(0, 8).map((r) => (
-                  <Text>
-                    {appearance(r).glyph} {r.title || r.session_id.slice(0, 8)} · {timestamp(r.started_at)} →{' '}
-                    {r.state === 'running' ? 'now' : timestamp(r.ended_at)}
-                  </Text>
-                ))}
-            {items.length > 8 && <Text dimColor>+{items.length - 8} more sessions · see Sessions</Text>}
-            {items.length < rows.length && <Text dimColor>{rows.length - items.length} sessions without observed start/end omitted</Text>}
-            {!items.length && <Text dimColor>No observed intervals yet.</Text>}
-          </Box>
-        )
+        if (!snap) return null
+        const { activity, spend } = snap
+        if (!activity.lanes.length) return <Text dimColor>No runs since {relative(activity.start, activity.end)}</Text>
+        const lanes = spend.harnesses.filter((p) => state.lane === 'other'
+          ? !['codex', 'claude', 'glm', 'grok'].includes(p.harness) : p.harness === state.lane)
+        const label = (lane: typeof activity.lanes[number]) => {
+          const p = spend.harnesses.find((p) => p.harness === lane.harness)
+          return <Button key={`lane:${lane.harness}`} plain
+            onPress={() => update($, view, (old) => ({ ...old, lane: old.lane === lane.harness ? null : lane.harness }))}>
+            <Text color={p ? spendColor(p) : 'muted'}>
+              {e.surface === 'desktop' ? lane.harness : lane.text + (p ? ` · ${p.pair}` : '')}
+            </Text>
+          </Button>
+        }
+        const { Svg } = $.ui.resolve(e)
+        const source = strip(rows, activity, spend, now)
+        return <Box flexDirection="column">
+          {e.surface === 'desktop' ? <Box flexDirection="row">
+            <Box flexDirection="column" width={10}><Text dimColor>Activity</Text>{activity.lanes.map(label)}</Box>
+            <Svg source={source} alt={`Activity · ${spend.pair}`} {...dimensions(source)} isInteractive />
+          </Box> : activity.lanes.map(label)}
+          {lanes.map((p) => <Box flexDirection="column">
+            <Text color={spendColor(p)}>{p.harness}</Text>
+            {p.detail.map((line) => <Text color={spendColor(p)} tabular>{line}</Text>)}
+            {p.flags.map((flag) => <Text color="warning">{flag.text}</Text>)}
+            <Text dimColor>{spend.note}</Text>
+          </Box>)}
+        </Box>
       } catch {
         return null
       }
@@ -298,16 +307,8 @@ export const register: Register = (on) => {
       <Box flexDirection="column" gap={1}>
         {renderVerdict()}
         {renderLicences()}
-        <Box flexDirection="row" gap={1}>
-          {(['Sessions', 'Timeline'] as const).map((tab) => (
-            <Button key={`tab:${tab}`} onPress={() => update($, view, (old) => ({ ...old, tab }))}>
-              <Text weight={state.tab === tab ? 'semibold' : 'regular'} color={state.tab === tab ? 'claude' : undefined}>
-                {tab}
-              </Text>
-            </Button>
-          ))}
-        </Box>
-        {state.tab === 'Timeline' ? renderTimeline() : renderSessions()}
+        {renderActivity()}
+        {renderSessions()}
       </Box>
     )
   })

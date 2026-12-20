@@ -21,11 +21,23 @@ export type Licence = {
 }
 export type Verdict = { level: 'blind' | 'problem' | 'watch' | 'working' | 'clear'; headline: string;
   reasons: { text: string; session_id: string | null }[] }
+export type Metrics = {
+  runs: number; fresh: number; out: number; new: number; hit: number | null; median_fresh: number | null
+  new_per_run: number; failure_pct?: number; commands_known: number
+}
+export type HarnessSpend = {
+  harness: string; day: Metrics; week: Metrics; level: number; pair: string; detail: string[]
+  models: { model: string; day: Metrics; week: Metrics; level: number }[]
+  flags: { kind: string; harness: string; text: string; session_ids: string[] }[]
+}
+export type Spend = { day: Metrics; week: Metrics; new: number; hit: number | null; new_per_run: number
+  level: number; pair: string; note: string; harnesses: HarnessSpend[] }
+export type Activity = { start: number; end: number; lanes: { harness: string; session_ids: string[]; text: string }[] }
 export type Snapshot = { type: 'snapshot'; now: number; rows: Row[]; limits: Limit[]; licences: Licence[]; corrupt: unknown[];
-  verdict: Verdict; blind: Verdict; expires_at: number }
+  spend: Spend; activity: Activity; verdict: Verdict; blind: Verdict; expires_at: number }
 export type Feed = { snapshot: Snapshot | null; error: boolean; tick: number }
 export type View = {
-  earlier: boolean; selected: string | null; licence: string | null; tab: 'Sessions' | 'Timeline' }
+  earlier: boolean; selected: string | null; licence: string | null; lane: string | null }
 declare module 'claude-code' {
   interface PluginState { 'iorlas-delegate': { feed: Shaped<Feed>; view: Shaped<View>; tick: Shaped<number> } }
 }

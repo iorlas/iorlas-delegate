@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.174.0 - 2026-12-20
+
+- Delegate pane slice 4 (Fable review): activity strip, spend metrics and waste flags, tabs removed
+
 ## 0.173.0 - 2026-12-20
 
 - Delegate pane slice 3 (Fable review): licences line, Claude limits from the mod API, start-failure streaks

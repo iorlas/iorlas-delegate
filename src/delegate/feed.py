@@ -10,6 +10,7 @@ from . import catalog, console, quota
 from .evidence import verification_text
 from .records import ActivitySummary, Reading, Record, Session, wire_session
 from .registry import Registry, owner_label
+from .spend import spend
 from .stuck import is_stuck
 from .task_status import clean, resumable
 from .usage import cost
@@ -27,6 +28,7 @@ def row(raw: Session, now: float) -> Record:
     issues = state == "done" and bool(problems or "rejected" in verification)
     live = raw["liveness"]
     activity = live_activity(raw) if state == "running" else {}
+    counts = raw["result"].get("summary", {}).get("res", {}).get("commands")
     stuck = is_stuck(raw, now)
     tokens = {key: raw["usage"].get("tokens", {}).get(key) for key in ("in", "cached", "out", "reasoning")}
     fresh = None if tokens["in"] is None else max(0, tokens["in"] - (tokens["cached"] or 0))
@@ -42,6 +44,11 @@ def row(raw: Session, now: float) -> Record:
         "stuck": stuck,
         "attempts": len(raw["result"].get("attempts", [])),
         **activity,
+        **(
+            {"commands": {k: counts[k] for k in ("total", "failed")}}
+            if isinstance(counts, dict) and all(type(counts.get(k)) is int and cast(int, counts[k]) >= 0 for k in ("total", "failed"))
+            else {}
+        ),
         "resumable": resumable(raw),
         "tokens": {**tokens, "fresh": fresh, "new": None if fresh is None else fresh + (tokens["out"] or 0)},
         "usage_incomplete": raw["usage"].get("accounting", {}).get("usage_incomplete"),
@@ -159,6 +166,7 @@ def project(
         )
     )
     licences = capacity(rows, windows, now)
+    spending = spend(rows, now)
     return {
         "type": "snapshot",
         "seq": 0,
@@ -166,7 +174,9 @@ def project(
         "rows": rows,
         "limits": windows,
         "licences": licences,
-        "verdict": verdict(rows, windows, now, since, bool(corrupt), licences),
+        "spend": spending,
+        "activity": activity_strip(rows, now, since),
+        "verdict": verdict(rows, windows, now, since, bool(corrupt), licences, spending),
         "blind": {"level": "blind", "headline": "No fresh data · as of " + time.strftime("%H:%M", time.localtime(now)), "reasons": []},
         "expires_at": now + 15,
         "corrupt": [{"session_id": key, "error": "invalid_record"} for key in corrupt],
@@ -214,7 +224,9 @@ def alert(r: Record, now: float, ack: frozenset[str]) -> dict[str, str | None]:
     return {"level": ["good", "watch", "problem"][severity], "why": why if severity else None}
 
 
-def verdict(rows: list[Record], windows: list[Record], now: float, since: float, corrupt: bool, licences: list[Record]) -> Record:
+def verdict(
+    rows: list[Record], windows: list[Record], now: float, since: float, corrupt: bool, licences: list[Record], spending: Record
+) -> Record:
     reasons: list[tuple[int, str, str | None]] = []
     for w in sorted(windows, key=lambda w: -cast(float, w["projected_pct"] or w["used_pct"])):
         level = window_level(w)
@@ -246,6 +258,9 @@ def verdict(rows: list[Record], windows: list[Record], now: float, since: float,
                     cast(str, r["session_id"]),
                 )
             )
+    for lane in cast(list[Record], spending["harnesses"]):
+        if lane["level"]:
+            reasons.append((cast(int, lane["level"]), str(lane["reason"]), None))
     reasons.sort(key=lambda reason: -reason[0])
     level, headline = headline_for(rows, reasons, now, since)
     if corrupt:
@@ -369,3 +384,24 @@ def capacity(rows: list[Record], windows: list[Record], now: float) -> list[Reco
             }
         )
     return sorted(found, key=lambda p: (-cast(int, p["level"]), not p["level"] and not p["hollow"], p["source"]))
+
+
+def activity_strip(rows: list[Record], now: float, since: float) -> Record:
+    start = now - min(86400, max(21600, now - since))
+    lanes: dict[str, list[str]] = defaultdict(list)
+    for r in rows:
+        begin = cast(float | None, r["started_at"] or r["created_at"])
+        end = now if active(r) else cast(float | None, r["ended_at"] or r["updated_at"] or begin)
+        if begin is None or end is None or begin > now or end < start:
+            continue
+        source = source_of(r)
+        lanes[source if source in catalog.PANE_LANES else "other"].append(str(r["session_id"]))
+    return {
+        "start": start,
+        "end": now,
+        "lanes": [
+            {"harness": name, "session_ids": lanes[name], "text": f"{name.capitalize()} · {len(lanes[name])} runs"}
+            for name in (*catalog.PANE_LANES, "other")
+            if name in lanes
+        ],
+    }
