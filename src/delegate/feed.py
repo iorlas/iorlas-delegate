@@ -7,9 +7,10 @@ from collections import defaultdict
 from pathlib import Path
 from typing import cast
 
-from . import catalog, console, quota
+from . import catalog, console
 from .evidence import verification_text
-from .records import ActivitySummary, Reading, Record, Session, wire_session
+from .feed_limits import limits
+from .records import ActivitySummary, Record, Session, wire_session
 from .registry import Registry, owner_label
 from .spend import spend
 from .stuck import is_stuck
@@ -29,7 +30,8 @@ def row(raw: Session, now: float) -> Record:
     issues = state == "done" and bool(problems or "rejected" in verification)
     live = raw["liveness"]
     activity = live_activity(raw) if state == "running" else {}
-    counts = raw["result"].get("summary", {}).get("res", {}).get("commands")
+    accounting = raw["usage"].get("accounting", {})
+    counts = {"total": accounting.get("commands"), "failed": accounting.get("commands_failed")}
     stuck = is_stuck(raw, now)
     tokens = {key: raw["usage"].get("tokens", {}).get(key) for key in ("in", "cached", "out", "reasoning")}
     fresh = None if tokens["in"] is None else max(0, tokens["in"] - (tokens["cached"] or 0))
@@ -47,7 +49,8 @@ def row(raw: Session, now: float) -> Record:
         **activity,
         **(
             {"commands": {k: counts[k] for k in ("total", "failed")}}
-            if isinstance(counts, dict) and all(type(counts.get(k)) is int and cast(int, counts[k]) >= 0 for k in ("total", "failed"))
+            if all(type(counts[k]) is int and cast(int, counts[k]) >= 0 for k in counts)
+            and cast(int, counts["failed"]) <= cast(int, counts["total"])
             else {}
         ),
         "resumable": resumable(raw),
@@ -117,43 +120,22 @@ def tail(session: str, n: int = 6) -> list[Record]:
         return []
 
 
-def supplied_limits(values: list[str], now: float) -> dict[str, Reading]:
-    found: dict[str, Reading] = {}
-    for value in values:
-        source, kind, used, reset = value.split(":")
-        minutes = catalog.SESSION_LIMITS.get(source, {}).get(kind)
-        percent, epoch = float(used), float(reset)
-        if minutes is None or not 0 <= percent <= 100 or not math.isfinite(epoch) or epoch <= now:
-            raise ValueError("invalid pane limit")
-        reading = found.setdefault(source, {"at": now, "reached": None, "windows": []})
-        reading["windows"].append({"name": kind, "used": percent, "window_minutes": minutes, "resets_at": epoch})
-    return found
+def session_usage(value: str) -> Record:
+    if not value:
+        return {}
+    context, cost = (float(v) if v else None for v in value.split(":"))
+    if context is not None and (not math.isfinite(context) or not 0 <= context <= 100):
+        raise ValueError("invalid session context")
+    if cost is not None and (not math.isfinite(cost) or cost < 0):
+        raise ValueError("invalid session cost")
+    return {
+        "context_percent": context,
+        "context_color": "error" if (context or 0) >= 85 else "warning" if (context or 0) >= 70 else "muted",
+        "cost_usd": cost,
+    }
 
 
-def limits(now: float, supplied: list[str] | None = None) -> list[Record]:
-    found: list[Record] = []
-    for source, reading in (quota.snapshot() | supplied_limits(supplied or [], now)).items():
-        for window in reading["windows"]:
-            # Floor projection assumes no use since the reading, evaluated at this snapshot.
-            pace = quota.pace(window, now, now) if reading["at"] <= now else "unknown"
-            found.append(
-                {
-                    "name": window["name"],
-                    "used_pct": window["used"],
-                    "window_minutes": window["window_minutes"],
-                    "resets_at": window["resets_at"],
-                    "source": source,
-                    "at": reading["at"],
-                    "pace": pace,
-                    "projected_pct": quota.projected(window, now) if pace in {"healthy", "watch", "will-run-out"} else None,
-                    "fresh": quota.fresh(window, reading["at"], now),
-                    "age": max(0, now - reading["at"]),
-                }
-            )
-    return found
-
-
-def snapshot(since: float | None = None, ack: frozenset[str] = frozenset(), supplied: list[str] | None = None) -> Record:
+def snapshot(since: float | None = None, ack: frozenset[str] = frozenset(), supplied: list[str] | None = None, usage: str = "") -> Record:
     now = time.time()
     registry = Registry()
     records = sorted(registry.list_all(observe=True), key=lambda r: (-(r["liveness"].get("created_at") or 0), r["identity"]["session_id"]))
@@ -163,7 +145,7 @@ def snapshot(since: float | None = None, ack: frozenset[str] = frozenset(), supp
             rows.append(row(raw, now))
         except (ValueError, KeyError, TypeError, AttributeError):
             registry.corrupt[raw["identity"]["session_id"]] = "invalid_record"
-    return project(rows, limits(now, supplied), now, since, ack, sorted(registry.corrupt))
+    return project(rows, limits(now, supplied), now, since, ack, sorted(registry.corrupt), session_usage(usage))
 
 
 def project(
@@ -173,6 +155,7 @@ def project(
     since: float | None = None,
     ack: frozenset[str] = frozenset(),
     corrupt: tuple[str, ...] | list[str] = (),
+    usage: Record | None = None,
 ) -> Record:
     rows, windows = records, limits
     since = now - 86400 if since is None else since
@@ -222,8 +205,9 @@ def project(
     )
     licences = capacity(rows, windows, now)
     spending = spend(rows, now)
-    decision = verdict(rows, windows, now, since, bool(corrupt), licences, spending)
+    decision = verdict(rows, windows, now, since, bool(corrupt), licences, spending, usage or {})
     return {
+        "session_usage": usage or {},
         "default_tab": "Needs you"
         if decision["level"] in {"problem", "watch"} and any(r["section"] == "Needs you" for r in rows)
         else "Live",
@@ -284,9 +268,19 @@ def alert(r: Record, now: float, ack: frozenset[str]) -> dict[str, str | None]:
 
 
 def verdict(
-    rows: list[Record], windows: list[Record], now: float, since: float, corrupt: bool, licences: list[Record], spending: Record
+    rows: list[Record],
+    windows: list[Record],
+    now: float,
+    since: float,
+    corrupt: bool,
+    licences: list[Record],
+    spending: Record,
+    usage: Record,
 ) -> Record:
     reasons: list[tuple[int, str, str | None]] = []
+    if usage.get("context_color") == "error":
+        estimate = f" · ~${usage['cost_usd']:.2f}" if usage.get("cost_usd") is not None else ""
+        reasons.append((1, f"This session context {usage['context_percent']:g}%: compact or hand off{estimate}", None))
     for w in sorted(windows, key=lambda w: -cast(float, w["projected_pct"] or w["used_pct"])):
         level = window_level(w)
         if level:

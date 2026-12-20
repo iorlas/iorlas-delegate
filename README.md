@@ -305,6 +305,9 @@ Stale readings are dim, keeping the floor-projection colour; freshness is 1% of 
 Click a pill for one detail line with every window, projection, reset and reading age.
 After four pills, additional healthy sources collapse to “+N ok”; alerts always remain visible.
 Claude's native session usage supplies 5h and weekly windows during the existing refresh, with no configuration or extra timer.
+Only “🏠 This session” adds context percentage (amber ≥70%, red ≥85%) and estimated session cost, e.g. “ctx 62% · ~$3.40”.
+At ≥85%, one watch reason says “This session context 88%: compact or hand off”, including estimated cost when available.
+Absent fields or a failed usage call add nothing; worker data still refreshes.
 An empty native rateLimits array adds no reading. Gateway spend limits are ignored.
 The pane has four blocks: verdict, licences line, activity strip and tabbed sessions.
 Activity uses a fixed since-last-visit window clamped to 6–24 hours, with at most five harness lanes
@@ -314,7 +317,9 @@ The terminal shows one text line per lane. Spend uses rolling 24-hour and seven-
 Fresh input is max(0, input − cached); new is fresh + output. Hit is cached/input, weighted only over runs with input ≥200k;
 small runs show n/a. The strip's pair is 24-hour new and hit, coloured by cache waste against the seven-day new-per-run baseline.
 Lane details show both windows, model families, median fresh per run and command failure percentage where counts exist.
-Missing command counts are stated and omitted; percentages use observed commands, never the capped problem strings.
+Command counts are saved at finish from the same folded evidence as problems; policy-blocked commands are excluded.
+Old records remain unknown. Missing counts are stated and omitted; percentages use observed commands, never problem strings.
+Command-failure tax flags ≥25% per run or ≥15% over 24 hours; both 24-hour and seven-day ratios use recorded counts.
 Waste flags name an owner action: batch premium micro-runs, resume warm siblings (a title heuristic), fix failing commands,
 name files for heavy reads, or check cache-prefix breaks. Standing cost is a note, not an alert.
 Cache waste joins verdict reasons, still capped at three: hit <80%, >2.5× usual new/run, or >400k fresh in one run is red;
@@ -325,6 +330,7 @@ Arrow keys scroll. Close details by clicking again or pressing Esc.
 Run native pane/formatter tests with `uv run --locked python dev/check_pane.py` (requires Claude Code).
 The installed plugin also provides `/bin/sh /path/to/plugin/launch.sh feed snapshot`: one compact JSON object,
 all retained sessions, no answer bodies. Optional `--since EPOCH` sets the visit boundary;
+`--usage CONTEXT_PCT:COST_USD` supplies current-session figures (empty fields stay unknown);
 `--ack ID,ID` supplies inspected failures; repeated `--limit claude:five_hour:25:RESET_EPOCH` supplies native windows.
 `feed tail --session ID [--n 6]` returns normalized `{at, kind, text}` activity, using the console parser and redaction.
 It reads at most 64 KiB of the log and returns an empty list on failure. The MCP tool list is unchanged.

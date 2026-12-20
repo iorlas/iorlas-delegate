@@ -62,10 +62,10 @@ test('activity strip has a fixed window, bounded minimum bars, escaping and only
     expect(Number(bar[3])).toBeGreaterThanOrEqual(3)
     expect(Number(bar[1]) + Number(bar[3])).toBeLessThanOrEqual(590)
   }
-  expect(spendColor(spend)).toBe('success')
+  expect(spendColor(spend)).toBe('warning')
   expect(spendColor({ ...spend, level: 1 })).toBe('warning')
   expect(spendColor({ ...spend, level: 2 })).toBe('error')
-  expect(spendColor({ ...spend, day: { ...spend.day, hit: null } })).toBe('muted')
+  expect(spendColor({ ...spend, level: 0, day: { ...spend.day, hit: null } })).toBe('muted')
 })
 
 test('activity scale starts at window edge, includes short and active states, and pulses to now', () => {

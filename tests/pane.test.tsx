@@ -9,7 +9,7 @@ test('tabs share grouped rows, compact licences, deduplicated verdict and revers
   on('process.hookEnv', () => ({ value: {} }))
   on('process.run', () => ({ value: { exitCode: 0, stdout: '[]', stderr: '', isStdoutTruncated: false } }))
   on('state.get', { key: 'feed' }, () => ({
-    value: { value: { shape: 'feed-11', value: { snapshot: fixture, error: false, tick: 0 } }, version: 1 }
+    value: { value: { shape: 'feed-12', value: { snapshot: fixture, error: false, tick: 0 } }, version: 1 }
   }))
   for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface,
@@ -69,7 +69,7 @@ test('poll passes persisted visit and acknowledgement; failure is blind and free
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.close', () => ({ value: undefined }))
   on('process.hookEnv', () => ({ value: {} }))
-  on('session.usage', () => ({ value: { rateLimits: [
+  on('session.usage', () => ({ value: { context: { percent: 88 }, cost: { usd: 3.4 }, rateLimits: [
     { kind: 'five_hour', percentUsed: 25, resetsAt: '2026-12-20T12:00:00Z' },
     { kind: 'seven_day', percentUsed: 30, resetsAt: '2026-12-24T12:00:00Z' },
     { kind: 'spend_limit', percentUsed: 0 }
@@ -80,6 +80,8 @@ test('poll passes persisted visit and acknowledgement; failure is blind and free
     started_at: fixture.now - 120, ended_at: null, alert: { level: 'good', why: null }, delivered: true }
   on('process.run', (_, e) => {
     calls++
+    expect(e.argv).toContain('--usage')
+    expect(e.argv).toContain('88:3.4')
     expect(e.argv).toContain('--since')
     expect(e.argv).toContain('--ack')
     expect(e.argv).toContain('inspected')
@@ -117,7 +119,7 @@ test('stale snapshots are blind and a section exception leaves the verdict and l
   }))
   const broken = { ...fixture, rows: [{ ...fixture.rows[0], alert: null }] } as unknown as Snapshot
   on('state.get', { key: 'feed' }, () => ({
-    value: { value: { shape: 'feed-11', value: { snapshot: broken, error: false, tick: 0 } }, version: 1 }
+    value: { value: { shape: 'feed-12', value: { snapshot: broken, error: false, tick: 0 } }, version: 1 }
   }))
   const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface: 'desktop',
     props: { title: 'Delegate', isFocused: true, bodyColumns: 80, placement: 'dock',
@@ -164,7 +166,7 @@ test('empty activity is one dim line on both surfaces with no ghost bars or axis
   on('session.id', () => ({ value: 'fresh' }))
   const empty = { ...fixture, activity: { ...fixture.activity, lanes: [] } }
   on('state.get', { key: 'feed' }, () => ({
-    value: { value: { shape: 'feed-11', value: { snapshot: empty, error: false, tick: 0 } }, version: 1 }
+    value: { value: { shape: 'feed-12', value: { snapshot: empty, error: false, tick: 0 } }, version: 1 }
   }))
   for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface,
@@ -259,6 +261,69 @@ test('unread selection acknowledges through the existing path and follows its ro
   expect((await ui.find({ key: 'tab:Needs you' }))?.text).toBe('Needs you')
   expect(await ui.find({ type: 'Text', text: /│ ✓ Finished/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /fresh .*Esc closes/ })).toBeDefined()
+  await $.session.end({ reason: 'clear', sessionId: 'owner', resume: { id: 'owner' } })
+  await ui.unmount()
+})
+
+
+test('only the current-session header shows context colour and estimated cost on both surfaces', async ($, on) => {
+  mock.store(on)
+  mock.clock(on)
+  on('session.id', () => ({ value: fixture.rows[0].parent_id! }))
+  let usage: Snapshot['session_usage'] = fixture.session_usage as Snapshot['session_usage']
+  on('state.get', { key: 'feed' }, () => ({ value: { value: { shape: 'feed-12',
+    value: { snapshot: { ...fixture, session_usage: usage }, error: false, tick: 0 } }, version: 1 } }))
+  for (const surface of ['desktop', 'terminal'] as const) {
+    for (const [percent, color] of [[62, 'muted'], [70, 'warning'], [85, 'error']] as const) {
+      usage = { context_percent: percent, context_color: color, cost_usd: 3.4 }
+      const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface,
+        props: { title: 'Delegate', isFocused: true, bodyColumns: 80, placement: 'dock',
+          scroll: { offset: 0, bodyRows: 20 }, view: {} } })
+      await ui.press({ key: 'tab:Needs you' })
+      const context = await ui.findAll({ type: 'Text', text: new RegExp(`^ · ctx ${percent}%$`) })
+      expect(context.length).toBe(1)
+      expect(context[0].props.color).toBe(color)
+      const headers = (await ui.findAll({ type: 'Button' })).filter((b) => String(b.key).startsWith('group:'))
+      expect(headers[0].text).toContain(`ctx ${percent}%`)
+      expect(headers[0].text).toContain('~$3.40')
+      expect(headers.slice(1).every((h) => !h.text.includes('ctx') && !h.text.includes('~$'))).toBe(true)
+      await ui.unmount()
+    }
+    usage = {}
+    const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface,
+      props: { title: 'Delegate', isFocused: true, bodyColumns: 80, placement: 'dock',
+        scroll: { offset: 0, bodyRows: 20 }, view: {} } })
+    expect(await ui.find({ type: 'Text', text: / · ctx / })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /~\$/ })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+test('a failed native usage call still refreshes workers and omits session figures', async ($, on) => {
+  mock.store(on)
+  mock.clock(on)
+  on('session.id', () => ({ value: fixture.rows[0].parent_id! }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.end', () => ({ sessionId: 'owner' }))
+  on('command.register', () => ({ value: { command: 'delegate-pane' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.usage', () => { throw Error('usage unavailable') })
+  on('process.hookEnv', () => ({ value: {} }))
+  let calls = 0
+  on('process.run', (_, e) => {
+    calls++
+    expect(e.argv.includes('--usage')).toBe(false)
+    return { value: { exitCode: 0, stdout: JSON.stringify({ ...fixture, session_usage: {} }),
+      stderr: '', isStdoutTruncated: false } }
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface: 'desktop',
+    props: { title: 'Delegate', isFocused: true, bodyColumns: 80, placement: 'dock',
+      scroll: { offset: 0, bodyRows: 20 }, view: {} } })
+  expect(calls).toBe(1)
+  expect(await ui.find({ key: 'tab:Live' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: / · ctx / })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /~\$/ })).toBeUndefined()
   await $.session.end({ reason: 'clear', sessionId: 'owner', resume: { id: 'owner' } })
   await ui.unmount()
 })

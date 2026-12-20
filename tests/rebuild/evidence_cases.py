@@ -17,6 +17,7 @@ from any_agent import events
 from sessions import session_record
 
 from delegate import console, evidence, policy, policy_blocks
+from delegate.feed import row as feed_row
 from delegate.process import invoke
 from delegate.records import Outcome, Session
 from delegate.registry import Record, Registry, Request
@@ -199,6 +200,10 @@ class Evidence(unittest.TestCase):
         self.assertEqual(row["result"]["problems"], result["result"]["problems"])
         self.assertEqual(row["usage"]["tokens"], tokens)
         self.assertEqual(row["result"]["turns"], 4)
+        self.assertEqual((result["usage"]["accounting"]["commands"], result["usage"]["accounting"]["commands_failed"]), (2, 1))
+        self.assertEqual((row["usage"]["accounting"]["commands"], row["usage"]["accounting"]["commands_failed"]), (2, 1))
+
+        self.assertEqual(feed_row(row, 0)["commands"], {"total": 2, "failed": 1})
         self.assertIn(" · 272k fresh + 3.1M cached in / 44k out", describe(row))
         self.assertIn(" · problems: 1 of 2 commands failed; sandbox denial", describe(row))
         self.assertNotIn("problems:", describe(session_record(row, state="running")))
@@ -268,6 +273,8 @@ class Evidence(unittest.TestCase):
                     execute(directory)
                 row = self.registry.status(directory.name)
                 self.assertEqual(row["result"]["problems"], expected)
+                self.assertEqual(row["usage"]["accounting"]["commands"], 1 + int(failed) + int(blocked and not matched))
+                self.assertEqual(row["usage"]["accounting"]["commands_failed"], int(failed) + int(blocked and not matched))
                 self.assertIn(evidence.problems_text(row), describe(row))
                 self.assertIn(evidence.problems_text(row), evidence.result_text(row))
                 receipts = directory / "policy-blocks.jsonl"

@@ -22,6 +22,7 @@ def parser() -> argparse.ArgumentParser:
     pane.add_argument("--n", type=int, default=6, help="tail item count (default: 6)")
     pane.add_argument("--since", type=float, help="previous visit end, Unix seconds (default: last 24h)")
     pane.add_argument("--ack", default="", help="comma-separated inspected session IDs")
+    pane.add_argument("--usage", default="", help="current session context_pct:estimated_cost_usd; empty fields unknown")
     pane.add_argument("--limit", action="append", default=[], help="source:kind:used_pct:reset_epoch")
     for name, (required, properties, description) in VERBS.items():
         child = commands.add_parser(name, help=description, description=description)
@@ -52,7 +53,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 json.dumps(
                     feed.tail(args["session"], args["n"])
                     if args["action"] == "tail"
-                    else feed.snapshot(args["since"], frozenset(args["ack"].split(",")), args["limit"]),
+                    else feed.snapshot(args["since"], frozenset(args["ack"].split(",")), args["limit"], args["usage"]),
                     separators=(",", ":"),
                     allow_nan=False,
                 )

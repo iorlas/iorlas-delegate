@@ -1,5 +1,6 @@
 export type Row = {
   session_id: string; parent_id: string | null; host: string | null; owner_label: string; title: string; state: string
+  commands?: { total: number; failed: number }
   delivered?: boolean; attempts: number; reason: string; current_since?: number | null; stuck: boolean
   last_activity_at?: number | null; waiting_on?: 'model' | 'command' | 'tool' | null; current?: string | null
   alert: { level: 'good' | 'watch' | 'problem'; why: string | null }
@@ -36,6 +37,7 @@ export type Activity = { start: number; end: number; lanes: { harness: string; s
 export type Tab = 'Live' | 'Needs you' | 'Earlier'
 export type Tail = { at: number; kind: string; text: string }
 export type Snapshot = { default_tab: Tab; type: 'snapshot'; now: number; rows: Row[]; limits: Limit[]; licences: Licence[];
+  session_usage?: { context_percent?: number | null; context_color?: 'muted' | 'warning' | 'error'; cost_usd?: number | null };
   corrupt: unknown[];
   spend: Spend; activity: Activity; verdict: Verdict; blind: Verdict; expires_at: number }
 export type Feed = { snapshot: Snapshot | null; error: boolean; tick: number }

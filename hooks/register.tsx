@@ -7,7 +7,7 @@ import { appearance, elapsed, relative, working, licencePills, licenceColor, dim
 const PANE = 'delegate'
 // Shape is the persisted value contract: mismatches read the initial value, never migrate old snapshots or view state.
 const feed = atom({ plugin: 'iorlas-delegate', key: 'feed' } as const, { snapshot: null, error: false, tick: 0 } as Feed, {
-  shape: 'feed-11'
+  shape: 'feed-12'
 })
 const view = atom({ plugin: 'iorlas-delegate', key: 'view' } as const, {
   tab: null, folded: {}, more: false, selected: null, licence: null, lane: null, tail: [], tailSession: null
@@ -53,8 +53,9 @@ export const register: Register = (on) => {
         const seen = ((await $.store.get('pane-ack')) ?? {}) as Record<string, boolean>
         const argv = ['/bin/sh', `${$.plugin.root}/launch.sh`, 'feed', 'snapshot', '--since', String(since),
           '--ack', Object.keys(seen).join(',')]
-        const usage = await $.session.usage()
-        for (const w of usage.rateLimits) {
+        const usage = await $.session.usage().catch(() => null)
+        if (usage) argv.push('--usage', `${usage.context?.percent ?? ''}:${usage.cost?.usd ?? ''}`)
+        for (const w of usage?.rateLimits ?? []) {
           const reset = Date.parse(w.resetsAt ?? '') / 1000
           if (['five_hour', 'seven_day'].includes(w.kind) && Number.isFinite(reset))
             argv.push('--limit', `claude:${w.kind}:${w.percentUsed}:${reset}`)
@@ -233,6 +234,10 @@ export const register: Register = (on) => {
                   {ownerName(group.rows[0], sessionId)} · {group.rows.filter(working).length} working ·
                   {' '}{group.rows.filter((r) => r.state === 'done').length} done
                   {group.rows.some((r) => r.section === 'Needs you') ? ` · ${group.rows.length} needs you` : ''}
+                  {group.own && !stale && snap?.session_usage?.context_percent != null &&
+                    <Text color={snap.session_usage.context_color}> · ctx {snap.session_usage.context_percent}%</Text>}
+                  {group.own && !stale && snap?.session_usage?.cost_usd != null &&
+                    <Text dimColor> · ~${snap.session_usage.cost_usd.toFixed(2)}</Text>}
                   {' '}{state.folded[group.id] ? '▸' : '▾'}</Text>
               </Button>
               {!state.folded[group.id] && group.rows.map((r, i) => <Box flexDirection="column">
