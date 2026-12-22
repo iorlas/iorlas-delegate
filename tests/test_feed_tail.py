@@ -97,9 +97,39 @@ class Tail(unittest.TestCase):
                 self.assertEqual(command_text(expected), expected)
         long = "python3 - <<PY\nimport json\n" + "print(" + "x" * 100 + ")\nPY"
         self.assertEqual(command_text(long), "python3 inline script · " + ("print(" + "x" * 100)[:79] + "…")
-        for text in ("bash -lc 'unterminated", "sandbox-exec -p 'unterminated", "env bash -lc 'echo hi'", "sh -c 'echo $1' name arg"):
+        for text in ("bash -lc 'unterminated", "env bash -lc 'echo hi'", "sh -c 'echo $1' name arg"):
             self.assertEqual(command_text(text), text)
         self.assertEqual(command_text("python3 - <<PY\nimport json\nPY\necho later"), "python3 inline script")
+
+    def test_historical_wrappers_and_command_kinds(self):
+        path = self.record("running")
+        profile = "sandbox-exec -p '(version 1)(allow default)(deny network-outbound)(allow network-outbound ...)' "
+        cases = [
+            ("❌ sandbox-exec -p '(version 1)(allow default)(deny network-outbound)(allow network-outbound…", "sandbox command", "error"),
+            ("pane_test_config=$(mktemp -d /tmp/pane-clean-test.XXXXXX) sandbox-exec -p '(version 1)(al…", "sandbox command", "command"),
+            ("VAR=value " + profile + "bd update task --title 'edit pane'", "bd update task --title 'edit pane'", "command"),
+            (
+                "pane_test_config=$(mktemp -d /tmp/pane-clean-test.XXXXXX); " + profile + "python3 -c 'print(42)'",
+                "python3 -c 'print(42)'",
+                "command",
+            ),
+            (profile + "python3 - <<PY\nimport json\nwrite = 'edit patch'\nPY", "python3 inline script · write = 'edit patch'", "command"),
+            ("apply_patch <<PATCH\nedit file\nPATCH", "apply_patch <<PATCH\nedit file\nPATCH", "edit"),
+        ]
+        for text, expected, kind in cases:
+            with self.subTest(text=text):
+                event: Record = {"k": "command", "id": "cmd", "s": "running", "t": text, "at": 121}
+                if kind == "error":
+                    event.update(s="failed", x=1)
+                path.write_text(json.dumps(event) + "\n")
+                console.activity_summary.cache_clear()
+                current = console.activity_summary(path, console.stamp(path))["current"] if kind != "error" else None
+                if current:
+                    self.assertEqual(current["text"], expected)
+                item = feed.tail("tail-session")[0]
+                self.assertEqual(item["kind"], kind)
+                self.assertEqual(item["text"], " ".join(expected.splitlines()))
+        self.assertEqual(command_text("sandbox-exec -p 'unterminated"), "sandbox command")
 
     def test_bounded_torn_corrupt_missing_and_failures(self):
         path = self.record("running")

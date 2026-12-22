@@ -2,8 +2,8 @@ import { atom, read, update } from 'claude-code'
 import { registerLab } from './lab'
 import type { Register, Timer } from 'claude-code'
 import type { Feed, Row, View, Tail } from '../types'
-import { appearance, elapsed, relative, working, licencePills, licenceColor, dimensions, strip,
-  spendColor, ownerName, rowDetail, modelName, tokenChip, count, tabFor, groups, tailIcon, plainPill, unread, tailSvg } from './format'
+import { appearance, elapsed, relative, age, working, licencePills, licenceColor, dimensions, strip,
+  spendColor, ownerName, rowDetail, tokenChip, count, tabFor, groups, tailIcon, plainPill, unread, tailSvg } from './format'
 
 const PANE = 'delegate'
 // Shape is the persisted value contract: mismatches read the initial value, never migrate old snapshots or view state.
@@ -162,43 +162,38 @@ export const register: Register = (on) => {
       await refresh?.()
     }
     const members = rows.filter((r) => tabFor(r) === (state.tab ?? snap?.default_tab ?? 'Live'))
-    const maxTokens = Math.max(1, ...members.filter((r) => !state.folded[r.parent_id ?? 'unknown']).map((r) => r.tokens.new ?? 0))
-    const renderRow = (r: Row, connector: string) => {
+    const renderRow = (r: Row) => {
       const style = appearance(r, e.surface === 'desktop')
       const selected = state.selected === r.session_id
       const detail = rowDetail(r, now)
-      return <Box flexDirection="column" paddingY="xs">
+      return <Box flexDirection="column" paddingY="xs" paddingLeft={2}>
           <Button key={r.session_id} plain onPress={() => select(r.session_id)}>
             <Box flexDirection="row" gap={1}>
-              <Box flexDirection="row" width={5} flexShrink={0}>
-                <Text dimColor>{connector}</Text><Text color={style.color}>{style.glyph}</Text>
-              </Box>
+              <Box width={2} flexShrink={0}><Text color={style.color}>{style.glyph}</Text></Box>
               <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
                 <Box flexDirection="row" gap={1}>
                   <Box flexGrow={1} flexShrink={1} minWidth={0}>
-                    <Text wrap="truncate-end" maxLines={1} weight="semibold">
-                      {selected ? '▾ ' : ''}{r.title || r.session_id.slice(0, 8)}
+                    <Text wrap="truncate-end" maxLines={1} weight="semibold" color={selected ? 'claude' : undefined}>
+                      {r.title || r.session_id.slice(0, 8)}
                     </Text>
                   </Box>
                   <Text dimColor tabular>{working(r) ? r.started_at == null ? '—' : elapsed(now - r.started_at) :
-                    relative(r.ended_at ?? r.updated_at ?? r.created_at, now)}</Text>
+                    age(r.ended_at ?? r.updated_at ?? r.created_at, now)}</Text>
                 </Box>
                 <Text dimColor tabular wrap="truncate-end" maxLines={1}>
-                  {detail.activity ? detail.activity + ' · ' : ''}{detail.metadata}{tokenChip(r.tokens.new, maxTokens)}
+                  {detail.activity ? detail.activity + ' · ' : ''}{detail.metadata}{tokenChip(r.tokens.new)}
                 </Text>
               </Box>
             </Box>
           </Button>
           {selected && (
             <Box flexDirection="column" paddingLeft={2}>
-              <Text weight="semibold">{style.glyph} {r.state} · {r.harness ?? '—'}/{modelName(r)} ·
-                took {elapsed((r.ended_at ?? now) - (r.started_at ?? now))}</Text>
               {state.tail.length ? e.surface === 'desktop' ?
                 <Svg source={tailSvg(state.tail, now)} alt="Recent activity" width={680} height={state.tail.length * 22} /> :
                 state.tail.map((item) => <Text dimColor>
-                │ {tailIcon(item.kind, e.surface === 'desktop')} {item.text.length > 90 ? item.text.slice(0, 89) + '…' : item.text}
+                {tailIcon(item.kind, e.surface === 'desktop')} {item.text.length > 90 ? item.text.slice(0, 89) + '…' : item.text}
                 {' · '}{relative(item.at, now)}
-              </Text>) : <Text dimColor>│ {r.current || 'no activity recorded'}</Text>}
+              </Text>) : <Text dimColor>{r.current || 'no activity recorded'}</Text>}
               <Text dimColor>{(r.tokens.fresh ?? r.tokens.out ?? r.tokens.cached) != null &&
                 `fresh ${count(r.tokens.fresh)} · out ${count(r.tokens.out)} · cached ${count(r.tokens.cached)} · `}Esc closes</Text>
             </Box>
@@ -223,16 +218,16 @@ export const register: Register = (on) => {
             {groups(members, sessionId).map((group) => <Box flexDirection="column" marginTop={1}>
               <Button key={`group:${group.id}`} plain onPress={() => update($, view, (old) => ({ ...old,
                 folded: { ...old.folded, [group.id]: !old.folded[group.id] } }))}>
-                <Text weight="semibold">{group.own ? e.surface === 'desktop' ? '🏠 ' : '* ' : ''}
+                <Box backgroundColor="#88888812"><Text weight="semibold">{group.own ? e.surface === 'desktop' ? '🏠 ' : '* ' : ''}
                   {ownerName(group.rows[0], sessionId)}
                   {group.rows.some(working) ? ` · ${group.rows.filter(working).length} working` : ''}
                   {group.own && !stale && snap?.session_usage?.context_percent != null &&
                     <Text color={snap.session_usage.context_color}> · ctx {snap.session_usage.context_percent}%</Text>}
                   {group.own && !stale && snap?.session_usage?.cost_usd != null &&
                     <Text dimColor> · ~${snap.session_usage.cost_usd.toFixed(2)}</Text>}
-                  {' '}{state.folded[group.id] ? '▸' : '▾'}</Text>
+                  {' '}{state.folded[group.id] ? '▸' : '▾'}</Text></Box>
               </Button>
-              {!state.folded[group.id] && group.rows.map((r, i) => renderRow(r, i === group.rows.length - 1 ? '└─' : '├─'))}
+              {!state.folded[group.id] && group.rows.map(renderRow)}
             </Box>)}
           </Box>
         )

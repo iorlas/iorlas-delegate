@@ -16,6 +16,11 @@ export const relative = (stamp: number | null, now: number) => {
   return date >= yesterday ? 'yesterday' : now - stamp < 15 * 86400 ? `${Math.floor((now - stamp) / 86400)}d ago` :
     date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 }
+export const age = (stamp: number | null, now: number) => {
+  if (stamp == null) return '—'
+  const seconds = Math.max(0, now - stamp)
+  return seconds < 60 ? `${Math.floor(seconds)}s` : elapsed(Math.round(seconds / 60) * 60).split(' ')[0]
+}
 export const working = (r: Row) => ['running', 'launching', 'queued', 'verifying'].includes(r.state)
 export const appearance = (r: Row, desktop = false) => {
   const color = r.alert.level === 'problem' ? 'error' : r.alert.level === 'watch' ? 'warning' :
@@ -69,8 +74,7 @@ export const licencePills = (licences: Licence[]) => {
 }
 export const licenceColor = (p: Licence) => p.level === 2 ? 'error' : p.level === 1 ? 'warning' :
   p.hollow ? 'muted' : 'success'
-export const tokenChip = (value: number | null, max: number) => !value ? '' :
-  ` · ${'▁▂▃▄▅▆▇█'[Math.min(7, Math.floor(value / Math.max(1, max) * 7))]} ${count(value)} new`
+export const tokenChip = (value: number | null) => value ? ` · ${count(value)} new` : ''
 export const count = (value: number | null) => value == null ? '—' : value >= 1e6 ? `${+(value / 1e6).toFixed(1)}M` :
   value >= 1000 ? `${Math.round(value / 1000)}k` : String(value)
 export const tabFor = (r: Row): Tab => r.section === 'Needs you' || r.section === 'Earlier' ? r.section : 'Live'
@@ -110,5 +114,5 @@ export const strip = (rows: Row[], activity: Activity, spend: Spend, now: number
 }
 export const tailSvg = (items: Tail[], now: number) => svg(items.length * 22,
   items.map((item, i) => `<g><title>${esc(item.text)}</title><text x="0" y="${16 + i * 22}" font-size="12">` +
-    `│ ${tailIcon(item.kind, true)} ${esc(item.text.length > 90 ? item.text.slice(0, 89) + '…' : item.text)}` +
+    `${tailIcon(item.kind, true)} ${esc(item.text.length > 90 ? item.text.slice(0, 89) + '…' : item.text)}` +
     ` · ${relative(item.at, now)}</text></g>`).join(''))

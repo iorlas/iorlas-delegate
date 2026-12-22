@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.180.0 - 2026-12-22
+
+- Pane: no ASCII decoration, short ages, wrapper-free commands, no repeated summary
+
 ## 0.179.0 - 2026-12-22
 
 - Pane v3: tab chips, aligned rows, stale attention ages out at 72h, wrapper-free commands, less noise
