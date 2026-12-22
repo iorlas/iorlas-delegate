@@ -1,4 +1,5 @@
 import { atom, read, update } from 'claude-code'
+import { registerLab } from './lab'
 import type { Register, Timer } from 'claude-code'
 import type { Feed, Row, View, Tail } from '../types'
 import { appearance, elapsed, relative, working, licencePills, licenceColor, dimensions, strip,
@@ -30,6 +31,7 @@ const loadTail = async ($: any, row: Row) => {
 }
 
 export const register: Register = (on) => {
+  registerLab(on)
   let timer: Timer | undefined
   let generation = 0
   let busy = false
@@ -112,6 +114,7 @@ export const register: Register = (on) => {
   })
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'delegate-pane', description: 'Show Delegate sessions' })
+    await $.command.register({ name: 'delegate-lab', description: 'Show static Delegate design samples' })
     if (e.surface === 'desktop' && e.isInteractive) await $.ui.open({ id: PANE, title: 'Delegate' })
     return next(e)
   })
