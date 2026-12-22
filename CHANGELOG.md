@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.184.0 - 2026-12-22
+
+- Do not track the generated plugin tsconfig
+- Lab round 2: tooltip overlays, token mix, muted vs neon, motion, combined rows; drop dead SVG title tooltips
+
 ## 0.183.0 - 2026-12-22
 
 - Lab: SVG variant gallery (gauges, bars, sparklines, motion, timelines, badges, banners, mixes)

@@ -2,6 +2,7 @@ import type { BoxProps, ButtonProps, On, RenderElement, ThemeKey } from 'claude-
 import type { Row, Spend } from '../types'
 import { strip, tailIcon } from './format'
 import { renderSvgLab } from './lab-svg'
+import { renderR2Lab } from './lab-r2'
 
 const PANE = 'delegate-lab'
 const sizes = ['caption', 'footnote', 'body', 'heading', 'title'] as const
@@ -12,7 +13,7 @@ const themes = ['text', 'inverseText', 'inactive', 'subtle', 'suggestion', 'reme
 const colours = [...themes, 'muted', 'surface-0', 'surface-1', 'surface-2', 'surface-3', 'border', 'text-muted',
   'text-secondary', 'bg-danger', 'bg-warning', 'bg-success', 'bg-accent', 'fill-accent']
 const borders = ['single', 'double', 'round', 'bold', 'singleDouble', 'doubleSingle', 'classic', 'arrow', 'dashed', 'quote']
-const spaces = ['xs', 'sm', 'md', 'lg', 'xl', 1, 2] as const
+const spaces = ['xs', 'md', 'xl'] as const
 const fills = ['subtle', 'promptBorder', 'diffAddedDimmed', 'surface-2']
 const tabs = ['Live', 'Needs you', 'Earlier']
 const metrics = { runs: 19, fresh: 20000, out: 1000, new: 21000, hit: 97, median_fresh: 1000,
@@ -97,11 +98,8 @@ export const registerLab = (on: On) => {
       {group('B', 'Colour', () => colours.map((color) => sample(`B ${color}`, () => <Box flexDirection="column">
         <Box width={12} height={2} backgroundColor={color} /><Text color={color}>{color}</Text>
       </Box>)))}
-      {group('C', 'Borders', () => borders.flatMap((borderStyle) => [false, true].flatMap((borderDimColor) =>
-        ['claude', 'error', 'subtle', 'inactive'].flatMap((borderColor) => [false, true].map((filled) =>
-          sample(`C ${borderStyle} ${borderColor} dim=${borderDimColor} fill=${filled}`, () =>
-            <Box borderStyle={borderStyle} borderColor={borderColor} borderDimColor={borderDimColor}
-              backgroundColor={filled ? 'subtle' : undefined} padding="sm"><Text>Border</Text></Box>))))))}
+      {group('C', 'Borders', () => borders.map((borderStyle) => sample(`C ${borderStyle}`, () =>
+        <Box borderStyle={borderStyle} padding="sm"><Text>Border</Text></Box>)))}
       {group('D', 'Spacing', () => [
         ...spaces.map((padding) => sample(`D padding ${padding}`, () =>
           <Box padding={padding} backgroundColor="subtle"><Text>Inset</Text></Box>)),
@@ -141,15 +139,7 @@ export const registerLab = (on: On) => {
           <Text>Hover here: absolute reveal</Text>
           <Box position="absolute" top={2} left={0} display="none" hover={{ display: 'flex' }}
             borderStyle="round" padding="sm" backgroundColor="subtle"><Text>Weekly resets in 2d</Text></Box>
-        </Box>),
-        sample('I2', () => <Box position="relative" padding="sm">
-          <Button onPress={() => {}} key="I2:trigger" label="Hover here: scope" hover={{ scope: 'lab-tooltip' }} />
-          <Box position="absolute" top={2} left={0} display="none" hover={{ scope: 'lab-tooltip', display: 'flex' }}
-            borderStyle="round" padding="sm" backgroundColor="subtle"><Text>Scope-linked weekly detail</Text></Box>
-        </Box>),
-        sample('I3', () => svg('<svg xmlns="http://www.w3.org/2000/svg" width="180" height="40">' +
-          '<rect width="180" height="40" fill="#987"><title>Weekly resets in 2d</title></rect></svg>',
-          'Hover SVG title', 180, 40))
+        </Box>)
       ])}
       {group('J', 'Activity', () => [
         sample('J1', () => <Box flexDirection="column" gap="sm">{['Claude', 'Codex'].map((name, lane) =>
@@ -180,6 +170,7 @@ export const registerLab = (on: On) => {
             <Box borderStyle="round" padding="md"><Text>Card sample</Text></Box></Button>)]
       })}
       {renderSvgLab($, e)}
+      {renderR2Lab($, e)}
       {group('M', 'Other', () => [
         sample('M working', () => <Progress label="Working" />),
         sample('M link', () => <Link href="https://example.com" label="Example link" />),

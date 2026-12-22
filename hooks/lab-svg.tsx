@@ -52,7 +52,7 @@ export function renderSvgLab($: EngineInterface, e: RenderInput<'Pane'>): Render
   }
   return <Box flexDirection="column" marginTop="lg">
     <Text size="title" weight="bold">SVG</Text>
-    <Text dimColor>Fixed fake data · compare lettered variants · hover points and ticks for details</Text>
+    <Text dimColor>Fixed fake data · compare lettered variants · R2 tests Box tooltip overlays</Text>
     {svgGroups.map(drawGroup)}
   </Box>
 }
