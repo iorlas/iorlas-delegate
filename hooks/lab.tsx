@@ -1,6 +1,7 @@
 import type { BoxProps, ButtonProps, On, RenderElement, ThemeKey } from 'claude-code'
 import type { Row, Spend } from '../types'
 import { strip, tailIcon } from './format'
+import { renderSvgLab } from './lab-svg'
 
 const PANE = 'delegate-lab'
 const sizes = ['caption', 'footnote', 'body', 'heading', 'title'] as const
@@ -178,6 +179,7 @@ export const registerLab = (on: On) => {
           sample('L card', () => <Button onPress={() => {}} key="L:card" plain label="Card sample">
             <Box borderStyle="round" padding="md"><Text>Card sample</Text></Box></Button>)]
       })}
+      {renderSvgLab($, e)}
       {group('M', 'Other', () => [
         sample('M working', () => <Progress label="Working" />),
         sample('M link', () => <Link href="https://example.com" label="Example link" />),
