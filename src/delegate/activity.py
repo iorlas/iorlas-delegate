@@ -47,18 +47,23 @@ def redact_record(item: Record) -> Record:
 
 def command_text(text: str) -> str:
     """Compact command display; stored commands and exit evidence remain intact."""
-    text = text.strip()
+    text = text.strip().removeprefix("❌ ").lstrip()
     while text:
+        middle = re.search(r"(?:^|[;\s])((?:/\S*/)?sandbox-exec\b)", text) if re.match(r"\w+=", text) else None
+        if middle:
+            text = text[middle.start(1) :]
         wrapper = re.match(r"""^(?:/\S*/)?sandbox-exec\s+-p\s+(?:'[^']*'|"(?:\\.|[^"\\])*")\s+(?:--\s+)?""", text)
         if wrapper:
-            text = text[wrapper.end() :].lstrip()
+            text = text[wrapper.end() :].lstrip() or "sandbox command"
             continue
+        if re.match(r"^(?:/\S*/)?sandbox-exec\b", text):
+            return "sandbox command"
         if not re.match(r"^(?:/\S*/)?(?:bash|zsh|sh)\s+-(?:lc|c)\s+", text):
             break
         try:
             words = shlex.split(text)
         except ValueError:
-            break
+            return "sandbox command" if "sandbox-exec" in text else text
         if len(words) != 3:
             break
         text = words[2].strip()
