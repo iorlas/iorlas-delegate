@@ -1,4 +1,5 @@
-import { circle, palette, path, rect, ring, sample, svg, text } from './svg-kit'
+import { palette } from './theme'
+import { circle, path, rect, ring, sample, svg, text } from './svg-kit'
 import { sparkLine } from './svg-r2-overlays'
 
 export const calmBanner = (style: number, alert = false) => {

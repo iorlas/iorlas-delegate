@@ -1,4 +1,5 @@
-import { circle, colors, lanes, palette, rect, sample, svg, text } from './svg-kit'
+import { colors, palette } from './theme'
+import { circle, lanes, rect, sample, svg, text } from './svg-kit'
 import { tokenLabels, tokenMix } from './svg-mix'
 import { segmentBody, segmentHits } from './svg-r2-overlays'
 import type { Overlay } from './svg-r2-overlays'
@@ -30,7 +31,7 @@ export const mixR2 = (style: number) => {
     }).join('')
   }
   if (style === 2 || style === 3) body = donut(90, style === 3 ? 90 : 65, 42, { half: style === 3 }) +
-    text(64, style === 3 ? 84 : 70, '100k', palette.paper, 18)
+    text(64, style === 3 ? 84 : 70, '100k', palette.label, 18)
   if (style === 4) {
     const tiles = [[10, 20, 120, 80], [130, 20, 90, 80], [220, 20, 90, 40], [220, 60, 42, 40], [262, 60, 48, 40]]
     body = tiles.map(([x, y, w, h], i) => rect(x!, y!, w!, h!, colors[i]!, 3) +
@@ -48,8 +49,8 @@ export const mixR2 = (style: number) => {
   if (style === 7) body = lanes.map((lane, i) => donut(40 + i * 79, 55, 23, { shift: i }) +
     text(17 + i * 79, 100, lane, palette.inactive, 10)).join('')
   if (style === 8) body = rect(10, 44, 300, 24, palette.inactive, 4, 'opacity=".15"') +
-    rect(10, 44, 270, 24, palette.warning, 4, 'opacity=".2" stroke-dasharray="3 3" stroke="currentColor"') +
-    rect(10, 49, 190, 14, palette.accent, 3) + rect(235, 38, 2, 36, palette.paper) +
+    rect(10, 44, 270, 24, palette.warning, 4, `opacity=".2" stroke-dasharray="3 3" stroke="${palette.warning}"`) +
+    rect(10, 49, 190, 14, palette.accent, 3) + rect(235, 38, 2, 36, palette.label) +
     text(10, 94, '63k actual · 90k projected · 75k budget')
   if ([1, 2, 3].includes(style)) body += tokenLabels.map((label, i) =>
     text(style > 1 ? 170 : 10 + tokenMix.slice(0, i).reduce((a, b) => a + b, 0) * 3, style < 4 && style > 1 ? 25 + i * 24 : 84,

@@ -1,4 +1,5 @@
-import { palette, path, rect, sample, svg, text } from './svg-kit'
+import { palette } from './theme'
+import { path, rect, sample, svg, text } from './svg-kit'
 
 export const kinds = ['read', 'edit', 'run', 'test', 'fail']
 export const operations = Array.from({ length: 30 }, (_, i) => (i * 7 + Math.floor(i / 4)) % 5)

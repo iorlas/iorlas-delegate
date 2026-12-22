@@ -1,11 +1,12 @@
-import { lanes, palette, rect, sample, svg, text } from './svg-kit'
+import { palette } from './theme'
+import { lanes, rect, sample, svg, text } from './svg-kit'
 import { tokenLabels, tokenMix, tokenBar } from './svg-mix'
 import { donut as donutArt } from './svg-r2-mix'
 import type { Hit, Overlay } from './svg-r2-overlays'
 
 const legend = (x: number, y: number) => tokenMix.map((v, i) =>
   rect(x, y + i * 19 - 9, 6, 6, palette.mix[i]!) +
-  text(x + 12, y + i * 19, `${tokenLabels[i]} ${v}k · ${v}%`, palette.paper, 10)).join('')
+  text(x + 12, y + i * 19, `${tokenLabels[i]} ${v}k · ${v}%`, palette.label, 10)).join('')
 const donut = (x: number, y: number, radius: number, value?: number) => donutArt(x, y, radius,
   { shares: value === undefined ? tokenMix : [value, 100 - value], shades: palette.mix, strokeWidth: 9, rotation: -90 })
 export const mixR3 = (style: number): Overlay => {
@@ -19,11 +20,11 @@ export const mixR3 = (style: number): Overlay => {
       return rect(x, 0, v * 3, 18, palette.mix[i]!)
     }).join('') + legend(10, 36)
   }
-  if (style === 1) body = donut(65, 52, 40) + text(42, 57, '100k', palette.paper, 18) + legend(135, 25)
+  if (style === 1) body = donut(65, 52, 40) + text(42, 57, '100k', palette.label, 18) + legend(135, 25)
   if (style === 2) {
     height = 88
     body = lanes.map((lane, i) => donut(39 + i * 80, 32, 23, tokenMix[i]) +
-      text(27 + i * 80, 36, `${tokenMix[i]}%`, palette.paper, 11) +
+      text(27 + i * 80, 36, `${tokenMix[i]}%`, palette.label, 11) +
       text(17 + i * 80, 76, lane, palette.inactive, 10)).join('')
   }
   if (style === 3) {
@@ -56,3 +57,14 @@ export const mixR3 = (style: number): Overlay => {
     hits, below: true, alignment: false }
 }
 export const mixR3Samples = Array.from({ length: 6 }, (_, i) => mixR3(i))
+
+export const tokenBarOverlay = (width = 80, height = 8): Overlay => {
+  let offset = 0
+  return { ...sample('Token mix · hover for legend', width, height, () => tokenBar(width, height)),
+    hits: tokenMix.map((value, i) => {
+      const hit = { x: offset * width / 100, y: 0, width: value * width / 100, height,
+        detail: `${tokenLabels[i]} · ${value}k · ${value}%` }
+      offset += value
+      return hit
+    }), below: true, alignment: false }
+}

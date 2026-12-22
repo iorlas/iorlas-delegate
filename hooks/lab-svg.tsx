@@ -1,7 +1,7 @@
+import { palette } from './theme'
 import type { EngineInterface, RenderInput, RenderElement } from 'claude-code'
 import { badgeSamples } from './svg-badge'
 import { barSamples, gaugeSamples } from './svg-gauge'
-import { palette } from './svg-kit'
 import type { GalleryGroup } from './svg-kit'
 import { miscSamples } from './svg-misc'
 import { mixSamples } from './svg-mix'

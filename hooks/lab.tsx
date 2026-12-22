@@ -5,9 +5,12 @@ import { strip, tailIcon } from './format'
 import { renderSvgLab } from './lab-svg'
 import { renderR2Lab } from './lab-r2'
 import { renderR3Lab } from './lab-r3'
+import { renderR4Lab } from './lab-r4'
+import { labDrawing } from './lab-overlay'
 
 const PANE = 'delegate-lab'
 const pulseSpeed = atom({ plugin: 'iorlas-delegate', key: 'lab-pulse-speed' } as const, 0)
+const hitAreas = atom({ plugin: 'iorlas-delegate', key: 'lab-hit-areas' } as const, false)
 const sizes = ['caption', 'footnote', 'body', 'heading', 'title'] as const
 const weights = ['regular', 'medium', 'semibold', 'bold'] as const
 const themes = ['text', 'inverseText', 'inactive', 'subtle', 'suggestion', 'remember', 'success', 'error', 'warning',
@@ -37,6 +40,9 @@ export const registerLab = (on: On) => {
   })
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const speed = await read($, pulseSpeed)
+    const showHits = await read($, hitAreas)
+    const setHits = async () => { await update($, hitAreas, (value) => !value) }
+    const { tooltip } = labDrawing($, e)
     const { Box, Text, Button, Progress, Markdown, Link, Code } = $.ui.resolve(e)
     const svg = (source: string, alt: string, width: number, height: number) => {
       if (e.surface === 'terminal') return <Text dimColor>{alt} (SVG unavailable)</Text>
@@ -50,11 +56,14 @@ export const registerLab = (on: On) => {
         <Text size="caption" dimColor>{id}</Text>{content}
       </Box>
     }
-    const group = (id: string, title: string, draw: () => RenderElement[]) => <Box key={`group:${id}`}
-      flexDirection="column" gap="md" marginTop="lg">
-      <Text size="heading" weight="bold">{id} · {title}</Text>
-      <Box flexDirection="row" flexWrap="wrap" gap="md">{draw()}</Box>
-    </Box>
+    const group = (id: string, title: string, draw: () => RenderElement[]) => {
+      try {
+        return <Box key={`group:${id}`} flexDirection="column" gap="md" marginTop="lg">
+          <Text size="heading" weight="bold">{id} · {title}</Text>
+          <Box flexDirection="row" flexWrap="wrap" gap="md">{draw()}</Box>
+        </Box>
+      } catch { return <Text color="error">Sample failed: {id}</Text> }
+    }
     const verdict = (n: number) => {
       const props: BoxProps = { flexDirection: 'row', gap: 'sm', padding: 'sm', borderColor: 'error',
         borderStyle: n === 5 ? undefined : 'round', position: 'relative',
@@ -62,7 +71,7 @@ export const registerLab = (on: On) => {
       return <Box {...props}>
         {n === 5 && <Box width={1} backgroundColor="error" />}
         <Box position="relative">
-          {n === 6 && <Box position="absolute" top={0} left={0} blur={2} backgroundColor="error"><Text>🔴</Text></Box>}
+          {n === 6 && <Box width={.25} backgroundColor="error" />}
           <Text size="title">🔴</Text>
         </Box>
         <Box flexDirection="column">
@@ -141,8 +150,7 @@ export const registerLab = (on: On) => {
       {group('I', 'Tooltip', () => [
         sample('I1', () => <Box key="I1" position="relative" padding="sm">
           <Text>Hover here: absolute reveal</Text>
-          <Box position="absolute" top={2} left={0} display="none" hover={{ display: 'flex' }}
-            borderStyle="round" padding="sm" backgroundColor="subtle"><Text>Weekly resets in 2d</Text></Box>
+          {tooltip(['Weekly resets in 2d'], { top: 2, left: 0 })}
         </Box>)
       ])}
       {group('J', 'Activity', () => [
@@ -174,7 +182,7 @@ export const registerLab = (on: On) => {
             <Box borderStyle="round" padding="md"><Text>Card sample</Text></Box></Button>)]
       })}
       {renderSvgLab($, e)}
-      {renderR2Lab($, e)}
+      {renderR2Lab($, e, showHits, setHits)}
       {renderR3Lab($, e, speed, async (value) => { await update($, pulseSpeed, () => value) })}
       {group('M', 'Other', () => [
         sample('M working', () => <Progress label="Working" />),
@@ -187,6 +195,7 @@ export const registerLab = (on: On) => {
             .map((kind) => tailIcon(kind, true)).join(' ')}</Text>
         </Box>)
       ])}
+      {renderR4Lab($, e, showHits, setHits)}
     </Box>
   })
 }

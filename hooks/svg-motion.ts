@@ -1,4 +1,5 @@
-import { circle, palette, path, rect, sample, svg, text, title } from './svg-kit'
+import { palette } from './theme'
+import { circle, path, rect, sample, svg, text, title } from './svg-kit'
 
 const animate = (attribute: string, values: string, duration = '1.6s', extra = '') =>
   `<animate attributeName="${attribute}" values="${values}" dur="${duration}" repeatCount="indefinite" ${extra}/>`

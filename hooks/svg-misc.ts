@@ -1,4 +1,5 @@
-import { circle, colors, lanes, palette, path, rect, ring, sample, svg, text, title } from './svg-kit'
+import { colors, palette } from './theme'
+import { circle, lanes, path, rect, ring, sample, svg, text, title } from './svg-kit'
 
 export const laneSpend = [[12, 18, 15, 22, 26, 20, 30], [8, 12, 18, 14, 20, 24, 22],
   [6, 8, 5, 11, 8, 13, 10], [3, 5, 8, 4, 7, 6, 9]]

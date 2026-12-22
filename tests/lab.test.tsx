@@ -1,3 +1,6 @@
+import { palette, palettes } from '../hooks/theme'
+import { compactLimit } from '../hooks/lab-r4'
+import { statusPill, rowVariants } from '../hooks/svg-r3-rows'
 import { expect, test } from 'claude-code/testing'
 import { r3Groups, r3UtilitySamples } from '../hooks/lab-r3'
 import { mixR3Samples } from '../hooks/svg-r3-mix'
@@ -6,10 +9,10 @@ import { r2Groups } from '../hooks/lab-r2'
 import { overlaySamples, segmentHits } from '../hooks/svg-r2-overlays'
 import { rowDrawings, sessionRows } from '../hooks/svg-r2-rows'
 import { svgGroups } from '../hooks/lab-svg'
-import { esc, num, text, title, palette } from '../hooks/svg-kit'
+import { esc, num, text, title } from '../hooks/svg-kit'
 
-test('the static lab validates and renders every group on every surface', async ($) => {
-  for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
+for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
+  test(`the static lab validates and renders every group on ${surface}`, { timeoutMs: 30000 }, async ($) => {
     const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate-lab', surface,
       props: { title: 'Delegate lab', isFocused: true, bodyColumns: 100, placement: 'full',
         scroll: { offset: 0, bodyRows: 40 }, view: {} } })
@@ -25,22 +28,23 @@ test('the static lab validates and renders every group on every surface', async 
     }
     expect(await ui.find({ type: 'Text', text: 'R2' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: 'R3' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'R4' })).toBeDefined()
+    if (surface === 'terminal') expect(await ui.find({ type: 'Text',
+      text: 'Paired theme previews (SVG unavailable on terminal)' })).toBeDefined()
     for (const group of [...r2Groups, ...r3Groups]) {
       expect(await ui.find({ type: 'Text', text: `${group.id} · ${group.label}` })).toBeDefined()
     }
     const boxes = await ui.findAll({ type: 'Box' })
     const hits = boxes.filter((box) => /:hit:/.test(String(box.key)))
     expect(hits.length).toBe(surface === 'terminal' ? 0 :
-      [...overlaySamples, ...mixR3Samples].reduce((n, item) => n + item.hits.length, 0) + segmentHits.length + 1)
-    for (const hit of hits) expect(hit.props.position).toBe('relative')
+      [...overlaySamples, ...mixR3Samples].reduce((n, item) => n + item.hits.length, 0) + segmentHits.length + 1 +
+      (rowVariants.length * 5 + 10) * 4 + 160 + 336)
+    expect(hits.every((hit) => hit.props.position === 'relative')).toBe(true)
     expect(hits.filter((hit) => String(hit.key).startsWith('T5:hit:')).length).toBe(surface === 'terminal' ? 0 : 168)
     const tips = boxes.filter((box) => box.props.display === 'none' && box.props.backgroundColor === palette.ink)
-    expect(tips.length).toBe(surface === 'terminal' ? 0 : hits.length + 6)
-    for (const tip of tips) {
-      expect(tip.props.position).toBe('absolute')
-      expect(tip.props.borderColor).toBe('inactive')
-      expect(Number(tip.props.width)).toBeLessThanOrEqual(52)
-    }
+    expect(tips.length).toBe(surface === 'terminal' ? 0 : hits.length + 7)
+    expect(tips.every((tip) => tip.props.position === 'absolute' && tip.props.borderColor === 'inactive' &&
+      Number(tip.props.width) <= 52)).toBe(true)
     expect(await ui.find({ type: 'Text', text: 'I2' })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: 'I3' })).toBeUndefined()
     const drawings = await ui.findAll({ type: 'Svg' })
@@ -55,8 +59,8 @@ test('the static lab validates and renders every group on every surface', async 
       expect(await ui.find({ type: 'Text', text: 'W3 state speed: .9s' })).toBeDefined()
     }
     await ui.unmount()
-  }
-})
+  })
+}
 
 test('the lab command opens its own full pane without a feed or timer', async ($, on) => {
   const registered: string[] = []
@@ -153,4 +157,82 @@ test('overlay geometry has one hit per datum and stays inside the drawing', () =
   expect(overlaySamples[1]!.alignment).toBe(true)
   expect(overlaySamples[0]!.below).toBe(false)
   expect(overlaySamples[1]!.below).toBe(true)
+})
+
+const luminance = (hex: string) => {
+  const channels = [1, 3, 5].map((offset) => {
+    const value = parseInt(hex.slice(offset, offset + 2), 16) / 255
+    return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4
+  })
+  return channels[0]! * .2126 + channels[1]! * .7152 + channels[2]! * .0722
+}
+const contrast = (a: string, b: string) => {
+  const x = luminance(a), y = luminance(b)
+  return (Math.max(x, y) + .05) / (Math.min(x, y) + .05)
+}
+
+test('both theme variants keep SVG marks visible on white and near black', () => {
+  expect(Object.keys(palettes)).toEqual(['light', 'dark'])
+  for (const p of Object.values(palettes)) {
+    for (const fill of [...p.mix, p.success, p.warning, p.error, p.inactive, p.accent, p.label]) {
+      for (const surface of ['#ffffff', '#1a1a1a']) expect(contrast(fill, surface)).toBeGreaterThanOrEqual(3)
+    }
+    expect(contrast(p.text, p.surface)).toBeGreaterThanOrEqual(7)
+    expect(contrast(p.muted, p.surface)).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(p.failed, p.failure)).toBeGreaterThanOrEqual(4.5)
+    for (const state of ['done', 'working', 'failed', 'stopped', 'attention'] as const) {
+      expect(contrast(p[state], p.surface)).toBeGreaterThanOrEqual(4.5)
+    }
+  }
+})
+
+test('R4 builders keep percentages single, states distinct, and markup bounded', () => {
+  for (const scheme of ['light', 'dark'] as const) {
+    const p = palettes[scheme]
+    const sources = ['done', 'working', 'failed', 'stopped', 'attention'].map((state) => statusPill(state, 32, scheme))
+    expect(new Set([p.done, p.working, p.failed, p.stopped, p.attention]).size).toBe(5)
+    expect(sources[1]).toContain('<animate')
+    expect(sources[2]).not.toContain('filter=')
+    expect(sources[2]).toContain('width="2"')
+    for (const source of sources) { checkXml(source); expect(source).not.toMatch(/NaN|undefined|Infinity/) }
+  }
+  for (let i = 0; i < 4; i++) {
+    const card = limitR3Samples[i]!.build(), compact = compactLimit(i)
+    checkXml(compact)
+    expect((card.match(new RegExp(`>${[3, 7, 41, 88][i]}%<`, 'g')) ?? []).length).toBe(1)
+    expect(card).toContain(`projected ${[12, 21, 65, 112][i]}%`)
+    expect(compact).toContain('width="36" height="36"')
+    expect(compact).not.toMatch(/NaN|undefined|Infinity/)
+  }
+})
+
+test('R4 renders paired previews and toggles heat hit areas without changing the session theme', { timeoutMs: 30000 }, async ($) => {
+  const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate-lab', surface: 'desktop',
+    props: { title: 'Delegate lab', isFocused: true, bodyColumns: 100, placement: 'full',
+      scroll: { offset: 0, bodyRows: 40 }, view: {} } })
+  expect((await ui.findAll({ type: 'Text', text: 'Light preview' })).length).toBe(6)
+  expect((await ui.findAll({ type: 'Text', text: 'Dark preview' })).length).toBe(6)
+  for (const layout of [1, 3, 4]) expect(await ui.find({ type: 'Text', text: `R4 · Layout ${layout}` })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'R4 · Layout 2' })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /^Sample failed:/ })).toBeUndefined()
+  const heatTips = await ui.findAll({ type: 'Text', text: /^Day [1-7] hour / })
+  expect(heatTips.length).toBe(168 * 3)
+  expect(heatTips.every((tip) => tip.props.color === palette.paper)).toBe(true)
+  const hit = await ui.find({ key: 'T5:hit:0' })
+  expect(hit).toBeDefined()
+  const outlines = async () => (await ui.findAll({ type: 'Box' })).filter((box) => box.props.borderDimColor === true &&
+    box.props.display === 'flex').length
+  const before = await outlines()
+  await ui.press({ key: 'heat:hits' })
+  expect(await outlines()).toBe(before + 168 * 3)
+  await ui.press({ key: 'heat:hits' })
+  expect(await outlines()).toBe(before)
+  const drawings = await ui.findAll({ type: 'Svg' })
+  for (const item of drawings) {
+    expect(Number(item.props.width)).toBeLessThanOrEqual(680)
+    expect(Number(item.props.height)).toBeLessThanOrEqual(290)
+    checkXml(String(item.props.source))
+    expect(String(item.props.source)).not.toMatch(/NaN|undefined|Infinity/)
+  }
+  await ui.unmount()
 })

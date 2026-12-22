@@ -15,8 +15,8 @@ export const r2Groups: GalleryGroup[] = [
   { id: 'X', label: 'Combined session rows', samples: [] }
 ]
 
-export function renderR2Lab($: EngineInterface, e: RenderInput<'Pane'>): RenderElement {
-  const { Box, Text } = $.ui.resolve(e)
+export function renderR2Lab($: EngineInterface, e: RenderInput<'Pane'>, showHits: boolean, setHits: () => Promise<void>): RenderElement {
+  const { Box, Text, Button } = $.ui.resolve(e)
   const { drawing, overlay, detail } = labDrawing($, e)
   const rows = () => <Box flexDirection="column" gap="md">{sessionRows.map((row, i) =>
     <Box key={`X:${i}`} position="relative" flexDirection="column" gap="xs" padding={row.airy ? 'md' : 'xs'}
@@ -39,7 +39,10 @@ export function renderR2Lab($: EngineInterface, e: RenderInput<'Pane'>): RenderE
         {entry.id === 'X' ? rows() : <Box flexDirection="row" flexWrap="wrap" gap="md">
           {entry.samples.map((item, i) => <Box key={`${entry.id}:${i}`} flexDirection="column" gap="xs">
             <Text size="caption">{`${entry.id}${i + 1} · ${item.caption}`}</Text>
-            {entry.id === 'T' ? overlay(overlaySamples[i]!, `T${i}`) : entry.id === 'U' && i === 0
+            {entry.id === 'T' && i === 5 && <Button key="heat:hits" label={showHits ? 'Hide hit areas' : 'Show hit areas'}
+              onPress={setHits} />}
+            {entry.id === 'T' ? overlay({ ...overlaySamples[i]!,
+              alignment: i === 5 ? showHits : overlaySamples[i]!.alignment }, `T${i}`) : entry.id === 'U' && i === 0
               ? overlay(mixOverlay, 'U0') : drawing(item)}
           </Box>)}
         </Box>}
@@ -48,7 +51,7 @@ export function renderR2Lab($: EngineInterface, e: RenderInput<'Pane'>): RenderE
   }
   return <Box flexDirection="column" marginTop="lg">
     <Text size="title" weight="bold">R2</Text>
-    <Text dimColor>Fixed fake data · hover T1 then outlined T2 · T6 checks every heat cell</Text>
+    <Text dimColor>Fixed fake data · hover T1 then outlined T2 · T6 hit areas off by default</Text>
     <Text dimColor>SMIL demo loops · captions describe product reduced-motion behavior; SMIL cannot read that preference</Text>
     {r2Groups.map(group)}
   </Box>

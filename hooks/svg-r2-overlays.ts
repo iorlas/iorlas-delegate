@@ -1,4 +1,5 @@
-import { circle, colors, lanes, limits, palette, path, rect, sample, svg, text } from './svg-kit'
+import { colors, palette } from './theme'
+import { circle, lanes, limits, path, rect, sample, svg, text } from './svg-kit'
 import type { Sample } from './svg-kit'
 import { states } from './svg-badge'
 import { tokenLabels, tokenMix } from './svg-mix'
@@ -45,8 +46,8 @@ export const overlaySamples: Overlay[] = [
     rect(h.x + 4, h.y, 65, 6, palette.inactive) + rect(h.x + 4, h.y, limits[i]! * .65, 6, colors[i]!) +
     text(h.x + 4, h.y + 28, `${limits[i]}%`, colors[i]!)).join('')),
   make('Four token segments · below', segmentHits, segmentBody, true),
-  make('7 × 24 heat cells · hover any row · alignment ON', heat, heat.map((h, i) =>
-    rect(h.x + 1, h.y + 1, 10, 10, palette.accent, 1, `opacity="${.15 + i * 7 % 9 / 10}"`)).join(''), false, true, true),
+  make('7 × 24 heat cells · hover any row', heat, heat.map((h, i) =>
+    rect(h.x + 1, h.y + 1, 10, 10, palette.accent, 1, `opacity="${.15 + i * 7 % 9 / 10}"`)).join(''), false, false, true),
   make('Five badges · above', badges, badges.map((h, i) => rect(h.x + 1, h.y, 60, 26, colors[i]!, 12) +
     text(h.x + 5, h.y + 17, states[i]!, palette.ink, 8)).join(''))
 ]

@@ -1,8 +1,8 @@
-import { palette, path, rect, sample, svg, text } from './svg-kit'
+import { statusColor } from './theme'
+import { palette } from './theme'
+import { path, rect, sample, svg, text } from './svg-kit'
 
 export const verdictStates = ['good', 'watch', 'problem'] as const
-export const statusColor = (state: string) => state === 'problem' || state === 'failed' ? palette.error :
-  state === 'watch' || state === 'attention' ? palette.warning : palette.inactive
 export const statusGlyph = (state: string, x = 16, y = 16) => {
   const d = state === 'good' ? `M${x} ${y + 11} l7 7 l15 -18` : state === 'watch' ?
     `M${x + 11} ${y} l12 22 h-24 Z M${x + 11} ${y + 8} v5 m0 3 v1` :

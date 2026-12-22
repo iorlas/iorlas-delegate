@@ -1,4 +1,5 @@
-import { colors, lanes, limits, palette, path, rect, ring, sample, svg, text } from './svg-kit'
+import { colors, palette } from './theme'
+import { lanes, limits, path, rect, ring, sample, svg, text } from './svg-kit'
 
 export const gauges = (style: number) => svg(limits.map((value, i) => {
   const x = 42 + i * 80, color = colors[i]!

@@ -1,4 +1,5 @@
-import { colors, palette, rect, sample, svg, text, circle } from './svg-kit'
+import { colors, palette } from './theme'
+import { rect, sample, svg, text, circle } from './svg-kit'
 
 export const tokenMix = [40, 30, 20, 10]
 export const tokenLabels = ['in', 'cached', 'out', 'reasoning']
