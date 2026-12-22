@@ -101,17 +101,17 @@ def tail(session: str, n: int = 6) -> list[Record]:
             text = item.get("t") or (item.get("n") if kind == "tool" else "")
             if not isinstance(text, str) or not text:
                 continue
-            name = str(item.get("n") or "") + " " + text
+            name = str(item.get("n") or "") if kind == "tool" else text
             if kind == "error" or item.get("s") in {"failed", "error"} or item.get("x") not in (None, 0):
                 kind = "error"
             elif kind == "message":
                 kind = "final" if done and final and item.get("t") == final.get("t") and item.get("at") == final.get("at") else "message"
             else:
                 patterns = {
-                    "test": r"pytest|unittest|\btest\b|\bjust check\b",
-                    "search": r"search|grep|\brg\b|glob",
-                    "edit": r"edit|write|patch",
-                    "read": r"read|\bcat\b|\bsed\b",
+                    "test": r"^(?:.*/)?(?:pytest|unittest|test)\b|^just check\b",
+                    "search": r"^(?:.*/)?(?:search|grep|rg|glob)\b",
+                    "edit": r"^(?:.*/)?(?:apply_patch|patch|write_file|edit_file|replace_in_file|str_replace_editor)\b|^sed -i\b",
+                    "read": r"^(?:.*/)?(?:read(?:_file)?|cat|sed)\b",
                 }
                 kind = next((k for k, pattern in patterns.items() if re.search(pattern, name, re.I)), "command")
             found.append({"at": console.number(item.get("at")), "kind": kind, "text": clean(text, 65536)})

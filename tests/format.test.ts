@@ -2,7 +2,7 @@ import fixture from './fixtures/pane'
 import { expect, test } from 'claude-code/testing'
 import type { Row, Snapshot } from '../types'
 import { appearance, elapsed, rowDetail, licencePills, licenceColor, tokenChip, groups, tailIcon, plainPill,
-  dimensions, ownerName, strip, spendColor, relative } from '../hooks/format'
+  dimensions, ownerName, strip, spendColor, relative, age, tailSvg } from '../hooks/format'
 
 test('real fixture has neutral unverified ticks, alert text and the licences line', () => {
   const { rows, licences, now } = fixture as Snapshot
@@ -88,11 +88,11 @@ test('activity scale starts at window edge, includes short and active states, an
   expect(dimensions(five).height).toBe(130)
 })
 
-test('token bars scale within the view and terminal icons stay plain', () => {
-  expect(tokenChip(171000, 171000)).toBe(' · █ 171k new')
-  expect(tokenChip(0, 171000)).toBe('')
-  expect(tokenChip(null, 171000)).toBe('')
-  expect(tokenChip(1000, 171000)).toBe(' · ▁ 1k new')
+test('token chips are plain text and operation icons stay unchanged', () => {
+  expect(tokenChip(171000)).toBe(' · 171k new')
+  expect(tokenChip(0)).toBe('')
+  expect(tokenChip(null)).toBe('')
+  expect(tokenChip(1000)).toBe(' · 1k new')
   expect(plainPill('🔴 Grok ✕3')).toBe('● Grok ✕3')
   const kinds = ['message', 'command', 'read', 'edit', 'search', 'test', 'error', 'final']
   expect(kinds.map((k) => tailIcon(k, true))).toEqual(['💬', '⚡', '📖', '✏️', '🔍', '🧪', '❌', '🏁'])
@@ -114,4 +114,13 @@ test('ages stay relative through fourteen days; metadata names each model once',
     const row = { ...fixture.rows[0], harness, actual_model: model, started_at: null } as Row
     expect(rowDetail(row, now).metadata).toBe(harness === 'codex' ? 'codex · gpt-5' : model)
   }
+})
+
+test('finished ages stay narrow and tails keep icons without decorative bars', () => {
+  expect(age(null, 100)).toBe('—')
+  for (const [seconds, expected] of [[12, '12s'], [60, '1m'], [1966, '33m'], [4321, '1h'], [259200, '3d']] as const)
+    expect(age(1000000 - seconds, 1000000)).toBe(expected)
+  const source = tailSvg([{ kind: 'command', at: 88, text: 'echo hi' }], 100)
+  expect(source).toContain('⚡ echo hi')
+  expect(source).not.toContain('│')
 })
