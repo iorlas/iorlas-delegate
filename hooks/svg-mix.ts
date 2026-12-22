@@ -1,4 +1,4 @@
-import { colors, palette, rect, ring, sample, svg, text, circle } from './svg-kit'
+import { colors, palette, rect, sample, svg, text, circle } from './svg-kit'
 
 export const tokenMix = [40, 30, 20, 10]
 export const tokenLabels = ['in', 'cached', 'out', 'reasoning']
@@ -18,12 +18,20 @@ export const mix = (style: number) => {
       const index = offset + j
       return rect(14 + index % 10 * 13, 10 + Math.floor(index / 10) * 13, 10, 10, color, 2)
     }).join('')
-    if (style === 4) body += ring(78, 76, 57 - i * 13, value, color, 8)
     offset += value
   })
   if (style !== 2) body += tokenLabels.map((label, i) => text(style === 1 ? 12 + i * 78 : 162, style === 1 ? 110 : 32 + i * 30,
     `${label} ${tokenMix[i]}%`, colors[i]!, 10)).join('')
   return svg(body, 320, 155)
 }
-export const mixSamples = ['Donut', 'Stacked horizontal bar', 'Four-tile treemap', '10 × 10 waffle',
-  'Radial bars'].map((label, i) => sample(label, 320, 155, () => mix(i)))
+export const mixSamples = ['Donut', 'Stacked horizontal bar', 'Four-tile treemap',
+  '10 × 10 waffle'].map((label, i) => sample(label, 320, 155, () => mix(i)))
+
+export const tokenBar = (width = 100, height = 10, shades = palette.mix) => {
+  let offset = 0
+  return svg(tokenMix.map((v, i) => {
+    const mark = rect(offset * width / 100, 0, v * width / 100, height, shades[i]!)
+    offset += v
+    return mark
+  }).join(''), width, height)
+}

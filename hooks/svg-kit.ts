@@ -1,5 +1,5 @@
 export const palette = { success: '#34d399', warning: '#fbbf24', error: '#fb7185', inactive: '#8291ab',
-  accent: '#818cf8', ink: '#101827', paper: '#f4f6fc' }
+  mix: ['#96a6bd', '#788ba7', '#a19bab', '#6f9c9a', '#818898'], accent: '#818cf8', ink: '#101827', paper: '#f4f6fc' }
 export const colors = [palette.success, palette.warning, palette.error, palette.inactive, palette.accent]
 export const lanes = ['Claude', 'Codex', 'GLM', 'Grok']
 export const limits = [3, 7, 41, 88]
