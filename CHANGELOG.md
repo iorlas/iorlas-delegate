@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.186.0 - 2026-12-22
+
+- Lab round 4: shared light/dark theme layer, distinct status pills, limit cards, layouts 1/3/4
+
 ## 0.185.0 - 2026-12-22
 
 - Lab round 3: readable tooltips, per-cell heat hits, solid hover panel, refined token mix, banners, rows, limit cards, whole-pane assemblies; drop rejected samples
