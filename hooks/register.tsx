@@ -174,18 +174,14 @@ export const register: Register = (on) => {
                 <Box flexDirection="row" gap={1}>
                   <Box flexGrow={1} flexShrink={1} minWidth={0}>
                     <Text wrap="truncate-end" maxLines={1} weight="semibold" color={selected ? 'claude' : undefined}>
-                      {r.title || r.session_id.slice(0, 8)}
-                    </Text>
-                  </Box>
+                      {r.title || r.session_id.slice(0, 8)}</Text></Box>
                   <Text dimColor tabular>{working(r) ? r.started_at == null ? '—' : elapsed(now - r.started_at) :
                     age(r.ended_at ?? r.updated_at ?? r.created_at, now)}</Text>
                 </Box>
                 <Text dimColor tabular wrap="truncate-end" maxLines={1}>
                   {detail.activity ? detail.activity + ' · ' : ''}{detail.metadata}{tokenChip(r.tokens.new)}
                 </Text>
-              </Box>
-            </Box>
-          </Button>
+              </Box></Box></Button>
           {selected && (
             <Box flexDirection="column" paddingLeft={2}>
               {state.tail.length ? e.surface === 'desktop' ?
@@ -196,8 +192,7 @@ export const register: Register = (on) => {
               </Text>) : <Text dimColor>{r.current || 'no activity recorded'}</Text>}
               <Text dimColor>{(r.tokens.fresh ?? r.tokens.out ?? r.tokens.cached) != null &&
                 `fresh ${count(r.tokens.fresh)} · out ${count(r.tokens.out)} · cached ${count(r.tokens.cached)} · `}Esc closes</Text>
-            </Box>
-          )}
+            </Box>)}
         </Box>
     }
     const renderSessions = () => {
@@ -206,12 +201,13 @@ export const register: Register = (on) => {
           <Box flexDirection="column">
             <Box flexDirection="row" gap={2}>{tabs.map((tab) => {
               const active = (state.tab ?? snap?.default_tab ?? 'Live') === tab
+              const n = rows.filter((r) => tab === 'Live' ? working(r) : tabFor(r) === tab).length
               return <Button key={`tab:${tab}`} plain
                 onPress={() => update($, view, (old) => ({ ...old, tab, selected: null, tail: [], tailSession: null }))}>
                 <Box backgroundColor={active ? 'claude' : undefined} borderStyle={active ? 'round' : undefined}
                   borderColor="claude" paddingX={1}>
                   <Text weight={active ? 'semibold' : 'regular'} dimColor={!active}>
-                    {tab} · {rows.filter((r) => tabFor(r) === tab).length}
+                    {tab === 'Live' ? 'Now' : tab}{n || tab !== 'Live' ? ` · ${n}` : ''}
                   </Text>
                 </Box></Button>
             })}</Box>
@@ -227,7 +223,11 @@ export const register: Register = (on) => {
                     <Text dimColor> · ~${snap.session_usage.cost_usd.toFixed(2)}</Text>}
                   {' '}{state.folded[group.id] ? '▸' : '▾'}</Text></Box>
               </Button>
-              {!state.folded[group.id] && group.rows.map(renderRow)}
+              {!state.folded[group.id] && <>
+                {group.rows.filter(working).map(renderRow)}
+                {group.rows.some((r) => r.section === 'Since you left') && <Text dimColor size="caption">
+                  Finished since you left · {group.rows.filter((r) => r.section === 'Since you left').length}</Text>}
+                {group.rows.filter((r) => !working(r)).map(renderRow)}</>}
             </Box>)}
           </Box>
         )
@@ -298,9 +298,9 @@ export const register: Register = (on) => {
             {(e.surface === 'desktop' ? { problem: '🔴', watch: '🟡', working: '🟠', clear: '🟢', blind: '⚪' } :
               { problem: '✕', watch: '!', working: '…', clear: '✓', blind: '○' })[verdict.level]} {verdict.headline}
           </Text>
-          {verdict.reasons.length > 1 && <Button key="reasons" plain label={`${state.more ? '▾' : '▸'} ${verdict.reasons.length - 1} more`}
+          {verdict.reasons.length > 0 && <Button key="reasons" plain label={`${state.more ? '▾' : '▸'} ${verdict.reasons.length} more`}
             onPress={() => update($, view, (old) => ({ ...old, more: !old.more }))} />}
-          {state.more && verdict.reasons.slice(1).map((reason, i) => reason.session_id ?
+          {state.more && verdict.reasons.map((reason, i) => reason.session_id ?
             <Button key={`reason:${i}`} plain label={reason.text} onPress={() => select(reason.session_id!)} /> :
             <Text dimColor>{reason.text}</Text>)}
         </Box> : <Text dimColor>Loading Delegate sessions…</Text>
