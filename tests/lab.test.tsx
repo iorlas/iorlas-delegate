@@ -1,4 +1,7 @@
 import { expect, test } from 'claude-code/testing'
+import { r2Groups } from '../hooks/lab-r2'
+import { overlaySamples, segmentHits } from '../hooks/svg-r2-overlays'
+import { rowDrawings, sessionRows } from '../hooks/svg-r2-rows'
 import { svgGroups } from '../hooks/lab-svg'
 import { esc, num, text, title } from '../hooks/svg-kit'
 
@@ -17,12 +20,22 @@ test('the static lab validates and renders every group on every surface', async 
     for (const group of svgGroups) {
       expect(await ui.find({ type: 'Text', text: `${group.id} · ${group.label}` })).toBeDefined()
     }
+    expect(await ui.find({ type: 'Text', text: 'R2' })).toBeDefined()
+    for (const group of r2Groups) {
+      expect(await ui.find({ type: 'Text', text: `${group.id} · ${group.label}` })).toBeDefined()
+    }
+    const boxes = await ui.findAll({ type: 'Box' })
+    const hits = boxes.filter((box) => /:hit:/.test(String(box.key)))
+    expect(hits.length).toBe(surface === 'terminal' ? 0 : 263)
+    for (const hit of hits) expect(hit.props.position).toBe('absolute')
+    expect(await ui.find({ type: 'Text', text: 'I2' })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: 'I3' })).toBeUndefined()
     const drawings = await ui.findAll({ type: 'Svg' })
-    expect(drawings.length).toBe(surface === 'terminal' ? 0 : 62)
+    expect(drawings.length).toBe(surface === 'terminal' ? 0 : 118)
     const captions = await ui.findAll({ type: 'Text', text: /^S[126]a · / })
     expect(captions.length).toBe(surface === 'terminal' ? 12 : 6)
-    expect((await ui.findAll({ type: 'Box' })).filter((box) => String(box.key).startsWith('sample:')).length)
-      .toBeGreaterThan(250)
+    expect(boxes.filter((box) => String(box.key).startsWith('sample:C ')).length).toBe(10)
+    expect(boxes.filter((box) => String(box.key).startsWith('sample:D ')).length).toBe(6)
     await ui.unmount()
   }
 })
@@ -70,10 +83,11 @@ const checkXml = (source: string) => {
   expect(source.slice(cursor)).toBe('')
 }
 
-test('all 45 SVG variants are XML with bounded dimensions and interactive details', () => {
+test('SVG variants are XML with bounded dimensions and motion', () => {
   expect(svgGroups.length).toBe(9)
-  for (const group of svgGroups) {
-    expect(group.samples.length).toBe(5)
+  expect(r2Groups.map((group) => group.samples.length)).toEqual([7, 9, 14, 9, 0])
+  expect(sessionRows.length).toBe(6)
+  for (const group of [...svgGroups, ...r2Groups, { id: 'rows', samples: rowDrawings }]) {
     for (const item of group.samples) {
       const source = item.build()
       checkXml(source)
@@ -84,10 +98,8 @@ test('all 45 SVG variants are XML with bounded dimensions and interactive detail
       expect(item.height).toBeGreaterThan(0)
       expect(item.height).toBeLessThanOrEqual(290)
       expect(source).toContain(`width="${item.width}" height="${item.height}"`)
-      if (item.interactive) expect(source).toContain('<title>')
-      if (group.id === 'S3') expect([...source.matchAll(/<title>/g)].length).toBe(24)
-      if (group.id === 'S5') expect([...source.matchAll(/<title>/g)].length).toBe(30)
-      if (group.id === 'S4') expect(source).toContain('<animate')
+      if (['S3', 'S5', 'T'].includes(group.id)) expect(source).not.toContain('<title>')
+      if (['S4', 'W'].includes(group.id)) expect(source).toContain('<animate')
       if (group.id === 'S6') {
         for (const state of ['done', 'working', 'failed', 'stopped', 'attention']) expect(source).toContain(state)
       }
@@ -101,4 +113,24 @@ test('SVG text helpers escape XML and keep nonfinite coordinates out of markup',
   checkXml(`<svg>${text(1, 2, hostile)}${title(hostile)}</svg>`)
   expect(num(Number.NaN)).toBe(0)
   expect(num(Number.POSITIVE_INFINITY)).toBe(0)
+})
+
+test('overlay geometry has one hit per datum and stays inside the drawing', () => {
+  expect(overlaySamples.map((item) => item.hits.length)).toEqual([24, 24, 30, 4, 4, 168, 5])
+  expect(segmentHits.length).toBe(4)
+  for (const item of overlaySamples) {
+    for (const hit of item.hits) {
+      expect(hit.x).toBeGreaterThanOrEqual(0)
+      expect(hit.y).toBeGreaterThanOrEqual(0)
+      expect(hit.width).toBeGreaterThan(0)
+      expect(hit.height).toBeGreaterThan(0)
+      expect(hit.x + hit.width).toBeLessThanOrEqual(item.width)
+      expect(hit.y + hit.height).toBeLessThanOrEqual(item.height)
+      expect(hit.detail).not.toMatch(/NaN|undefined|Infinity/)
+    }
+  }
+  expect(overlaySamples[0]!.alignment).toBe(false)
+  expect(overlaySamples[1]!.alignment).toBe(true)
+  expect(overlaySamples[0]!.below).toBe(false)
+  expect(overlaySamples[1]!.below).toBe(true)
 })

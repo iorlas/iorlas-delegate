@@ -1,4 +1,4 @@
-import { palette, path, rect, sample, svg, text, title } from './svg-kit'
+import { palette, path, rect, sample, svg, text } from './svg-kit'
 
 export const kinds = ['read', 'edit', 'run', 'test', 'fail']
 export const operations = Array.from({ length: 30 }, (_, i) => (i * 7 + Math.floor(i / 4)) % 5)
@@ -17,9 +17,9 @@ export const timeline = (style: number) => {
       mark = shapes[kind]!
     }
     if (style === 4 && kind === 4) mark += path(`M${x - 2} 36 l4 -7 l4 7 Z`, palette.error)
-    return `<g>${title(`Operation ${i + 1}: ${kinds[kind]} · ${2 + i % 9}s`)}${mark}</g>`
+    return `<g>${mark}</g>`
   }).join('')
   return svg(body, 320, style === 3 ? 140 : 85)
 }
 export const timelineSamples = ['Colored ticks', 'Glyph shapes per operation', 'Heat strip', 'Five swimlanes',
-  'Dense stripe + failure flags'].map((label, i) => sample(label, 320, i === 3 ? 140 : 85, () => timeline(i), true))
+  'Dense stripe + failure flags'].map((label, i) => sample(label, 320, i === 3 ? 140 : 85, () => timeline(i)))

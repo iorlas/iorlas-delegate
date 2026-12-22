@@ -6,9 +6,6 @@ export const verdictArt = (style: number) => {
   const state = style % 3, color = [palette.success, palette.warning, palette.error][state]!
   let body = rect(0, 0, 320, 128, background, 12)
   if (style === 0 || style === 4) body += rect(0, 0, 320, 128, 'url(#gradient)', 12, 'opacity=".2"')
-  if (style === 1) body += '<defs><radialGradient id="mesh"><stop stop-color="' + palette.accent +
-    '"/><stop offset="1" stop-color="' + background + '" stop-opacity="0"/></radialGradient></defs>' +
-    circle(70, 5, 140, 'url(#mesh)') + circle(280, 100, 140, 'url(#mesh)')
   const pattern = style === 2 ? path('M0 16 L16 0 M0 32 L32 0 M16 32 L32 16', 'none',
     `stroke="${color}" stroke-opacity=".2"`) : style === 3 ? circle(8, 8, 1.2, color, 'opacity=".3"') :
     path('M0 0 H24 V24', 'none', `stroke="${palette.inactive}" stroke-opacity=".18"`)
@@ -21,5 +18,7 @@ export const verdictArt = (style: number) => {
     text(88, 80, ['19 runs verified', 'Two results unread', 'One verification failed'][state]!, foreground, 12)
   return svg(body, 320, 128)
 }
-export const verdictSamples = ['Good: gradient header, dark', 'Watch: mesh gradients, dark', 'Problem: diagonal stripes, dark',
-  'Good: subtle dots, dark', 'Watch: grid + gradient, light-safe'].map((label, i) => sample(label, 320, 128, () => verdictArt(i)))
+export const verdictSamples = [
+  ['Good: gradient header, dark', 0], ['Problem: diagonal stripes, dark', 2],
+  ['Good: subtle dots, dark', 3], ['Watch: grid + gradient, light-safe', 4]
+].map(([label, style]) => sample(String(label), 320, 128, () => verdictArt(Number(style))))
