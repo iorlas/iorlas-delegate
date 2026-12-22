@@ -51,7 +51,7 @@ class FeedAge(unittest.TestCase):
                     self.assertEqual(
                         result["licences"][0]["streak"], sum(age + i * 10 <= 259200 for i in range(3)) if state == "failed" else 0
                     )
-                    self.assertEqual(bool(result["verdict"]["reasons"]), fresh)
+                    self.assertEqual(result["verdict"]["level"] in {"watch", "problem"}, fresh)
                     if fresh and state == "failed":
                         self.assertIn(f"last {feed.duration(age)} ago", result["verdict"]["headline"])
                     acknowledged = json.loads(

@@ -2,7 +2,7 @@ import fixture from './fixtures/pane'
 import { expect, test } from 'claude-code/testing'
 import type { Row, Snapshot } from '../types'
 import { appearance, elapsed, rowDetail, licencePills, licenceColor, tokenChip, groups, tailIcon, plainPill,
-  dimensions, ownerName, strip, spendColor, relative, age, tailSvg } from '../hooks/format'
+  dimensions, ownerName, tabFor, working, strip, spendColor, relative, age, tailSvg } from '../hooks/format'
 
 test('real fixture has neutral unverified ticks, alert text and the licences line', () => {
   const { rows, licences, now } = fixture as Snapshot
@@ -123,4 +123,14 @@ test('finished ages stay narrow and tails keep icons without decorative bars', (
   const source = tailSvg([{ kind: 'command', at: 88, text: 'echo hi' }], 100)
   expect(source).toContain('⚡ echo hi')
   expect(source).not.toContain('│')
+})
+
+test('Now keeps working and finished rows together while only working rows count', () => {
+  const rows = ['running', 'launching', 'queued', 'verifying', 'done'].map((state) => ({
+    ...fixture.rows[0], state, section: state === 'done' ? 'Since you left' : 'Working'
+  })) as Row[]
+  expect(rows.map(tabFor)).toEqual(['Live', 'Live', 'Live', 'Live', 'Live'])
+  expect(rows.filter(working).length).toBe(4)
+  expect(tabFor({ ...rows[0], section: 'Needs you' })).toBe('Needs you')
+  expect(tabFor({ ...rows[0], section: 'Earlier' })).toBe('Earlier')
 })

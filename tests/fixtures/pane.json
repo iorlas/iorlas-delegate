@@ -3736,16 +3736,16 @@
     "headline": "Codex runs dry before reset",
     "reasons": [
       {
-        "text": "Codex runs dry before reset",
-        "session_id": null
-      },
-      {
         "text": "Grok: 3 failed starts \u00b7 last 1d ago",
         "session_id": "5c5c0241b7de42c5bc0495e0d262afcc"
       },
       {
         "text": "2 finished results not read yet",
         "session_id": "d7134f2c9eb84138b4a74c5bb911a1f6"
+      },
+      {
+        "text": "design: importance-based routing, free first: failed start",
+        "session_id": "e3ce791042ba485ea4a44a79704319ee"
       }
     ]
   },
