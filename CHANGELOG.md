@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.181.0 - 2026-12-22
+
+- Delegate lab pane: static samples of every UI candidate (/delegate-lab)
+
 ## 0.180.0 - 2026-12-22
 
 - Pane: no ASCII decoration, short ages, wrapper-free commands, no repeated summary
