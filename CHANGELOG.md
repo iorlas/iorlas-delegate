@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.185.0 - 2026-12-22
+
+- Lab round 3: readable tooltips, per-cell heat hits, solid hover panel, refined token mix, banners, rows, limit cards, whole-pane assemblies; drop rejected samples
+
 ## 0.184.0 - 2026-12-22
 
 - Do not track the generated plugin tsconfig
