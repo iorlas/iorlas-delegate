@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.183.0 - 2026-12-22
+
+- Lab: SVG variant gallery (gauges, bars, sparklines, motion, timelines, badges, banners, mixes)
+
 ## 0.182.0 - 2026-12-22
 
 - Feed: resumed rounds no longer flagged as retries, verdict reasons deduped, first tab counts working only
