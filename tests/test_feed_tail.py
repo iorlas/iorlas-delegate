@@ -2,6 +2,7 @@
 
 import io
 import json
+import shlex
 import unittest
 from pathlib import Path
 from typing import BinaryIO, cast
@@ -10,8 +11,10 @@ from unittest.mock import patch
 import hermetic  # noqa: F401
 from sessions import session_record
 
-from delegate import feed
+from delegate import console, feed
 from delegate.__main__ import main
+from delegate.activity import command_text
+from delegate.records import Record
 from delegate.registry import Registry
 
 
@@ -66,6 +69,37 @@ class Tail(unittest.TestCase):
         with patch("sys.stdout", new_callable=io.StringIO) as out:
             self.assertEqual(main(["feed", "tail", "--session", "tail-session", "--n", "2"]), 0)
         self.assertEqual(json.loads(out.getvalue()), result)
+
+    def test_command_display_is_shared_by_current_tail_and_console_without_rewriting_evidence(self):
+        path = self.record("running")
+        raw = Registry("owner").status("tail-session", observe=False)
+        command = "python3 -c 'print(42)'"
+        sandbox = "sandbox-exec -p '(version 1)(allow default)(deny network-outbound)(allow network-outbound ...)' "
+        script = "python3 - <<'PY'\nimport json\nfrom pathlib import Path\n\n# comment\nprint(json.dumps({'ok': True}))\nPY"
+        cases = [
+            (sandbox + command, command),
+            ("/usr/bin/" + sandbox + "-- /bin/zsh -lc " + shlex.quote(command), command),
+            ("bash -lc " + shlex.quote(sandbox + command), command),
+            ("sh -c " + shlex.quote(command), command),
+            (sandbox + script, "python3 inline script · print(json.dumps({'ok': True}))"),
+            ("zsh -lc " + shlex.quote(script), "python3 inline script · print(json.dumps({'ok': True}))"),
+        ]
+        for text, expected in cases:
+            with self.subTest(text=text):
+                event: Record = {"k": "command", "id": "cmd", "s": "running", "at": 121, "t": text}
+                stored = json.dumps(event) + "\n"
+                path.write_text(stored)
+                console.activity_summary.cache_clear()
+                self.assertEqual(console.activity_item(event)["t"], expected)
+                self.assertEqual(feed.row(raw, 125)["current"], expected)
+                self.assertEqual(feed.tail("tail-session")[0]["text"], expected)
+                self.assertEqual(path.read_text(), stored)
+                self.assertEqual(command_text(expected), expected)
+        long = "python3 - <<PY\nimport json\n" + "print(" + "x" * 100 + ")\nPY"
+        self.assertEqual(command_text(long), "python3 inline script · " + ("print(" + "x" * 100)[:79] + "…")
+        for text in ("bash -lc 'unterminated", "sandbox-exec -p 'unterminated", "env bash -lc 'echo hi'", "sh -c 'echo $1' name arg"):
+            self.assertEqual(command_text(text), text)
+        self.assertEqual(command_text("python3 - <<PY\nimport json\nPY\necho later"), "python3 inline script")
 
     def test_bounded_torn_corrupt_missing_and_failures(self):
         path = self.record("running")

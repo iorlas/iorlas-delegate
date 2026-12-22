@@ -185,7 +185,7 @@ print(json.dumps({'cpu': cpu, 'wall': wall, 'rows': len(snapshot['rows']), 'prof
     def test_attention_age_and_snapshot_detail(self):
         now = 1800000000
         for state in ("done", "failed", "interrupted", "stopped", "unknown", "running", "queued"):
-            for age in (7199, 7200, 7201, 86401):
+            for age in (7199, 7200, 7201, 86401, 259200, 259201):
                 with self.subTest(state=state, age=age):
                     raw = session_record(
                         session_id="synthetic",
@@ -206,7 +206,7 @@ print(json.dumps({'cpu': cpu, 'wall': wall, 'rows': len(snapshot['rows']), 'prof
                         result = feed.row(raw, now)
                     json.loads(json.dumps(feed.project([result], [], now)))
                     active = state in {"running", "queued"}
-                    attention = state in {"failed", "interrupted", "unknown"}
+                    attention = state in {"failed", "interrupted", "unknown"} and age <= 259200
                     self.assertEqual(
                         result["section"],
                         "Needs you" if attention else "Working" if active else "Since you left" if age <= 86400 else "Earlier",
@@ -384,7 +384,7 @@ print(json.dumps({'cpu': cpu, 'wall': wall, 'rows': len(snapshot['rows']), 'prof
         fixture = json.loads((Path(__file__).parent / "fixtures/pane.json").read_text())
         failed = []
         for row in fixture["rows"]:
-            raw = session_record(session_id=row["session_id"], parent_id=row["parent_id"], state=row["state"], tokens=row["tokens"])
+            raw = session_record(**{k: row[k] for k in ("session_id", "parent_id", "state", "tokens", "ended_at", "created_at")})
             projected = feed.row(raw, fixture["now"])
             self.assertEqual(projected["tokens"], row["tokens"])
             json.loads(json.dumps(feed.project([projected], [], fixture["now"])))
@@ -489,7 +489,8 @@ class Verdict(unittest.TestCase):
         self.assertEqual(result["verdict"]["level"], "problem")
         reasons = result["verdict"]["reasons"]
         self.assertEqual(
-            [r["text"] for r in reasons], ["Codex runs dry before reset", "Grok: 3 failed starts", "2 finished results not read yet"]
+            [r["text"] for r in reasons],
+            ["Codex runs dry before reset", "Grok: 3 failed starts · last 1d ago", "2 finished results not read yet"],
         )
         self.assertEqual(sum(r["alert"]["level"] == "watch" for r in d["rows"]), 6)
         self.assertNotIn("All quiet", result["verdict"]["headline"])

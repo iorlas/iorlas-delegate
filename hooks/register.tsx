@@ -164,34 +164,24 @@ export const register: Register = (on) => {
       const style = appearance(r, e.surface === 'desktop')
       const selected = state.selected === r.session_id
       const detail = rowDetail(r, now)
-      return (
-        <Box flexDirection="column" paddingY="xs">
+      return <Box flexDirection="column" paddingY="xs">
           <Button key={r.session_id} plain onPress={() => select(r.session_id)}>
-            <Box flexDirection="column">
-              <Box flexDirection="row" gap={1}>
+            <Box flexDirection="row" gap={1}>
+              <Box flexDirection="row" width={5} flexShrink={0}>
                 <Text dimColor>{connector}</Text><Text color={style.color}>{style.glyph}</Text>
-                <Box flexGrow={1} flexShrink={1} minWidth={0}>
-                  <Text wrap="truncate-end" maxLines={1} weight="semibold">
-                    {selected ? '▾ ' : ''}
-                    {r.title || r.session_id.slice(0, 8)}
-                  </Text>
-                </Box>
-                <Text dimColor tabular>
-                  {working(r)
-                    ? r.started_at == null
-                      ? '—'
-                      : elapsed(now - r.started_at)
-                    : relative(r.ended_at ?? r.updated_at ?? r.created_at, now)}
-                </Text>
               </Box>
-              <Box flexDirection="row">
-                {detail.activity && (
-                  <Text dimColor tabular wrap="truncate-end" maxLines={1}>
-                    {detail.activity}
-                  </Text>
-                )}
+              <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+                <Box flexDirection="row" gap={1}>
+                  <Box flexGrow={1} flexShrink={1} minWidth={0}>
+                    <Text wrap="truncate-end" maxLines={1} weight="semibold">
+                      {selected ? '▾ ' : ''}{r.title || r.session_id.slice(0, 8)}
+                    </Text>
+                  </Box>
+                  <Text dimColor tabular>{working(r) ? r.started_at == null ? '—' : elapsed(now - r.started_at) :
+                    relative(r.ended_at ?? r.updated_at ?? r.created_at, now)}</Text>
+                </Box>
                 <Text dimColor tabular wrap="truncate-end" maxLines={1}>
-                  {detail.activity ? ' · ' : ''}{detail.metadata} │ {tokenChip(r.tokens.new, maxTokens)}
+                  {detail.activity ? detail.activity + ' · ' : ''}{detail.metadata}{tokenChip(r.tokens.new, maxTokens)}
                 </Text>
               </Box>
             </Box>
@@ -206,45 +196,40 @@ export const register: Register = (on) => {
                 │ {tailIcon(item.kind, e.surface === 'desktop')} {item.text.length > 90 ? item.text.slice(0, 89) + '…' : item.text}
                 {' · '}{relative(item.at, now)}
               </Text>) : <Text dimColor>│ {r.current || 'no activity recorded'}</Text>}
-              <Text dimColor>fresh {count(r.tokens.fresh)} · out {count(r.tokens.out)} · cached {count(r.tokens.cached)} · Esc closes</Text>
+              <Text dimColor>{(r.tokens.fresh ?? r.tokens.out ?? r.tokens.cached) != null &&
+                `fresh ${count(r.tokens.fresh)} · out ${count(r.tokens.out)} · cached ${count(r.tokens.cached)} · `}Esc closes</Text>
             </Box>
           )}
         </Box>
-      )
     }
     const renderSessions = () => {
       try {
         return (
           <Box flexDirection="column">
-            <Box flexDirection="row" gap={2}>{tabs.map((tab) => <Button key={`tab:${tab}`} plain
-              onPress={() => update($, view, (old) => ({ ...old, tab, selected: null, tail: [], tailSession: null }))}>
-              <Text weight={(state.tab ?? snap?.default_tab ?? 'Live') === tab ? 'semibold' : 'regular'}
-                color={(state.tab ?? snap?.default_tab ?? 'Live') === tab ? 'claude' : 'muted'}>
-                {(state.tab ?? snap?.default_tab ?? 'Live') === tab ? '▸ ' : ''}{tab}
-                {tab === 'Needs you' && rows.some((r) => tabFor(r) === tab) ? ` · ${rows.filter((r) => tabFor(r) === tab).length}` : ''}
-              </Text></Button>)}</Box>
-            {members.some((r) => r.section === 'Needs you') && <Text dimColor>{[
-              members.some((r) => r.failed || r.verification_text.includes('rejected')) ? '✕ failed' : '',
-              members.some(unread) ? '✉ finished, result not read yet' : '', members.some((r) => r.stuck) ? '⚠ stuck' : ''
-            ].filter(Boolean).join('  ·  ')}</Text>}
-            {groups(members, sessionId).map((group) => <Box flexDirection="column">
+            <Box flexDirection="row" gap={2}>{tabs.map((tab) => {
+              const active = (state.tab ?? snap?.default_tab ?? 'Live') === tab
+              return <Button key={`tab:${tab}`} plain
+                onPress={() => update($, view, (old) => ({ ...old, tab, selected: null, tail: [], tailSession: null }))}>
+                <Box backgroundColor={active ? 'claude' : undefined} borderStyle={active ? 'round' : undefined}
+                  borderColor="claude" paddingX={1}>
+                  <Text weight={active ? 'semibold' : 'regular'} dimColor={!active}>
+                    {tab} · {rows.filter((r) => tabFor(r) === tab).length}
+                  </Text>
+                </Box></Button>
+            })}</Box>
+            {groups(members, sessionId).map((group) => <Box flexDirection="column" marginTop={1}>
               <Button key={`group:${group.id}`} plain onPress={() => update($, view, (old) => ({ ...old,
                 folded: { ...old.folded, [group.id]: !old.folded[group.id] } }))}>
-                <Text weight="semibold">┌ {group.own ? e.surface === 'desktop' ? '🏠 ' : '* ' : ''}
-                  {ownerName(group.rows[0], sessionId)} · {group.rows.filter(working).length} working ·
-                  {' '}{group.rows.filter((r) => r.state === 'done').length} done
-                  {group.rows.some((r) => r.section === 'Needs you') ? ` · ${group.rows.length} needs you` : ''}
+                <Text weight="semibold">{group.own ? e.surface === 'desktop' ? '🏠 ' : '* ' : ''}
+                  {ownerName(group.rows[0], sessionId)}
+                  {group.rows.some(working) ? ` · ${group.rows.filter(working).length} working` : ''}
                   {group.own && !stale && snap?.session_usage?.context_percent != null &&
                     <Text color={snap.session_usage.context_color}> · ctx {snap.session_usage.context_percent}%</Text>}
                   {group.own && !stale && snap?.session_usage?.cost_usd != null &&
                     <Text dimColor> · ~${snap.session_usage.cost_usd.toFixed(2)}</Text>}
                   {' '}{state.folded[group.id] ? '▸' : '▾'}</Text>
               </Button>
-              {!state.folded[group.id] && group.rows.map((r, i) => <Box flexDirection="column">
-                {(!i || group.rows[i - 1].section !== r.section) &&
-                  <Text weight="semibold" dimColor>── {r.section} · {group.rows.filter((x) => x.section === r.section).length} ──</Text>}
-                {renderRow(r, i === group.rows.length - 1 ? '└─' : '├─')}
-              </Box>)}
+              {!state.folded[group.id] && group.rows.map((r, i) => renderRow(r, i === group.rows.length - 1 ? '└─' : '├─'))}
             </Box>)}
           </Box>
         )
@@ -277,7 +262,7 @@ export const register: Register = (on) => {
       try {
         if (!snap) return null
         const { activity, spend } = snap
-        if (!activity.lanes.length) return <Text dimColor>No runs since {relative(activity.start, activity.end)}</Text>
+        if (!activity.lanes.length) return null
         const lanes = spend.harnesses.filter((p) => state.lane === 'other'
           ? !['codex', 'claude', 'glm', 'grok'].includes(p.harness) : p.harness === state.lane)
         const label = (lane: typeof activity.lanes[number]) => {
@@ -327,9 +312,11 @@ export const register: Register = (on) => {
     }
     return (
       <Box flexDirection="column" gap={1}>
-        {renderVerdict()}
-        {renderLicences()}
-        {renderActivity()}
+        <Box flexDirection="column">
+          {renderVerdict()}
+          {renderLicences()}
+          {renderActivity()}
+        </Box>
         {renderSessions()}
       </Box>
     )

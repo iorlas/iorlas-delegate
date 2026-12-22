@@ -2,7 +2,7 @@ import fixture from './fixtures/pane'
 import { expect, test } from 'claude-code/testing'
 import type { Row, Snapshot } from '../types'
 import { appearance, elapsed, rowDetail, licencePills, licenceColor, tokenChip, groups, tailIcon, plainPill,
-  dimensions, ownerName, strip, spendColor } from '../hooks/format'
+  dimensions, ownerName, strip, spendColor, relative } from '../hooks/format'
 
 test('real fixture has neutral unverified ticks, alert text and the licences line', () => {
   const { rows, licences, now } = fixture as Snapshot
@@ -37,12 +37,13 @@ test('real fixture has neutral unverified ticks, alert text and the licences lin
 test('the pane uses feed severity, without local wait thresholds', () => {
   const base = fixture.rows[0] as Row
   const running = { ...base, state: 'running', stuck: false, current_since: 1,
-    waiting_on: 'model' as const, alert: { level: 'good' as const, why: null } }
+    waiting_on: 'model' as const, ended_at: null, alert: { level: 'good' as const, why: null } }
   expect(appearance(running).color).toBe('claude')
   expect(appearance({ ...running, alert: { level: 'watch', why: 'quiet 4m' } }).color).toBe('warning')
   expect(rowDetail({ ...running, alert: { level: 'problem', why: 'running 1h' } }, 9000).activity).toBe('running 1h')
   expect(elapsed(4321)).toBe('1h 12m')
   expect(elapsed(125)).toBe('2m 5s')
+  expect(rowDetail({ ...running, harness: 'codex', actual_model: 'gpt-5', started_at: 8880 }, 9000).metadata).toBe('took 2m')
 })
 
 test('activity strip has a fixed window, bounded minimum bars, escaping and only new-token labels', () => {
@@ -88,10 +89,10 @@ test('activity scale starts at window edge, includes short and active states, an
 })
 
 test('token bars scale within the view and terminal icons stay plain', () => {
-  expect(tokenChip(171000, 171000)).toBe('█ 171k new')
-  expect(tokenChip(0, 171000)).toBe('▁ 0 new')
-  expect(tokenChip(null, 171000)).toBe('— new')
-  expect(tokenChip(1000, 171000)).toBe('▁ 1k new')
+  expect(tokenChip(171000, 171000)).toBe(' · █ 171k new')
+  expect(tokenChip(0, 171000)).toBe('')
+  expect(tokenChip(null, 171000)).toBe('')
+  expect(tokenChip(1000, 171000)).toBe(' · ▁ 1k new')
   expect(plainPill('🔴 Grok ✕3')).toBe('● Grok ✕3')
   const kinds = ['message', 'command', 'read', 'edit', 'search', 'test', 'error', 'final']
   expect(kinds.map((k) => tailIcon(k, true))).toEqual(['💬', '⚡', '📖', '✏️', '🔍', '🧪', '❌', '🏁'])
@@ -100,4 +101,17 @@ test('token bars scale within the view and terminal icons stay plain', () => {
   const rows = [{ ...base, parent_id: 'earlier', section: 'Earlier' },
     { ...base, parent_id: 'busy', state: 'running' }, { ...base, parent_id: 'own' }] as Row[]
   expect(groups(rows, 'own').map((g) => g.id)).toEqual(['own', 'busy', 'earlier'])
+})
+
+test('ages stay relative through fourteen days; metadata names each model once', () => {
+  const now = new Date(2026, 11, 22, 12).getTime() / 1000
+  expect(relative(null, now)).toBe('—')
+  expect(relative(now - 60, now)).toBe('1m ago')
+  expect(relative(now - 86400, now)).toBe('yesterday')
+  for (const days of [2, 4, 14]) expect(relative(now - days * 86400, now)).toBe(`${days}d ago`)
+  expect(relative(now - 15 * 86400, now)).toBe('Dec 7')
+  for (const [harness, model] of [['grok', 'grok'], ['claude', 'claude-haiku-5-5'], ['codex', 'gpt-5']]) {
+    const row = { ...fixture.rows[0], harness, actual_model: model, started_at: null } as Row
+    expect(rowDetail(row, now).metadata).toBe(harness === 'codex' ? 'codex · gpt-5' : model)
+  }
 })

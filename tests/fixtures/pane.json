@@ -3124,8 +3124,8 @@
       "streak": 0,
       "stale": true,
       "text": "\ud83d\udd34 Codex 76%",
-      "detail": "Codex weekly 76% \u2192 projected 106% \u00b7 resets in 48h \u00b7 read 10h ago",
-      "title": "Codex weekly 76% \u2192 projected 106% \u00b7 resets in 48h \u00b7 read 10h ago",
+      "detail": "Codex weekly 76% \u2192 projected 106% \u00b7 resets in 2d \u00b7 read 10h ago",
+      "title": "Codex weekly 76% \u2192 projected 106% \u00b7 resets in 2d \u00b7 read 10h ago",
       "hollow": false
     },
     {
@@ -3168,8 +3168,8 @@
       "streak": 0,
       "stale": false,
       "text": "\ud83d\udfe2 Claude 20%",
-      "detail": "Claude weekly 20% → projected 40% · resets in 84h · read 0m ago · 5h 10% → projected 20% · resets in 2h · read 0m ago",
-      "title": "Claude weekly 20% → projected 40% · resets in 84h · read 0m ago · 5h 10% → projected 20% · resets in 2h · read 0m ago",
+      "detail": "Claude weekly 20% → projected 40% · resets in 3d 12h · read 0m ago · 5h 10% → projected 20% · resets in 2h · read 0m ago",
+      "title": "Claude weekly 20% → projected 40% · resets in 3d 12h · read 0m ago · 5h 10% → projected 20% · resets in 2h · read 0m ago",
       "hollow": false
     }
   ],
@@ -3740,7 +3740,7 @@
         "session_id": null
       },
       {
-        "text": "Grok: 3 failed starts",
+        "text": "Grok: 3 failed starts \u00b7 last 1d ago",
         "session_id": "5c5c0241b7de42c5bc0495e0d262afcc"
       },
       {
