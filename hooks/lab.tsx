@@ -1,10 +1,13 @@
+import { atom, read, update } from 'claude-code'
 import type { BoxProps, ButtonProps, On, RenderElement, ThemeKey } from 'claude-code'
 import type { Row, Spend } from '../types'
 import { strip, tailIcon } from './format'
 import { renderSvgLab } from './lab-svg'
 import { renderR2Lab } from './lab-r2'
+import { renderR3Lab } from './lab-r3'
 
 const PANE = 'delegate-lab'
+const pulseSpeed = atom({ plugin: 'iorlas-delegate', key: 'lab-pulse-speed' } as const, 0)
 const sizes = ['caption', 'footnote', 'body', 'heading', 'title'] as const
 const weights = ['regular', 'medium', 'semibold', 'bold'] as const
 const themes = ['text', 'inverseText', 'inactive', 'subtle', 'suggestion', 'remember', 'success', 'error', 'warning',
@@ -32,7 +35,8 @@ export const registerLab = (on: On) => {
     await $.ui.open({ id: PANE, title: 'Delegate lab', focus: true, placement: 'full' })
     return { text: 'Delegate lab opened.' }
   })
-  on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => {
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const speed = await read($, pulseSpeed)
     const { Box, Text, Button, Progress, Markdown, Link, Code } = $.ui.resolve(e)
     const svg = (source: string, alt: string, width: number, height: number) => {
       if (e.surface === 'terminal') return <Text dimColor>{alt} (SVG unavailable)</Text>
@@ -171,6 +175,7 @@ export const registerLab = (on: On) => {
       })}
       {renderSvgLab($, e)}
       {renderR2Lab($, e)}
+      {renderR3Lab($, e, speed, async (value) => { await update($, pulseSpeed, () => value) })}
       {group('M', 'Other', () => [
         sample('M working', () => <Progress label="Working" />),
         sample('M link', () => <Link href="https://example.com" label="Example link" />),

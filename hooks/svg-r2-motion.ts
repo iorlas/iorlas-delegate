@@ -35,15 +35,10 @@ export const motionR2 = (style: number) => {
   if (style === 7) body = animatedPath('M10 65 H80 L95 60 L105 67 L115 42 L126 88 L138 57 L150 65 H310',
     palette.success, animate('stroke-dashoffset', '100;0', '5s'), 'pathLength="100" stroke-dasharray="30 70"') +
     path('M10 65 H310', 'none', `stroke="${palette.inactive}" opacity=".15"`)
-  if (style === 8) body = rect(100, 38, 120, 44, palette.ink, 22) + text(125, 65, 'working', palette.accent, 15) +
-    `<ellipse cx="160" cy="60" rx="85" ry="40" fill="none" stroke="${palette.inactive}" opacity=".2"/>` +
-    `<circle r="3" fill="${palette.accent}"><animateMotion dur="8s" repeatCount="indefinite" ` +
-    'path="M245 60 A85 40 0 1 1 75 60 A85 40 0 1 1 245 60"/></circle>'
   return svg(body, 320, 120)
 }
 export const motionR2Samples = [
   'Draw line · new token history', 'Stepped count-up · cumulative tokens', 'Three pulse speeds · token rate',
   'Breathe only above 80% · limit pressure', 'State-change ripple · one-shot in product, loops for demo',
-  'Progress shimmer · active work', 'Left-scrolling ticks · live operation feed', 'Heartbeat · live session',
-  'Orbit dot · working badge'
+  'Progress shimmer · active work', 'Left-scrolling ticks · live operation feed', 'Heartbeat · live session'
 ].map((caption, i) => sample(`${caption} · prefers-reduced-motion: static in product`, 320, 120, () => motionR2(i), true))

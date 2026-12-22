@@ -1,10 +1,9 @@
 import type { EngineInterface, RenderInput, RenderElement } from 'claude-code'
-import { palette } from './svg-kit'
-import type { GalleryGroup, Sample } from './svg-kit'
+import type { GalleryGroup } from './svg-kit'
 import { mixOverlay, mixR2Samples } from './svg-r2-mix'
 import { motionR2Samples } from './svg-r2-motion'
 import { overlaySamples } from './svg-r2-overlays'
-import type { Overlay } from './svg-r2-overlays'
+import { labDrawing } from './lab-overlay'
 import { rowDrawings, sessionRows } from './svg-r2-rows'
 import { calmSamples, pairSamples } from './svg-r2-verdict'
 
@@ -18,55 +17,7 @@ export const r2Groups: GalleryGroup[] = [
 
 export function renderR2Lab($: EngineInterface, e: RenderInput<'Pane'>): RenderElement {
   const { Box, Text } = $.ui.resolve(e)
-  const drawing = (item: Sample) => {
-    if (e.surface === 'terminal') return <Text dimColor>{item.caption} (SVG unavailable)</Text>
-    const { Svg } = $.ui.resolve(e)
-    return <Svg source={item.build()} alt={item.caption} width={item.width} height={item.height}
-      isInteractive={item.interactive} />
-  }
-  const overlay = (item: Overlay, id: string) => {
-    if (e.surface === 'terminal') return drawing(item)
-    // Svg establishes the pixel size. Weighted rows/columns share that exact footprint.
-    const ys = [...new Set(item.hits.map((h) => h.y))].sort((a, b) => a - b)
-    let cursorY = 0
-    return <Box key={`${id}:chart`} position="relative" alignSelf="flex-start" flexShrink={0}>
-      {drawing(item)}
-      <Box position="absolute" top={0} bottom={0} left={0} right={0} flexDirection="column" gap={0}>
-        {ys.flatMap((y) => {
-          const hits = item.hits.filter((h) => h.y === y), height = hits[0]!.height, gap = y - cursorY
-          cursorY = y + height
-          let previousX = 0
-          return [<Box height={0} flexGrow={gap} flexShrink={0} />,
-            <Box key={`${id}:y:${y}`} flexDirection="row" gap={0} height={0} flexGrow={height} flexShrink={0}>
-              {hits.flatMap((hit, i) => {
-                const gapX = hit.x - previousX
-                previousX = hit.x + hit.width
-                const edge = hit.x + hit.width / 2 > item.width / 2
-                return [<Box width={0} flexGrow={gapX} flexShrink={0} />,
-                  <Box key={`${id}:slot:${y}:${i}`} position="relative" width={0} flexGrow={hit.width} flexShrink={0}>
-                    <Box key={`${id}:hit:${y}:${i}`} position="absolute" top={0} bottom={0} left={0} right={0}>
-                      <Box position="absolute" top={0} bottom={0} left={0} right={0} borderStyle="single"
-                        borderColor={palette.inactive} borderDimColor display={item.alignment ? 'flex' : 'none'}
-                        hover={{ ...(item.alignment ? {} : { display: 'flex' as const }),
-                          borderColor: palette.accent, borderDimColor: false }} />
-                      <Box position="absolute" top={item.below ? undefined : 0} bottom={item.below ? 0 : undefined}
-                        left={0} right={0} height={0}>
-                        <Box position="absolute" top={item.below ? 0 : undefined} bottom={item.below ? undefined : 0}
-                          left={edge ? undefined : 0} right={edge ? 0 : undefined} width={16} display="none"
-                          hover={{ display: 'flex' }} borderStyle="round" backgroundColor="subtle" padding="xs">
-                          <Text size="caption">{hit.detail}</Text>
-                        </Box>
-                      </Box>
-                    </Box>
-                  </Box>]
-              })}
-              <Box width={0} flexGrow={item.width - previousX} flexShrink={0} />
-            </Box>]
-        })}
-        <Box height={0} flexGrow={item.height - cursorY} flexShrink={0} />
-      </Box>
-    </Box>
-  }
+  const { drawing, overlay, detail } = labDrawing($, e)
   const rows = () => <Box flexDirection="column" gap="md">{sessionRows.map((row, i) =>
     <Box key={`X:${i}`} position="relative" flexDirection="column" gap="xs" padding={row.airy ? 'md' : 'xs'}
       borderStyle="round" borderColor="subtle" hover={{ backgroundColor: 'subtle' }}>
@@ -79,10 +30,7 @@ export function renderR2Lab($: EngineInterface, e: RenderInput<'Pane'>): RenderE
         {rowDrawings.map((item) => <Box key={`X:${i}:${item.caption}`}>{drawing(item)}</Box>)}
         <Text dimColor>{row.age}</Text>
       </Box>
-      {row.detail && <Box position="absolute" top={3} left={0} display="none" hover={{ display: 'flex' }}
-        borderStyle="round" backgroundColor="subtle" padding="sm" flexDirection="column">
-        <Text size="caption">Review result · 24-hour token detail</Text>{drawing(overlaySamples[0]!)}
-      </Box>}
+      {row.detail && detail()}
     </Box>)}</Box>
   const group = (entry: GalleryGroup) => {
     try {

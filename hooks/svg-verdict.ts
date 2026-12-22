@@ -6,10 +6,9 @@ export const verdictArt = (style: number) => {
   const state = style % 3, color = [palette.success, palette.warning, palette.error][state]!
   let body = rect(0, 0, 320, 128, background, 12)
   if (style === 0 || style === 4) body += rect(0, 0, 320, 128, 'url(#gradient)', 12, 'opacity=".2"')
-  const pattern = style === 2 ? path('M0 16 L16 0 M0 32 L32 0 M16 32 L32 16', 'none',
-    `stroke="${color}" stroke-opacity=".2"`) : style === 3 ? circle(8, 8, 1.2, color, 'opacity=".3"') :
+  const pattern = style === 3 ? circle(8, 8, 1.2, color, 'opacity=".3"') :
     path('M0 0 H24 V24', 'none', `stroke="${palette.inactive}" stroke-opacity=".18"`)
-  if (style >= 2) body += `<defs><pattern id="pattern" width="${style === 2 ? 32 : 24}" height="${style === 2 ? 32 : 24}" ` +
+  if (style >= 3) body += `<defs><pattern id="pattern" width="24" height="24" ` +
     `patternUnits="userSpaceOnUse">${pattern}</pattern></defs>` + rect(0, 0, 320, 128, 'url(#pattern)', 12)
   const glyph = state === 0 ? path('M23 58 l14 15 l25 -31', 'none', `stroke="${color}" stroke-width="6"`) :
     state === 1 ? path('M43 31 l24 44 h-48 Z', 'none', `stroke="${color}" stroke-width="4"`) + text(39, 66, '!', color, 26) :
@@ -19,6 +18,6 @@ export const verdictArt = (style: number) => {
   return svg(body, 320, 128)
 }
 export const verdictSamples = [
-  ['Good: gradient header, dark', 0], ['Problem: diagonal stripes, dark', 2],
+  ['Good: gradient header, dark', 0],
   ['Good: subtle dots, dark', 3], ['Watch: grid + gradient, light-safe', 4]
 ].map(([label, style]) => sample(String(label), 320, 128, () => verdictArt(Number(style))))
