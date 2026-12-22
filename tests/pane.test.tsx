@@ -20,12 +20,13 @@ test('tabs share grouped rows, compact licences, deduplicated verdict and revers
     expect((await ui.find({ key: 'tab:Needs you' }))?.text).toContain('Needs you · 6')
     expect(await ui.find({ type: 'Text', text: /✕ failed ·|✉ finished, result not read yet|──|┌/ })).toBeUndefined()
     for (const tab of ['Live', 'Needs you', 'Earlier']) {
-      expect((await ui.find({ key: `tab:${tab}` }))?.text).toContain(`${tab} · `)
+      expect((await ui.find({ key: `tab:${tab}` }))?.text).toBe(tab === 'Live' ? 'Now' :
+        `${tab} · ${fixture.rows.filter((r) => r.section === tab).length}`)
     }
     const chip = (await ui.findAll({ type: 'Box' })).find((b) => b.props.backgroundColor === 'claude')
     expect(chip?.props.borderStyle).toBe('round')
     expect(await ui.find({ key: 'reason:0' })).toBeUndefined()
-    expect((await ui.find({ key: 'reasons' }))?.text).toBe('▸ 2 more')
+    expect((await ui.find({ key: 'reasons' }))?.text).toBe('▸ 3 more')
     await ui.press({ key: 'reasons' })
     if (!(await ui.find({ key: 'reason:0' }))) throw Error("await ui.find({ key: 'reason:0' })")
     if (!(await ui.find({ key: 'reason:1' }))) throw Error("await ui.find({ key: 'reason:1' })")
@@ -247,7 +248,7 @@ test('selected running tails poll every three seconds; finished tails once with 
   await ui.unmount()
 })
 
-test('unread selection acknowledges through the existing path and follows its row into Live', async ($, on) => {
+test('unread selection acknowledges through the existing path and follows its row into Now', async ($, on) => {
   mock.store(on)
   mock.clock(on)
   on('session.id', () => ({ value: 'owner' }))
@@ -274,7 +275,7 @@ test('unread selection acknowledges through the existing path and follows its ro
   expect((await ui.find({ key: 'tab:Needs you' }))?.text).toContain('Needs you · 1')
   await ui.press({ key: unread.session_id })
   expect(acknowledged).toBe(true)
-  expect((await ui.find({ key: 'tab:Live' }))?.text).toBe('Live · 1')
+  expect((await ui.find({ key: 'tab:Live' }))?.text).toBe('Now')
   expect((await ui.find({ key: 'tab:Needs you' }))?.text).toBe('Needs you · 0')
   expect(await ui.find({ type: 'Text', text: /✓ Finished/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /fresh .*Esc closes/ })).toBeDefined()
@@ -343,4 +344,32 @@ test('a failed native usage call still refreshes workers and omits session figur
   expect(await ui.find({ type: 'Text', text: /~\$/ })).toBeUndefined()
   await $.session.end({ reason: 'clear', sessionId: 'owner', resume: { id: 'owner' } })
   await ui.unmount()
+})
+
+test('Now counts only working rows and captions finished rows on both surfaces', async ($, on) => {
+  mock.store(on)
+  mock.clock(on)
+  on('session.id', () => ({ value: 'owner' }))
+  let rows: Snapshot['rows'] = []
+  on('state.get', { key: 'feed' }, () => ({ value: { value: { shape: 'feed-12',
+    value: { snapshot: { ...fixture, default_tab: 'Live', rows }, error: false, tick: 0 } }, version: 1 } }))
+  for (const surface of ['desktop', 'terminal'] as const) {
+    for (const [running, finished] of [[0, 0], [0, 8], [2, 0], [2, 3]]) {
+      rows = Array.from({ length: running + finished }, (_, i) => ({ ...fixture.rows[0],
+        session_id: `row${i}`, parent_id: 'owner', state: i < running ? 'running' : 'done',
+        section: i < running ? 'Working' : 'Since you left', stuck: false, delivered: true,
+        alert: { level: 'good', why: null } }))
+      const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface,
+        props: { title: 'Delegate', isFocused: true, bodyColumns: 80, placement: 'dock',
+          scroll: { offset: 0, bodyRows: 20 }, view: {} } })
+      expect((await ui.find({ key: 'tab:Live' }))?.text).toBe(running ? `Now · ${running}` : 'Now')
+      const caption = await ui.find({ type: 'Text', text: `Finished since you left · ${finished}` })
+      if (finished) {
+        expect(caption?.props.dimColor).toBe(true)
+        expect(caption?.props.size).toBe('caption')
+      } else expect(caption).toBeUndefined()
+      for (const row of rows) expect(await ui.find({ key: row.session_id })).toBeDefined()
+      await ui.unmount()
+    }
+  }
 })

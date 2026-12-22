@@ -8,10 +8,11 @@ import sys
 import time
 import unittest
 from pathlib import Path
-from typing import cast, override
+from typing import cast
 from unittest.mock import patch
 
 import hermetic  # noqa: F401
+from feed_fixture import FeedFixture
 from sessions import session_record
 
 from delegate import feed, quota
@@ -454,34 +455,7 @@ print(json.dumps({'cpu': cpu, 'wall': wall, 'rows': len(snapshot['rows']), 'prof
             self.assertFalse(quota.fresh(window, 100, 99))
 
 
-class Verdict(unittest.TestCase):
-    @override
-    def setUp(self):
-        self.fixture = json.loads((Path(__file__).parent / "fixtures/pane.json").read_text())
-        self.now = self.fixture["now"]
-
-    def row(self, **changes: object) -> Record:
-        return cast(
-            Record,
-            {
-                **self.fixture["rows"][0],
-                "session_id": "sample",
-                "title": str(changes.get("session_id", "task")),
-                "state": "done",
-                "failed": False,
-                "stuck": False,
-                "delivered": True,
-                "verification_text": "",
-                "created_at": self.now - 120,
-                "started_at": self.now - 100,
-                "ended_at": self.now - 60,
-                "updated_at": self.now - 60,
-                "last_activity_at": self.now - 1,
-                "commands": None,
-                **changes,
-            },
-        )
-
+class Verdict(FeedFixture):
     def test_real_fixture_verdict_is_reproducible(self):
         d = self.fixture
         result = json.loads(json.dumps(feed.project(d["rows"], d["limits"], d["now"])))
@@ -490,7 +464,11 @@ class Verdict(unittest.TestCase):
         reasons = result["verdict"]["reasons"]
         self.assertEqual(
             [r["text"] for r in reasons],
-            ["Codex runs dry before reset", "Grok: 3 failed starts · last 1d ago", "2 finished results not read yet"],
+            [
+                "Grok: 3 failed starts · last 1d ago",
+                "2 finished results not read yet",
+                "design: importance-based routing, free first: failed start",
+            ],
         )
         self.assertEqual(sum(r["alert"]["level"] == "watch" for r in d["rows"]), 6)
         self.assertNotIn("All quiet", result["verdict"]["headline"])
@@ -516,7 +494,7 @@ class Verdict(unittest.TestCase):
             self.assertEqual(pill["streak"], count)
             self.assertEqual(pill["level"], 2 if count >= 3 else 1)
             self.assertEqual(result["verdict"]["level"], "problem" if count >= 3 else "watch")
-            self.assertIn(f"{count} failed starts", result["verdict"]["reasons"][0]["text"])
+            self.assertIn(f"{count} failed starts", result["verdict"]["headline"])
             success = self.row(harness="grok", created_at=self.now)
             self.assertEqual(feed.capacity([success, *rows], [], self.now)[0]["streak"], 0)
             self.assertEqual(feed.capacity([{**r, "stop_requested": True} for r in rows], [], self.now)[0]["streak"], 0)
@@ -567,7 +545,14 @@ class Verdict(unittest.TestCase):
         self.assertEqual(feed.alert(self.row(state="stopped", failed=True), self.now, frozenset())["level"], "good")
 
     def test_retries_same_title_and_parent_only_within_six_hours(self):
-        for count, failures, expected in [(2, 0, "good"), (3, 0, "watch"), (5, 0, "problem"), (3, 2, "problem")]:
+        for count, failures, expected in [
+            (2, 0, "good"),
+            (3, 0, "good"),
+            (5, 0, "good"),
+            (5, 1, "good"),
+            (3, 2, "watch"),
+            (5, 2, "problem"),
+        ]:
             rows = [
                 self.row(session_id=f"r{i}", title="task", failed=i < failures, state="failed" if i < failures else "done")
                 for i in range(count)
@@ -583,6 +568,25 @@ class Verdict(unittest.TestCase):
         json.loads(json.dumps(feed.project(rows, [], self.now)))
         self.assertTrue(all(feed.signal(r)["level"] == "good" for r in rows))
 
+    def test_retry_interruptions_ack_and_owner_stops(self):
+        for stopped, state, expected in [(False, "interrupted", "watch"), (True, "failed", "good"), (False, "unknown", "good")]:
+            rows = [
+                self.row(session_id=f"r{i}", title="task", state=state if i < 2 else "done", failed=i < 2, stop_requested=stopped)
+                for i in range(3)
+            ]
+            feed.project(rows, [], self.now, ack=frozenset({"r0"}))
+            self.assertEqual(feed.signal(next(r for r in rows if r["session_id"] == "r2"))["level"], expected)
+            self.assertEqual(feed.signal(next(r for r in rows if r["session_id"] == "r0"))["level"], "good")
+
+    def test_verdict_distinct_text_keeps_first_session_and_omits_headline(self):
+        rows = [
+            self.row(session_id=sid, title=title, failed=True, state="failed")
+            for sid, title in [("a", "headline"), ("b", "repeat"), ("c", "repeat"), ("d", "last")]
+        ]
+        result = cast(Record, feed.project(rows, [], self.now)["verdict"])
+        self.assertEqual(result["headline"], "headline: failed")
+        self.assertEqual(result["reasons"], [{"text": "repeat: failed", "session_id": "b"}, {"text": "last: failed", "session_id": "d"}])
+
     def test_clear_working_idle_open_work_limits_and_reason_cap(self):
         rows = [self.row()]
         clear = json.loads(json.dumps(feed.project(rows, [], self.now)))["verdict"]
@@ -595,7 +599,7 @@ class Verdict(unittest.TestCase):
         self.assertEqual(watch["level"], "watch")
         rejected = json.loads(json.dumps(feed.project([self.row(delivered=False, verification_text="✗ rejected")], [], self.now)))
         self.assertEqual(rejected["verdict"]["level"], "problem")
-        self.assertIn("verification rejected", rejected["verdict"]["reasons"][0]["text"])
+        self.assertIn("verification rejected", rejected["verdict"]["headline"])
         for projected, expected in [(79.9, "clear"), (80, "watch"), (100, "watch"), (100.1, "problem")]:
             w = {**self.fixture["limits"][0], "projected_pct": projected}
             self.assertEqual(json.loads(json.dumps(feed.project([self.row()], [w], self.now)))["verdict"]["level"], expected)
@@ -696,7 +700,6 @@ class Verdict(unittest.TestCase):
             self.assertEqual(any(f["kind"] == "micro" for f in flags), alias != "haiku")
 
     def test_warm_sibling_title_heuristic_boundaries(self):
-
         r = self.row(title="pane strip spend", parent_id="parent")
         for title, parent, gap, expected in [
             ("pane strip spend", "other", 3599, True),
@@ -710,7 +713,6 @@ class Verdict(unittest.TestCase):
             self.assertEqual(warm_sibling(r, [sibling], self.now), expected)
 
     def test_cache_verdict_exact_boundaries_and_model_families(self):
-
         base = metrics([])
         for hit, ratio, failure, peak, expected in [
             (90, 1.5, 0, 400000, 0),
@@ -730,7 +732,7 @@ class Verdict(unittest.TestCase):
         rows = [self.row(session_id="read", actual_model="sonnet", tokens={"in": 1000000, "cached": 590000, "out": 1})]
         result = json.loads(json.dumps(feed.project(rows, [], self.now)))
         self.assertEqual(result["verdict"]["level"], "problem")
-        self.assertIn("heavy read", result["verdict"]["reasons"][0]["text"])
+        self.assertIn("heavy read", result["verdict"]["headline"])
         self.assertLessEqual(len(result["verdict"]["reasons"]), 3)
         rows += [self.row(session_id="haiku", actual_model="haiku", tokens={"in": 3000000, "cached": 3000000})]
         lane = json.loads(json.dumps(feed.spend(rows, self.now)))["harnesses"][0]
@@ -803,9 +805,9 @@ class Verdict(unittest.TestCase):
             verdict = cast(Record, projected["verdict"])
             self.assertEqual(verdict["level"], "watch" if percent >= 85 else "clear")
             reasons = cast(list[Record], verdict["reasons"])
-            self.assertEqual(len(reasons), int(percent >= 85))
-            if reasons:
-                self.assertEqual(reasons[0]["text"], f"This session context {percent:g}%: compact or hand off · ~$3.40")
+            self.assertEqual(reasons, [])
+            if percent >= 85:
+                self.assertEqual(verdict["headline"], f"This session context {percent:g}%: compact or hand off · ~$3.40")
         self.assertEqual(feed.session_usage(""), {})
         for value in [":", ":0", "84:"]:
             usage = feed.session_usage(value)

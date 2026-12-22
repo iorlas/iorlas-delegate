@@ -165,8 +165,8 @@ def project(
         if r["title"] and 0 <= now - (cast(float | None, r["created_at"]) or 0) <= 21600:
             retries[(r["title"], r["parent_id"])].append(r)
     for group in retries.values():
-        if len(group) >= 3:
-            level = "problem" if len(group) >= 5 or sum(r["failed"] and not owner_stopped(r) for r in group) >= 2 else "watch"
+        if len(group) >= 3 and sum(r["state"] in {"failed", "interrupted"} and not owner_stopped(r) for r in group) >= 2:
+            level = "problem" if len(group) >= 5 else "watch"
             for r in group:
                 if r["session_id"] not in ack and not owner_stopped(r) and signal(r)["level"] != "problem":
                     r["alert"] = {"level": level, "why": f"{len(group)} rounds in 6h"}
@@ -307,21 +307,25 @@ def verdict(
     grouped.update(r["session_id"] for r in uncollected if signal(r)["level"] == "watch")
     for r in rows:
         if signal(r)["level"] != "good" and r["session_id"] not in grouped:
-            reasons.append(
-                (
-                    2 if signal(r)["level"] == "problem" else 1,
-                    f"{r['title'] or str(r['session_id'])[:8]}: {signal(r)['why']}",
-                    cast(str, r["session_id"]),
-                )
-            )
+            text = f"{r['title'] or str(r['session_id'])[:8]}: {signal(r)['why']}"
+            reasons.append((2 if signal(r)["level"] == "problem" else 1, text, cast(str, r["session_id"])))
     for lane in cast(list[Record], spending["harnesses"]):
         if lane["level"]:
             reasons.append((cast(int, lane["level"]), str(lane["reason"]), None))
-    reasons.sort(key=lambda reason: -reason[0])
+    reasons = unique_reasons(reasons)
     level, headline = headline_for(rows, reasons, now, since)
+    details = reasons[1:]
     if corrupt:
+        details = reasons
         level, headline = "blind", "No fresh data · as of " + time.strftime("%H:%M", time.localtime(now))
-    return {"level": level, "headline": headline, "reasons": [{"text": text, "session_id": sid} for _, text, sid in reasons[:3]]}
+    return {"level": level, "headline": headline, "reasons": [{"text": text, "session_id": sid} for _, text, sid in details[:3]]}
+
+
+def unique_reasons(reasons: list[tuple[int, str, str | None]]) -> list[tuple[int, str, str | None]]:
+    distinct = {}
+    for reason in reasons:
+        distinct.setdefault(reason[1], reason)
+    return sorted(distinct.values(), key=lambda reason: -reason[0])
 
 
 def headline_for(rows: list[Record], reasons: list[tuple[int, str, str | None]], now: float, since: float) -> tuple[str, str]:
