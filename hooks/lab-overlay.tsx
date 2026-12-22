@@ -1,5 +1,5 @@
-import type { EngineInterface, RenderInput, RenderElement } from 'claude-code'
-import { palette } from './svg-kit'
+import { palette } from './theme'
+import type { BoxProps, EngineInterface, RenderInput, RenderElement } from 'claude-code'
 import type { Sample } from './svg-kit'
 import type { Overlay, Hit } from './svg-r2-overlays'
 import { sparkLine } from './svg-r2-overlays'
@@ -16,6 +16,13 @@ export function labDrawing($: EngineInterface, e: RenderInput<'Pane'>) {
     return <Svg source={item.build()} alt={item.caption} width={item.width} height={item.height}
       isInteractive={item.interactive} />
   }
+  const tooltip = (lines: string[], props: BoxProps = {}, chart?: Sample) =>
+    e.surface === 'terminal' ? <Text dimColor>{lines.join(' · ')}</Text> :
+    <Box position="absolute" display="none" hover={{ display: 'flex' }} borderStyle="round" borderColor="inactive"
+      backgroundColor={palette.ink} padding="sm" flexDirection="column" gap={0} width={52} {...props}>
+      {chart && drawing(chart)}
+      {lines.map((line, i) => <Text key={`tip:${i}`} size="caption" color={palette.paper}>{line}</Text>)}
+    </Box>
   const overlay = (item: Overlay, id: string) => {
     if (e.surface === 'terminal') return drawing(item)
     const reveal = (hit: Hit, i: number) => {
@@ -30,12 +37,8 @@ export function labDrawing($: EngineInterface, e: RenderInput<'Pane'>) {
             borderColor: palette.accent, borderDimColor: false }} />
         <Box position="absolute" top={below ? undefined : 0} bottom={below ? 0 : undefined}
           left={0} right={0} height={0}>
-          <Box position="absolute" top={below ? 0 : undefined} bottom={below ? undefined : 0}
-            left={edge ? undefined : 0} right={edge ? 0 : undefined} width={Math.min(cap, hit.detail.length + 4)}
-            display="none" hover={{ display: 'flex' }} borderStyle="round" borderColor="inactive"
-            backgroundColor={palette.ink} padding="sm">
-            <Text size="caption" color="text" maxLines={1} wrap="truncate-end">{hit.detail}</Text>
-          </Box>
+          {tooltip([hit.detail], { top: below ? 0 : undefined, bottom: below ? undefined : 0,
+            left: edge ? undefined : 0, right: edge ? 0 : undefined, width: Math.min(cap, hit.detail.length + 4) })}
         </Box>
       </Box>
     }
@@ -87,13 +90,8 @@ export function labDrawing($: EngineInterface, e: RenderInput<'Pane'>) {
 
   const detail = () => e.surface === 'terminal' ? <Text dimColor>24h detail (SVG unavailable)</Text> :
     <Box position="absolute" top={0} left={0} right={0} height={0}>
-    <Box position="absolute" bottom={0} left={0} width={42} display="none"
-      hover={{ display: 'flex' }} borderStyle="round" borderColor="inactive" backgroundColor={palette.ink}
-      padding="sm" flexDirection="column" gap={0}>
-      {drawing(detailSpark)}
-      <Text size="caption" color="text">24h · 100k tokens</Text>
-      <Text size="caption" color="text">30 operations · 2 failures</Text>
-      <Text size="caption" color="text">Claude · last active 1m ago</Text>
-    </Box></Box>
-  return { drawing, overlay, detail }
+    {tooltip(['24h · 100k tokens', '30 operations · 2 failures', 'Claude · last active 1m ago'],
+      { bottom: 0, left: 0, width: 42 }, detailSpark)}</Box>
+
+  return { drawing, overlay, detail, tooltip }
 }

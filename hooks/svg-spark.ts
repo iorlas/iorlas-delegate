@@ -1,4 +1,5 @@
-import { circle, num, palette, path, rect, sample, svg, text } from './svg-kit'
+import { palette } from './theme'
+import { circle, num, path, rect, sample, svg, text } from './svg-kit'
 
 export const spendPoints = [8, 12, 9, 18, 14, 25, 20, 17, 30, 22, 28, 36, 29, 33, 24, 42, 38, 35, 48, 41, 52, 46, 57, 54]
 const points: [number, number][] = spendPoints.map((v, i) => [14 + i * 12, 95 - v])

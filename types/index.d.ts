@@ -45,5 +45,6 @@ export type View = {
   tab: Tab | null; folded: Record<string, boolean>; more: boolean;
   selected: string | null; licence: string | null; lane: string | null; tail: Tail[]; tailSession: string | null }
 declare module 'claude-code' {
-  interface PluginState { 'iorlas-delegate': { feed: Shaped<Feed>; view: Shaped<View>; tick: Shaped<number>; 'lab-pulse-speed': number } }
+  interface PluginState { 'iorlas-delegate': { feed: Shaped<Feed>; view: Shaped<View>; tick: Shaped<number>;
+    'lab-pulse-speed': number; 'lab-hit-areas': boolean } }
 }

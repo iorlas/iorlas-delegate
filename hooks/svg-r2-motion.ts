@@ -1,4 +1,5 @@
-import { circle, colors, palette, path, rect, ring, sample, svg, text } from './svg-kit'
+import { colors, palette } from './theme'
+import { circle, path, rect, ring, sample, svg, text } from './svg-kit'
 import { sparkLine } from './svg-r2-overlays'
 import { operations } from './svg-timeline'
 

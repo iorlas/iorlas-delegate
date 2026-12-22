@@ -1,4 +1,5 @@
-import { colors, palette, path, rect, svg } from './svg-kit'
+import { colors, palette } from './theme'
+import { path, rect, svg } from './svg-kit'
 import { tokenBar } from './svg-mix'
 import { sparkLine } from './svg-r2-overlays'
 import { operations } from './svg-timeline'

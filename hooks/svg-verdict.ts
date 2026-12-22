@@ -1,4 +1,5 @@
-import { circle, palette, path, rect, sample, svg, text } from './svg-kit'
+import { palette } from './theme'
+import { circle, path, rect, sample, svg, text } from './svg-kit'
 
 export const verdictArt = (style: number) => {
   const light = style === 4, background = light ? palette.paper : palette.ink

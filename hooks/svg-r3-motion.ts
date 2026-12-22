@@ -1,9 +1,10 @@
-import { circle, palette, rect, sample, svg } from './svg-kit'
+import { palette } from './theme'
+import { circle, rect, sample, svg } from './svg-kit'
 
 export const pulseSpeeds = ['3s', '1.8s', '.9s']
-export const pulse = (speed: number, x = 8, y = 8) => `<g>` +
+export const pulse = (speed: number, x = 8, y = 8, color = palette.accent) => `<g>` +
   `<animate attributeName="opacity" values=".4;1;.4" dur="${pulseSpeeds[speed % 3]}" repeatCount="indefinite"/>` +
-  circle(x, y, 3, palette.inactive) + '</g>'
+  circle(x, y, 3, color) + '</g>'
 export const pulseDrawing = (speed: number) => svg(pulse(speed), 16, 16)
 export const ripple = () => svg([1, 'indefinite'].map((repeat, i) => circle(50 + i * 120, 30, 4, palette.inactive) +
   `<circle cx="${50 + i * 120}" cy="30" r="6" fill="none" stroke="${palette.inactive}">` +

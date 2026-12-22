@@ -1,8 +1,9 @@
+import { palette, tokens } from './theme'
 import type { EngineInterface, RenderInput, RenderElement } from 'claude-code'
 import { detailSpark, labDrawing } from './lab-overlay'
-import { palette, lanes, limits, sample, svg } from './svg-kit'
+import { lanes, limits, sample, svg } from './svg-kit'
 import type { GalleryGroup, Sample } from './svg-kit'
-import { mixR3Samples } from './svg-r3-mix'
+import { mixR3Samples, tokenBarOverlay } from './svg-r3-mix'
 import { tokenBar } from './svg-mix'
 import { banner, bannerR3Samples } from './svg-r3-verdict'
 import { limitCard, limitR3Samples, thinLimit } from './svg-r3-limits'
@@ -22,7 +23,7 @@ export const r3UtilitySamples: Sample[] = [detailSpark, sample('Operations', 120
   sample('80 × 8 row mix', 80, 8, () => tokenBar(80, 8)),
   ...lanes.flatMap((name, i) => [sample(`${name} thin limit`, 145, 8, () => thinLimit(i)),
     ...[0, 1, 2, 3].map((style) => sample(`${name} card ${style}`, 160, 112, () => limitCard(i, style)))]),
-  ...sessionRows.slice(0, 5).map((row) => sample(`Pill ${row.state}`, 84, 32, () => statusPill(row.state, true, 32)))]
+  ...sessionRows.slice(0, 5).map((row) => sample(`Pill ${row.state}`, 84, 32, () => statusPill(row.state, 32)))]
 
 export function renderR3Lab($: EngineInterface, e: RenderInput<'Pane'>, speed: number,
   setSpeed: (value: number) => Promise<void>): RenderElement {
@@ -35,25 +36,26 @@ export function renderR3Lab($: EngineInterface, e: RenderInput<'Pane'>, speed: n
       {draw('Layout footprint', width, height, () => svg('', width, height))}
       <Box position="absolute" top={0} left={0} right={0} bottom={0}>{content}</Box>
     </Box>
-  const row = (index: number, variant: number, narrow = false, prefix = 'row') => {
+  const row = (index: number, variant: number, prefix = 'row') => {
     const data = sessionRows[index % 5]!, compact = variant === 3, height = compact ? 24 : 32
-    return frame(`${prefix}:${variant}:${index}`, narrow ? 480 : 680, height,
+    return frame(`${prefix}:${variant}:${index}`, 680, height,
       <Box key={`${prefix}:hover:${variant}:${index}`} position="relative" flexDirection="row" gap={0}
-        alignItems="center" flexGrow={1} hover={{ backgroundColor: palette.ink }}>
+        alignItems="center" flexGrow={1} hover={{ backgroundColor: tokens.band }}>
       {variant === 2 && <Box width={.375} height="100%"
         backgroundColor={data.state === 'failed' ? palette.error : palette.inactive} />}
-      {draw(`${data.state} status`, 84, height, () => statusPill(data.state, variant === 4, height))}
+      {draw(`${data.state} status`, 84, height, () => statusPill(data.state, height))}
       <Box flexGrow={1} minWidth={0}><Text maxLines={1} wrap="truncate-end" size="caption">{data.title}</Text></Box>
-      {variant !== 1 && !narrow && <Box width={7}><Text size="caption" dimColor>{data.model}</Text></Box>}
+      {variant !== 1 && <Box width={7}><Text size="caption" dimColor>{data.model}</Text></Box>}
       {draw('30 operations · failures marked', 120, 14, opsStripe)}
-      {draw('Token mix', 80, 8, () => tokenBar(80, 8))}
-      <Box width={4}><Text size="caption" dimColor>{data.age}</Text></Box>
-      {variant === 5 && detail()}
+      {overlay(tokenBarOverlay(), `${prefix}:tokens:${variant}:${index}`)}
+      {e.surface === 'terminal' ? <Box width={1.5} /> : draw('12px age gap', 12, 1, () => svg('', 12, 1))}
+      <Box width={5} alignItems="flex-end"><Text size="caption" dimColor>{data.age}</Text></Box>
+      {variant === 4 && detail()}
     </Box>)
   }
-  const cards = (vertical = false, style = 0) => <Box alignSelf="flex-start"
-    flexDirection={vertical ? 'column' : 'row'} gap="xs">
-    {lanes.map((name, i) => <Box key={`cards:${vertical}:${style}:${name}`}>
+  const cards = (style = 0) => <Box alignSelf="flex-start"
+    flexDirection="row" gap="xs">
+    {lanes.map((name, i) => <Box key={`cards:${style}:${name}`}>
       {draw(`${name} ${limits[i]}%`, 160, 112, () => limitCard(i, style))}
     </Box>)}
   </Box>
@@ -63,28 +65,25 @@ export function renderR3Lab($: EngineInterface, e: RenderInput<'Pane'>, speed: n
   </Box>
   const grouped = (layout: number) => <Box flexDirection="column" gap="xs" alignSelf="flex-start">
     {['Pane refinement', 'Checks'].map((name, group) => <Box key={`assembly:${layout}:group:${group}`} flexDirection="column">
-      <Box backgroundColor={palette.ink} paddingX="xs" flexDirection="row" justifyContent="space-between">
+      <Box backgroundColor={tokens.band} paddingX="xs" flexDirection="row" justifyContent="space-between">
         <Text size="caption" weight="semibold">{name}</Text><Text size="caption" dimColor>{group ? '21k' : '100k'} tokens</Text>
       </Box>
-      {Array.from({ length: group ? 2 : 3 }, (_, i) => row(group * 3 + i, 4, layout === 1, `assembly:${layout}:${group}`))}
+      {Array.from({ length: group ? 2 : 3 }, (_, i) => row(group * 3 + i, 0, `assembly:${layout}:${group}`))}
     </Box>)}
   </Box>
   const assembly = (layout: number) => <Box key={`assembly:${layout}`} flexDirection="column" gap="sm" alignSelf="flex-start">
-    <Text size="caption">{['1 · V11 + centered rings + status rows + U1 inline mix',
-      '2 · V14 + side rail rings + grouped status rows', '3 · V14 verdict + thin limits + compact rows'][layout]}</Text>
-    {layout < 2 ? <>
-      {draw('Pane verdict', 680, layout === 0 ? 84 : 48, () => banner('watch', layout === 1, 680))}
-      {layout === 0 ? <>{cards()}{tabs()}{grouped(layout)}</> :
-        <Box flexDirection="row" gap="sm">{cards(true, 2)}
-          <Box flexDirection="column" flexGrow={1} minWidth={0} gap="sm">{tabs()}{grouped(layout)}</Box>
-        </Box>}
+    <Text size="caption">{layout === 0 ? '1 · banner + centered rings + grouped status rows' :
+      '3 · verdict + thin limits + compact rows'}</Text>
+    {layout === 0 ? <>
+      {draw('Pane verdict', 680, 84, () => banner('watch', false, 680))}
+      {cards()}{tabs()}{grouped(layout)}
     </> : <Box flexDirection="column" gap="sm">
       <Text size="caption" weight="semibold">Two results unread · limits have headroom</Text>
       <Box flexDirection="row" gap="sm">{lanes.map((name, i) => <Box key={`thin:${name}`} flexDirection="column">
         <Text size="caption" dimColor>{name} {limits[i]}% · {i === 3 ? '1d' : '2d'} reset</Text>
         {draw(`${name} thin limit`, 145, 8, () => thinLimit(i))}
       </Box>)}</Box>
-      {sessionRows.slice(0, 5).map((_, i) => row(i, 3, false, 'minimal'))}
+      {sessionRows.slice(0, 5).map((_, i) => row(i, 3, 'minimal'))}
     </Box>}
   </Box>
   const renderGroup = (group: GalleryGroup) => {
@@ -94,12 +93,12 @@ export function renderR3Lab($: EngineInterface, e: RenderInput<'Pane'>, speed: n
         {group.id === 'R3c' ? rowVariants.map((caption, variant) => <Box key={`variant:${variant}`} flexDirection="column"
           alignSelf="flex-start" gap="xs"><Text size="caption">{caption}</Text>
           {sessionRows.slice(0, 5).map((_, i) => row(i, variant))}</Box>) : group.id === 'R3e' ?
-          [0, 1, 2].map(assembly) : group.id === 'R3d' ?
+          [0, 2].map(assembly) : group.id === 'R3d' ?
             [0, 1, 2, 3].map((style) => <Box key={`limits:${style}`} flexDirection="column" gap="xs">
               <Text size="caption">{limitR3Samples[style]!.caption} · all four limits</Text>
               {style === 0 ? <Box flexDirection="row" gap="xs">{lanes.map((_, i) =>
                 overlay({ ...limitR3Samples[1]!, build: () => limitCard(i, style),
-                  hits: i === 1 ? limitR3Samples[1]!.hits : [] }, `R3limit:${i}`))}</Box> : cards(false, style)}
+                  hits: i === 1 ? limitR3Samples[1]!.hits : [] }, `R3limit:${i}`))}</Box> : cards(style)}
             </Box>) : <Box flexDirection="row" flexWrap="wrap" gap="md">
             {group.samples.map((item, i) => <Box key={`${group.id}:${i}`} flexDirection="column" gap="xs">
               <Text size="caption">{item.caption}</Text>
