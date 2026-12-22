@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shlex
 import threading
 import time
 from dataclasses import replace
@@ -42,6 +43,33 @@ def redact(text: str) -> str:
 
 def redact_record(item: Record) -> Record:
     return {key: redact(value) if isinstance(value, str) else value for key, value in item.items()}
+
+
+def command_text(text: str) -> str:
+    """Compact command display; stored commands and exit evidence remain intact."""
+    text = text.strip()
+    while text:
+        wrapper = re.match(r"""^(?:/\S*/)?sandbox-exec\s+-p\s+(?:'[^']*'|"(?:\\.|[^"\\])*")\s+(?:--\s+)?""", text)
+        if wrapper:
+            text = text[wrapper.end() :].lstrip()
+            continue
+        if not re.match(r"^(?:/\S*/)?(?:bash|zsh|sh)\s+-(?:lc|c)\s+", text):
+            break
+        try:
+            words = shlex.split(text)
+        except ValueError:
+            break
+        if len(words) != 3:
+            break
+        text = words[2].strip()
+    script = re.match(r"""^((?:/\S*/)?python[\d.]*)\s+-\s*<<-?\s*(['"]?)(\w+)\2[ \t]*\n""", text)
+    if not script:
+        return text
+    body = re.split(rf"(?m)^\s*{re.escape(script[3])}\s*$", text[script.end() :], maxsplit=1)[0]
+    lines = (line.strip() for line in body.splitlines())
+    code = next((line for line in lines if line and not line.startswith(("#", "import ", "from "))), "")
+    code = code[:79] + "…" if len(code) > 80 else code
+    return f"{Path(script[1]).name} inline script" + (f" · {code}" if code else "")
 
 
 class ActivitySink(agent.NullSink):

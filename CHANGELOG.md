@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.179.0 - 2026-12-22
+
+- Pane v3: tab chips, aligned rows, stale attention ages out at 72h, wrapper-free commands, less noise
+
 ## 0.178.0 - 2026-12-20
 
 - Per-launch context cap for Claude workers: models.json context, env after scrub, unset inherits

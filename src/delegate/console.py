@@ -16,6 +16,7 @@ from any_agent import RolloutTurn
 from any_agent.activity import decode
 
 from . import console_lanes, evidence, feed, harnesses, quota, verification
+from .activity import command_text
 from .jsonl import complete_records
 from .launcher import launcher_name
 from .records import ActivitySummary, ConsoleRow, Counts, CurrentActivity, HistoryPage, Overview, Spend, SpendGroup, SpendRow, wire_session
@@ -83,6 +84,7 @@ def activity_summary(path: Path, signature: tuple[int, int], *, tail_bytes: int 
         }
     )
     if current:
+        current = activity_item(current)
         summary["current"] = CurrentActivity(
             kind=str(current["k"]), name=str(current.get("n") or ""), text=str(current.get("t") or ""), at=number(current.get("at"))
         )
@@ -378,6 +380,8 @@ def activity_item(raw: Record) -> Record:
         item["reason"] = meaning.reason
         if meaning.module is not None:
             item["module"] = meaning.module
+    if item.get("k") == "command" and isinstance(item.get("t"), str):
+        item["t"] = command_text(cast(str, item["t"]))
     output = raw.get("out", raw.get("o"))
     if isinstance(output, str):
         item["o"] = output[-1500:]

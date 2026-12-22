@@ -176,7 +176,8 @@ def project(
             r["owner_label"] = titles[r["parent_id"]]
         r["section"] = (
             "Needs you"
-            if not owner_stopped(r)
+            if attention_current(r, now)
+            and not owner_stopped(r)
             and (
                 r["stuck"]
                 or (
@@ -191,7 +192,7 @@ def project(
             else "Working"
             if active(r)
             else "Since you left"
-            if (cast(float | None, r["ended_at"] or r["updated_at"] or r["created_at"]) or 0) >= since
+            if attention_current(r, now) and (cast(float | None, r["ended_at"] or r["updated_at"] or r["created_at"]) or 0) >= since
             else "Earlier"
         )
     sections = ["Needs you", "Working", "Since you left", "Earlier"]
@@ -203,7 +204,7 @@ def project(
             r["session_id"],
         )
     )
-    licences = capacity(rows, windows, now)
+    licences = capacity(rows, windows, now, ack)
     spending = spend(rows, now)
     decision = verdict(rows, windows, now, since, bool(corrupt), licences, spending, usage or {})
     return {
@@ -230,6 +231,10 @@ def active(r: Record) -> bool:
     return r["state"] in {"running", "queued", "launching", "verifying"}
 
 
+def attention_current(r: Record, now: float) -> bool:
+    return active(r) or now - (cast(float, r["ended_at"] or r["updated_at"] or r["created_at"]) or 0) <= 259200
+
+
 def owner_stopped(r: Record) -> bool:
     return r["state"] == "stopped" or bool(r.get("stop_requested"))
 
@@ -241,7 +246,7 @@ def duration(seconds: float) -> str:
 
 def alert(r: Record, now: float, ack: frozenset[str]) -> dict[str, str | None]:
     signals: list[tuple[int, str | None]] = [(0, None)]
-    if not owner_stopped(r):
+    if attention_current(r, now) and not owner_stopped(r):
         age = now - (cast(float | None, r["started_at"] or r["created_at"]) or now)
         quiet = now - (cast(float | None, r.get("last_activity_at") or r["started_at"] or r["created_at"]) or now)
         if active(r):
@@ -255,12 +260,8 @@ def alert(r: Record, now: float, ack: frozenset[str]) -> dict[str, str | None]:
             rejected = "rejected" in cast(str, r["verification_text"])
             if r["failed"] or rejected:
                 short = failed_start(r)
-                signals.append(
-                    (
-                        1 if short and not rejected else 2,
-                        "verification rejected" if rejected else "failed start" if short else cast(str, r.get("reason") or r["state"]),
-                    )
-                )
+                why = "verification rejected" if rejected else "failed start" if short else cast(str, r.get("reason") or r["state"])
+                signals.append((1 if short and not rejected else 2, why))
         if r["state"] == "done" and not r.get("delivered", True) and r["session_id"] not in ack:
             signals.append((1, "result not read yet"))
     severity, why = max(signals, key=lambda s: s[0])
@@ -296,7 +297,9 @@ def verdict(
                 [r for r in rows if source_of(r) == licence["source"] and failed_start(r) and not owner_stopped(r)],
                 key=lambda r: -cast(float, r["created_at"] or 0),
             )[:streak]
-            reasons.append((2 if streak >= 3 else 1, f"{licence['name']}: {streak} failed starts", cast(str, failed[0]["session_id"])))
+            age = now - cast(float, failed[0]["ended_at"] or failed[0]["updated_at"] or failed[0]["created_at"])
+            text = f"{licence['name']}: {streak} failed starts" + (f" · last {duration(age)} ago" if age > 86400 else "")
+            reasons.append((2 if streak >= 3 else 1, text, cast(str, failed[0]["session_id"])))
             grouped.update(r["session_id"] for r in failed if signal(r)["level"] == "watch")
     uncollected = [r for r in rows if r["state"] == "done" and signal(r)["why"] == "result not read yet"]
     if uncollected:
@@ -362,7 +365,10 @@ def window_level(w: Record) -> int:
 
 
 def limit_duration(seconds: float) -> str:
-    return f"{max(0, round(seconds / 3600))}h" if seconds >= 3600 else f"{max(0, int(seconds / 60))}m"
+    hours = max(0, round(seconds / 3600))
+    if hours >= 24:
+        return f"{hours // 24}d" + (f" {hours % 24}h" if hours % 24 else "")
+    return f"{hours}h" if seconds >= 3600 else f"{max(0, int(seconds / 60))}m"
 
 
 def window_text(w: Record, now: float) -> str:
@@ -376,7 +382,7 @@ def window_text(w: Record, now: float) -> str:
     return text + f" · read {limit_duration(cast(float, w['age']))} ago"
 
 
-def capacity(rows: list[Record], windows: list[Record], now: float) -> list[Record]:
+def capacity(rows: list[Record], windows: list[Record], now: float, ack: frozenset[str] = frozenset()) -> list[Record]:
     found: list[Record] = []
     for source, name in catalog.CAPACITY_NAMES.items():
         readings = sorted(
@@ -392,7 +398,7 @@ def capacity(rows: list[Record], windows: list[Record], now: float) -> list[Reco
         for r in recent:
             if owner_stopped(r):
                 continue
-            if not failed_start(r):
+            if not failed_start(r) or not attention_current(r, now) or r["session_id"] in ack:
                 break
             streak += 1
         level = max(window_level(readings[0]) if readings else 0, 2 if streak >= 3 else 1 if streak else 0)

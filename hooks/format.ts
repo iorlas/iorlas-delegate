@@ -13,7 +13,8 @@ export const relative = (stamp: number | null, now: number) => {
   const date = new Date(stamp * 1000)
   const today = new Date(now * 1000)
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
-  return date >= yesterday ? 'yesterday' : date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  return date >= yesterday ? 'yesterday' : now - stamp < 15 * 86400 ? `${Math.floor((now - stamp) / 86400)}d ago` :
+    date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 }
 export const working = (r: Row) => ['running', 'launching', 'queued', 'verifying'].includes(r.state)
 export const appearance = (r: Row, desktop = false) => {
@@ -48,7 +49,8 @@ export const rowDetail = (r: Row, now: number) => {
         .join(' · ') || r.state
     : [r.state === 'done' ? '' : r.state, r.reason].filter(Boolean).join(' · ')
   return { activity: unread(r) ? '✉ result not read yet' : r.alert.why || activity, metadata: [
-    r.started_at != null ? `took ${elapsed((r.ended_at ?? now) - r.started_at)}` : '', r.harness ?? '?', modelName(r)
+    r.started_at != null ? `took ${elapsed((r.ended_at ?? now) - r.started_at)}` : '',
+    !working(r) && r.harness && !modelName(r).startsWith(r.harness) ? r.harness : '', working(r) ? '' : modelName(r)
   ].filter(Boolean).join(' · ') }
 }
 const esc = (text: string) => text.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]!)
@@ -67,8 +69,8 @@ export const licencePills = (licences: Licence[]) => {
 }
 export const licenceColor = (p: Licence) => p.level === 2 ? 'error' : p.level === 1 ? 'warning' :
   p.hollow ? 'muted' : 'success'
-export const tokenChip = (value: number | null, max: number) => value == null ? '— new' :
-  `${'▁▂▃▄▅▆▇█'[Math.min(7, Math.floor(value / Math.max(1, max) * 7))]} ${count(value)} new`
+export const tokenChip = (value: number | null, max: number) => !value ? '' :
+  ` · ${'▁▂▃▄▅▆▇█'[Math.min(7, Math.floor(value / Math.max(1, max) * 7))]} ${count(value)} new`
 export const count = (value: number | null) => value == null ? '—' : value >= 1e6 ? `${+(value / 1e6).toFixed(1)}M` :
   value >= 1000 ? `${Math.round(value / 1000)}k` : String(value)
 export const tabFor = (r: Row): Tab => r.section === 'Needs you' || r.section === 'Earlier' ? r.section : 'Live'

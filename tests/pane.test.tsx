@@ -17,8 +17,13 @@ test('tabs share grouped rows, compact licences, deduplicated verdict and revers
         scroll: { offset: 0, bodyRows: 20 }, view: {} } })
     if (!(await ui.find({ key: 'tab:Live' }))) throw Error("await ui.find({ key: 'tab:Live' })")
     await ui.press({ key: 'tab:Needs you' })
-    expect((await ui.find({ key: 'tab:Needs you' }))?.text).toContain('▸ Needs you · 6')
-    if (!(await ui.find({ type: 'Text', text: /✉ finished, result not read yet/ }))) throw Error('/✉ finished, result not read yet/ })')
+    expect((await ui.find({ key: 'tab:Needs you' }))?.text).toContain('Needs you · 6')
+    expect(await ui.find({ type: 'Text', text: /✕ failed ·|✉ finished, result not read yet|──|┌/ })).toBeUndefined()
+    for (const tab of ['Live', 'Needs you', 'Earlier']) {
+      expect((await ui.find({ key: `tab:${tab}` }))?.text).toContain(`${tab} · `)
+    }
+    const chip = (await ui.findAll({ type: 'Box' })).find((b) => b.props.backgroundColor === 'claude')
+    expect(chip?.props.borderStyle).toBe('round')
     expect(await ui.find({ key: 'reason:0' })).toBeUndefined()
     expect((await ui.find({ key: 'reasons' }))?.text).toBe('▸ 2 more')
     await ui.press({ key: 'reasons' })
@@ -27,7 +32,10 @@ test('tabs share grouped rows, compact licences, deduplicated verdict and revers
     await ui.press({ key: 'reasons' })
     const headers = (await ui.findAll({ type: 'Button' })).filter((b) => String(b.key).startsWith('group:'))
     expect(headers[0].text).toContain('This session')
-    expect(headers[0].text).toContain('┌')
+    expect(headers[0].text).not.toContain('┌')
+    expect(headers[0].text).not.toContain(' done')
+    expect(headers[0].text).not.toContain(' needs you')
+    expect(headers[0].text).not.toContain('0 working')
     const first = fixture.rows.find((r) => r.section === 'Needs you')!
     expect((await ui.find({ key: first.session_id }))?.text).toContain('├─')
     if (!(await ui.find({ type: 'Text', text: '└─' }))) throw Error("'└─' })")
@@ -160,7 +168,7 @@ test('a new visit uses the last render after 30 minutes away; a first failed ref
 })
 
 
-test('empty activity is one dim line on both surfaces with no ghost bars or axis', async ($, on) => {
+test('empty activity is hidden on both surfaces with no ghost bars or axis', async ($, on) => {
   mock.store(on)
   mock.clock(on)
   on('session.id', () => ({ value: 'fresh' }))
@@ -173,7 +181,7 @@ test('empty activity is one dim line on both surfaces with no ghost bars or axis
       props: { title: 'Delegate', isFocused: true, bodyColumns: 80, placement: 'dock',
         scroll: { offset: 0, bodyRows: 20 }, view: {} } })
     const line = await ui.find({ type: 'Text', text: /^No runs since / })
-    expect(line?.props.dimColor).toBe(true)
+    expect(line).toBeUndefined()
     expect((await ui.findAll({ type: 'Svg' })).some((s) => s.props.isInteractive)).toBe(false)
     expect((await ui.findAll({ type: 'Button' })).some((b) => String(b.key).startsWith('lane:'))).toBe(false)
     await ui.unmount()
@@ -194,14 +202,15 @@ test('selected running tails poll every three seconds; finished tails once with 
   let tails = 0
   const full = 'A message ' + 'x'.repeat(130)
   const row = { ...fixture.rows[0], parent_id: 'owner', session_id: 'tail-row', state: 'running', section: 'Working',
-    started_at: fixture.now - 120, ended_at: null, alert: { level: 'good', why: null }, delivered: true }
+    started_at: fixture.now - 120, ended_at: null, alert: { level: 'good', why: null }, delivered: true,
+    tokens: { ...fixture.rows[0].tokens, fresh: null, out: null, cached: null } }
   on('process.run', (_, e) => {
     const tail = e.argv.includes('tail')
     if (tail) tails++
     const kinds = finished ? ['error', 'final'] : ['message', 'command', 'read', 'edit', 'search', 'test']
     const payload = tail ? kinds.map((kind) => ({ at: fixture.now - 12, kind, text: kind === 'message' ? full : kind })) :
       { ...fixture, default_tab: 'Live', rows: [{ ...row, state: finished ? 'done' : 'running',
-        section: finished ? 'Since you left' : 'Working' }] }
+        section: finished ? 'Since you left' : 'Working', tokens: finished ? { ...row.tokens, fresh: 0 } : row.tokens }] }
     return { value: { exitCode: 0, stdout: JSON.stringify(payload), stderr: '', isStdoutTruncated: false } }
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -210,6 +219,8 @@ test('selected running tails poll every three seconds; finished tails once with 
       scroll: { offset: 0, bodyRows: 20 }, view: {} } })
   await ui.press({ key: 'tail-row' })
   expect(tails).toBe(1)
+  expect(await ui.find({ type: 'Text', text: 'Esc closes' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^fresh / })).toBeUndefined()
   const message = await ui.find({ type: 'Svg', props: { alt: 'Recent activity' } })
   for (const icon of ['💬', '⚡', '📖', '✏️', '🔍', '🧪']) expect(message?.props.source).toContain(icon)
   expect(message?.props.source).toContain('…')
@@ -222,6 +233,7 @@ test('selected running tails poll every three seconds; finished tails once with 
   finished = true
   await clock.advance(3000)
   expect(tails).toBe(3)
+  expect(await ui.find({ type: 'Text', text: /^fresh 0 · out — · cached — · Esc closes$/ })).toBeDefined()
   expect((await ui.find({ type: 'Svg', props: { alt: 'Recent activity' } }))?.props.source).toContain('❌ error')
   expect((await ui.find({ type: 'Svg', props: { alt: 'Recent activity' } }))?.props.source).toContain('🏁 final')
   await clock.advance(6000)
@@ -254,11 +266,11 @@ test('unread selection acknowledges through the existing path and follows its ro
   const ui = await $.ui.mount({ plugin: 'iorlas-delegate', component: 'Pane', requestId: 'delegate', surface: 'terminal',
     props: { title: 'Delegate', isFocused: true, bodyColumns: 80, placement: 'dock',
       scroll: { offset: 0, bodyRows: 20 }, view: {} } })
-  expect((await ui.find({ key: 'tab:Needs you' }))?.text).toContain('▸ Needs you · 1')
+  expect((await ui.find({ key: 'tab:Needs you' }))?.text).toContain('Needs you · 1')
   await ui.press({ key: unread.session_id })
   expect(acknowledged).toBe(true)
-  expect((await ui.find({ key: 'tab:Live' }))?.text).toBe('▸ Live')
-  expect((await ui.find({ key: 'tab:Needs you' }))?.text).toBe('Needs you')
+  expect((await ui.find({ key: 'tab:Live' }))?.text).toBe('Live · 1')
+  expect((await ui.find({ key: 'tab:Needs you' }))?.text).toBe('Needs you · 0')
   expect(await ui.find({ type: 'Text', text: /│ ✓ Finished/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /fresh .*Esc closes/ })).toBeDefined()
   await $.session.end({ reason: 'clear', sessionId: 'owner', resume: { id: 'owner' } })
