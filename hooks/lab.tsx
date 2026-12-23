@@ -6,6 +6,7 @@ import { renderSvgLab } from './lab-svg'
 import { renderR2Lab } from './lab-r2'
 import { renderR3Lab } from './lab-r3'
 import { renderR4Lab } from './lab-r4'
+import { renderR5Lab } from './lab-r5'
 import { labDrawing } from './lab-overlay'
 
 const PANE = 'delegate-lab'
@@ -96,6 +97,7 @@ export const registerLab = (on: On) => {
     }
     const table = [['Harness', 'Runs', 'New', 'Cached'], ['Claude', '19', '2.0M', '97%'], ['Codex', '10', '120k', '84%']] as const
     return <Box flexDirection="column" padding="md">
+      {renderR5Lab($, e)}
       <Text size="title" weight="bold">Delegate lab</Text>
       <Text tabular>{`bodyColumns=${e.props.bodyColumns} surface=${e.surface}`}</Text>
       {group('A', 'Type', () => [
