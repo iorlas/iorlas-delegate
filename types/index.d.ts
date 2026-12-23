@@ -1,7 +1,7 @@
 export type Row = {
   session_id: string; parent_id: string | null; host: string | null; owner_label: string; title: string; state: string
   commands?: { total: number; failed: number }
-  delivered?: boolean; attempts: number; reason: string; current_since?: number | null; stuck: boolean
+  stop_requested?: boolean; delivered?: boolean; attempts: number; reason: string; current_since?: number | null; stuck: boolean
   last_activity_at?: number | null; waiting_on?: 'model' | 'command' | 'tool' | null; current?: string | null
   alert: { level: 'good' | 'watch' | 'problem'; why: string | null }
   section: 'Needs you' | 'Working' | 'Since you left' | 'Earlier'; failed: boolean; issues: boolean

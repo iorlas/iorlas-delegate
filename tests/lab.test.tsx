@@ -295,7 +295,7 @@ test('R5 comes first and keeps identical row columns with one centered graphic',
   await ui.unmount()
 })
 
-test('R5 uses four muted token hues, bounded proportional bars and transparent rings', () => {
+test('R5 uses four muted token hues, bounded log bars and transparent rings', () => {
   const widths = r5Rows.map((row) => {
     const source = r5TokenBar(row.tokens)
     checkXml(source)
@@ -305,9 +305,10 @@ test('R5 uses four muted token hues, bounded proportional bars and transparent r
     expect(new Set(rects.map((mark) => mark.match(/fill="([^"]+)"/)![1])).size).toBe(4)
     return rects.reduce((sum, mark) => sum + Number(mark.match(/width="([^"]+)"/)![1]), 0)
   })
-  expect(widths[0]).toBe(48)
+  expect(widths[0]).toBeLessThanOrEqual(48)
   for (let i = 1; i < widths.length; i++) {
-    expect(Math.abs(widths[i]! / widths[0]! - r5Rows[i]!.tokens / r5Rows[0]!.tokens)).toBeLessThan(.001)
+    expect(widths[i]!).toBeLessThan(widths[i - 1]!)
+    expect(widths[i]! / widths[0]!).toBeGreaterThan(r5Rows[i]!.tokens / r5Rows[0]!.tokens)
   }
   for (const value of [NaN, Infinity, -1, 0, 1e9]) expect(r5TokenBar(value)).not.toMatch(/NaN|undefined|Infinity/)
   for (let i = 0; i < 4; i++) {
