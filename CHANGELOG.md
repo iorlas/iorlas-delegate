@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.188.0 - 2026-12-23
+
+- Pane: layout 4 on live data — verdict, limit rings, aligned rows, hover detail
+
 ## 0.187.0 - 2026-12-23
 
 - Lab R5: aligned layout 4 with fixed columns, one token bar per row, previews that fit a narrow pane
