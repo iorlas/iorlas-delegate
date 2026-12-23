@@ -28,11 +28,12 @@ export const mix = (style: number) => {
 export const mixSamples = ['Donut', 'Stacked horizontal bar', 'Four-tile treemap',
   '10 × 10 waffle'].map((label, i) => sample(label, 320, 155, () => mix(i)))
 
-export const tokenBar = (width = 100, height = 10, shades = palette.mix) => {
+export const tokenSegments = (width: number, height: number, shades = palette.mix, y = 0) => {
   let offset = 0
-  return svg(tokenMix.map((v, i) => {
-    const mark = rect(offset * width / 100, 0, v * width / 100, height, shades[i]!)
+  return tokenMix.map((v, i) => {
+    const mark = rect(offset * width / 100, y, v * width / 100, height, shades[i]!)
     offset += v
     return mark
-  }).join(''), width, height)
+  }).join('')
 }
+export const tokenBar = (width = 100, height = 10, shades = palette.mix) => svg(tokenSegments(width, height, shades), width, height)
