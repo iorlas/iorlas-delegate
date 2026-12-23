@@ -22,7 +22,7 @@ from delegate import harnesses, projects, routes, routing, upgrade, verification
 from delegate.console import activity_summary, stamp
 from delegate.evidence import result_text, tokens_text, verification_text
 from delegate.records import FileInfo, Reply, ToolResult, updated, wire_session
-from delegate.registry import _MUTEX, ANSWER, TERMINAL, Record, Registry, Request, Session, observation, owner_label
+from delegate.registry import _MUTEX, ANSWER, BRIEF_REFERENCE, TERMINAL, Record, Registry, Request, Session, observation, owner_label
 from delegate.stdio import TASKS, VERSIONS, MissingCapability, UnsupportedVersion, serve
 from delegate.stuck import is_stuck
 from delegate.task_status import recent, resumable, sessions_text, task_message
@@ -173,7 +173,7 @@ class Server:
         projects.admit(replace(request, resume=row["result"]["vendor_ref"]), routing.settings()[3])
         brief = args.get("brief")
         if brief is not None:
-            brief = f"Original brief: {request.brief}\n" + brief
+            brief = f"{BRIEF_REFERENCE}{request.brief}\n" + brief
         if brief is None:
             brief = scoped.safe(Path(request.brief)).read_text()
         with _MUTEX, scoped.lock(directory):

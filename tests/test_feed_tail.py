@@ -1,8 +1,7 @@
-"""The pane tail shares console parsing and redaction, with a bounded read."""
+"""The pane reader pages retained task text and bounded, redacted activity without acknowledging it."""
 
 import io
 import json
-import shlex
 import unittest
 from pathlib import Path
 from typing import BinaryIO, cast
@@ -11,14 +10,16 @@ from unittest.mock import patch
 import hermetic  # noqa: F401
 from sessions import session_record
 
-from delegate import console, feed
+from delegate import feed
 from delegate.__main__ import main
-from delegate.activity import command_text
-from delegate.records import Record
-from delegate.registry import Registry
+from delegate.feed_reader import ITEM_TEXT, TEXT_PAGE
+from delegate.registry import BRIEF_REFERENCE, Registry
 
 
 class Tail(unittest.TestCase):
+    def reader(self, session: str = "tail-session", n: int = 20, before: int | None = None, part: str = "", offset: int = 0):
+        return json.loads(json.dumps(feed.tail(session, n, before, part, offset)))
+
     def record(self, state: str = "done"):
         registry = Registry("owner")
         directory = registry.path("tail-session")
@@ -33,129 +34,129 @@ class Tail(unittest.TestCase):
             created_at=100,
             started_at=110,
             ended_at=120 if state == "done" else None,
-            delivered=True,
+            delivered=False,
         )
+        raw["result"]["summary"] = {"text": "Final answer\nSecond line\nThird line\nFourth line"}
         for name in ("state.json", "result.json"):
             (directory / name).write_text(json.dumps(raw))
+        (directory / "brief.txt").write_text("Initial prompt\nSecond line\nThird line\nFourth line")
         return directory / "activity.jsonl"
 
-    def test_kinds_deduplication_full_text_and_redaction(self):
+    def test_reader_prompt_answer_latest_first_and_command_deduplication(self):
         path = self.record()
         items = [
             {"k": "message", "t": "Planning " + "x" * 140},
             {"k": "command", "t": "echo hello", "id": "cmd", "s": "running"},
             {"k": "command", "t": "echo hello", "id": "cmd", "s": "finished", "x": 0},
             {"k": "tool", "n": "read_file", "t": "src/main.py"},
-            {"k": "tool", "n": "apply_patch", "t": "src/main.py"},
-            {"k": "tool", "n": "search", "t": "find_symbol"},
-            {"k": "command", "t": "pytest -q"},
             {"k": "command", "t": "false API_KEY=synthetic-private-value", "x": 1},
             {"k": "message", "t": "All finished"},
         ]
-        path.write_text("".join(json.dumps({"at": i + 100, "s": "finished", **item}) + "\n" for i, item in enumerate(items)))
-        result = feed.tail("tail-session")
-        self.assertEqual([r["kind"] for r in result], ["read", "edit", "search", "test", "error", "final"])
+        path.write_text("".join(json.dumps({"at": i + 100, **item}) + "\n" for i, item in enumerate(items)))
+        result = self.reader("tail-session")
+        self.assertEqual(result["prompt"]["text"].splitlines()[0], "Initial prompt")
+        self.assertEqual(result["answer"]["text"].splitlines()[0], "Final answer")
+        found = result["items"]
+        self.assertEqual([r["kind"] for r in found], ["message", "error", "tool", "command", "message"])
+        self.assertEqual([r["at"] for r in found], [105, 104, 103, 102, 100])
+        self.assertEqual(found[-1]["text"], items[0]["t"])
         self.assertNotIn("synthetic-private-value", json.dumps(result))
-        self.assertIn("[REDACTED]", str(result[-2]["text"]))
-        self.assertEqual(len(feed.tail("tail-session", 2)), 2)
-        self.assertEqual(
-            [r["kind"] for r in feed.tail("tail-session", 8)], ["message", "command", "read", "edit", "search", "test", "error", "final"]
-        )
-        path.write_text("".join(json.dumps({"at": i, "s": "finished", **item}) + "\n" for i, item in enumerate(items[:3])))
-        result = feed.tail("tail-session")
-        self.assertEqual([r["kind"] for r in result], ["final", "command"])
-        self.assertEqual(result[0]["text"], items[0]["t"])
-        self.assertNotIn("…", str(result[0]["text"]))
+        self.assertIn("[REDACTED]", found[1]["text"])
+        self.assertFalse(Registry("owner").status("tail-session", observe=True)["liveness"]["delivered"])
         with patch("sys.stdout", new_callable=io.StringIO) as out:
             self.assertEqual(main(["feed", "tail", "--session", "tail-session", "--n", "2"]), 0)
-        self.assertEqual(json.loads(out.getvalue()), result)
+        self.assertEqual(len(json.loads(out.getvalue())["items"]), 2)
 
-    def test_command_display_is_shared_by_current_tail_and_console_without_rewriting_evidence(self):
-        path = self.record("running")
-        raw = Registry("owner").status("tail-session", observe=False)
-        command = "python3 -c 'print(42)'"
-        sandbox = "sandbox-exec -p '(version 1)(allow default)(deny network-outbound)(allow network-outbound ...)' "
-        script = "python3 - <<'PY'\nimport json\nfrom pathlib import Path\n\n# comment\nprint(json.dumps({'ok': True}))\nPY"
-        cases = [
-            (sandbox + command, command),
-            ("/usr/bin/" + sandbox + "-- /bin/zsh -lc " + shlex.quote(command), command),
-            ("bash -lc " + shlex.quote(sandbox + command), command),
-            ("sh -c " + shlex.quote(command), command),
-            (sandbox + script, "python3 inline script · print(json.dumps({'ok': True}))"),
-            ("zsh -lc " + shlex.quote(script), "python3 inline script · print(json.dumps({'ok': True}))"),
-        ]
-        for text, expected in cases:
-            with self.subTest(text=text):
-                event: Record = {"k": "command", "id": "cmd", "s": "running", "at": 121, "t": text}
-                stored = json.dumps(event) + "\n"
-                path.write_text(stored)
-                console.activity_summary.cache_clear()
-                self.assertEqual(console.activity_item(event)["t"], expected)
-                self.assertEqual(feed.row(raw, 125)["current"], expected)
-                self.assertEqual(feed.tail("tail-session")[0]["text"], expected)
-                self.assertEqual(path.read_text(), stored)
-                self.assertEqual(command_text(expected), expected)
-        long = "python3 - <<PY\nimport json\n" + "print(" + "x" * 100 + ")\nPY"
-        self.assertEqual(command_text(long), "python3 inline script · " + ("print(" + "x" * 100)[:79] + "…")
-        for text in ("bash -lc 'unterminated", "env bash -lc 'echo hi'", "sh -c 'echo $1' name arg"):
-            self.assertEqual(command_text(text), text)
-        self.assertEqual(command_text("python3 - <<PY\nimport json\nPY\necho later"), "python3 inline script")
+    def test_resumed_reader_strips_only_leading_reference_before_paging_and_keeps_saved_brief(self):
+        path = self.record()
+        request = "🚀 Actual request\n" + "界" * TEXT_PAGE + "\n" + BRIEF_REFERENCE + "quoted in the request"
+        saved = BRIEF_REFERENCE + "/retained/prior/brief.txt\r\n" + request
+        brief = path.parent / "brief.txt"
+        brief.write_text(saved)
+        first = self.reader()["prompt"]
+        self.assertTrue(first["text"].startswith("🚀 Actual request\n"))
+        self.assertEqual(first["next"], TEXT_PAGE)
+        rest = self.reader(part="prompt", offset=first["next"])["prompt"]
+        self.assertEqual(first["text"] + rest["text"], request)
+        self.assertEqual(brief.read_bytes().decode(), saved)
+        for untouched in ("Plain request 🚀", "Quoted " + BRIEF_REFERENCE + "inside text"):
+            brief.write_text(untouched)
+            self.assertEqual(self.reader()["prompt"]["text"], untouched)
 
-    def test_historical_wrappers_and_command_kinds(self):
+    def test_default_and_requested_item_count_never_exceed_twenty_and_cursor_pages_without_gaps(self):
         path = self.record("running")
-        profile = "sandbox-exec -p '(version 1)(allow default)(deny network-outbound)(allow network-outbound ...)' "
-        cases = [
-            ("❌ sandbox-exec -p '(version 1)(allow default)(deny network-outbound)(allow network-outbound…", "sandbox command", "error"),
-            ("pane_test_config=$(mktemp -d /tmp/pane-clean-test.XXXXXX) sandbox-exec -p '(version 1)(al…", "sandbox command", "command"),
-            ("VAR=value " + profile + "bd update task --title 'edit pane'", "bd update task --title 'edit pane'", "command"),
-            (
-                "pane_test_config=$(mktemp -d /tmp/pane-clean-test.XXXXXX); " + profile + "python3 -c 'print(42)'",
-                "python3 -c 'print(42)'",
-                "command",
-            ),
-            (profile + "python3 - <<PY\nimport json\nwrite = 'edit patch'\nPY", "python3 inline script · write = 'edit patch'", "command"),
-            ("apply_patch <<PATCH\nedit file\nPATCH", "apply_patch <<PATCH\nedit file\nPATCH", "edit"),
-        ]
-        for text, expected, kind in cases:
-            with self.subTest(text=text):
-                event: Record = {"k": "command", "id": "cmd", "s": "running", "t": text, "at": 121}
-                if kind == "error":
-                    event.update(s="failed", x=1)
-                path.write_text(json.dumps(event) + "\n")
-                console.activity_summary.cache_clear()
-                current = console.activity_summary(path, console.stamp(path))["current"] if kind != "error" else None
-                if current:
-                    self.assertEqual(current["text"], expected)
-                item = feed.tail("tail-session")[0]
-                self.assertEqual(item["kind"], kind)
-                self.assertEqual(item["text"], " ".join(expected.splitlines()))
-        self.assertEqual(command_text("sandbox-exec -p 'unterminated"), "sandbox command")
+        path.write_text("".join(json.dumps({"at": i, "k": "message", "t": f"message {i}"}) + "\n" for i in range(65)))
+        for n in (20, 20000):
+            first = self.reader("tail-session", n)
+            self.assertEqual(len(first["items"]), 20)
+            self.assertEqual([r["at"] for r in first["items"]], list(range(64, 44, -1)))
+        all_items: list[dict[str, object]] = []
+        before: int | None = None
+        while True:
+            page = self.reader("tail-session", before=before)
+            all_items.extend(page["items"])
+            cursor = page["earlier"]
+            if cursor is None:
+                break
+            self.assertTrue(before is None or cursor < before)
+            before = cursor
+        self.assertEqual([r["at"] for r in all_items], list(range(64, -1, -1)))
+        self.assertEqual(len({r["id"] for r in all_items}), 65)
+        # An append cannot move an already-issued byte cursor.
+        first = self.reader("tail-session")
+        with path.open("a") as stream:
+            stream.write(json.dumps({"at": 100, "k": "message", "t": "new"}) + "\n")
+        next_page = self.reader("tail-session", before=first["earlier"])
+        self.assertEqual(next_page["items"][0]["at"], 44)
 
-    def test_bounded_torn_corrupt_missing_and_failures(self):
+    def test_long_unicode_output_is_bounded_below_process_cap_and_never_becomes_empty(self):
+        path = self.record()
+        text = "界" * (ITEM_TEXT + 900)
+        path.write_text("".join(json.dumps({"at": i, "k": "message", "t": text}) + "\n" for i in range(100)))
+        directory = path.parent
+        (directory / "brief.txt").write_text("界" * (TEXT_PAGE * 3))
+        raw = json.loads((directory / "result.json").read_text())
+        raw["result"]["summary"]["text"] = "界" * (TEXT_PAGE * 3)
+        (directory / "result.json").write_text(json.dumps(raw))
+        result = self.reader("tail-session", 999999)
+        self.assertGreater(len(result["items"]), 0)
+        self.assertLessEqual(len(result["items"]), 20)
+        self.assertLess(len(json.dumps(result).encode()), 4194304)
+        self.assertEqual(len(result["prompt"]["text"]), TEXT_PAGE)
+        self.assertTrue(all(r["cut"] and len(r["text"]) == ITEM_TEXT for r in result["items"]))
+        self.assertIsNotNone(result["earlier"])
+        for part in ("prompt", "answer"):
+            chunks = result[part]["text"]
+            cursor = result[part]["next"]
+            while cursor is not None:
+                page = self.reader("tail-session", part=part, offset=cursor)
+                chunks += page[part]["text"]
+                cursor = page[part]["next"]
+                self.assertLess(len(json.dumps(page).encode()), 4194304)
+            self.assertEqual(chunks, "界" * (TEXT_PAGE * 3))
+
+    def test_torn_corrupt_missing_and_oversized_logs_preserve_prompt_answer_and_cursor_progress(self):
         path = self.record("running")
-        path.write_bytes(b"x" * 90000 + b"\n{broken}\n" + json.dumps({"k": "message", "t": "latest", "at": 123}).encode() + b'\n{"k":')
+        path.write_bytes(b"x" * 2000000 + b'\n{broken}\n{"k":"message","t":"latest","at":123}\n{"k":')
         original = Path.open
-        sizes = []
+        reads: list[int] = []
 
         class Bounded:
-            def __init__(self, stream: BinaryIO):
-                self.stream = stream
+            def __init__(self, source: BinaryIO):
+                self.source = source
 
             def __enter__(self):
                 return self
 
             def __exit__(self, *args: object):
-                self.stream.close()
+                self.source.close()
 
             def seek(self, offset: int, whence: int = 0):
-                return self.stream.seek(offset, whence)
+                return self.source.seek(offset, whence)
 
             def read(self, size: int = -1):
-                sizes.append(size)
-                self_outer.assertEqual(size, 65536)
-                return self.stream.read(size)
-
-        self_outer = self
+                reads.append(size)
+                return self.source.read(size)
 
         def opened(
             file: Path,
@@ -165,40 +166,58 @@ class Tail(unittest.TestCase):
             errors: str | None = None,
             newline: str | None = None,
         ):
-            stream = original(file, mode, buffering, encoding, errors, newline)
-            return Bounded(cast(BinaryIO, stream)) if file == path else stream
+            source = original(file, mode, buffering, encoding, errors, newline)
+            return Bounded(cast(BinaryIO, source)) if file == path else source
 
         with patch.object(Path, "open", opened):
-            self.assertEqual(feed.tail("tail-session"), [{"at": 123, "kind": "message", "text": "latest"}])
-        self.assertEqual(sizes, [65536])
+            result = self.reader("tail-session")
+        self.assertEqual(result["items"][0]["text"], "latest")
+        self.assertTrue(all(0 <= size <= 1048576 for size in reads))
+        before = result["earlier"]
+        earlier = self.reader("tail-session", before=before)
+        self.assertTrue(earlier["earlier"] is None or earlier["earlier"] < before)
         path.unlink()
-        self.assertEqual(feed.tail("tail-session"), [])
-        self.assertEqual(feed.tail("missing"), [])
-        for error in (PermissionError, ValueError, TypeError):
-            with patch("delegate.console.activity", side_effect=error):
-                self.assertEqual(feed.tail("tail-session"), [])
+        self.assertEqual(self.reader("tail-session")["items"], [])
+        self.assertIn("Initial prompt", self.reader("tail-session")["prompt"]["text"])
+        self.assertEqual(self.reader("missing")["items"], [])
+        with patch("delegate.feed.reverse_records", side_effect=PermissionError):
+            self.assertIn("Initial prompt", self.reader("tail-session")["prompt"]["text"])
 
-    def test_default_tab_and_acknowledged_result(self):
+    def test_command_display_uses_shared_sandbox_wrapper_cleanup_and_error_evidence(self):
+        path = self.record("running")
+        command = "python3 -c 'print(42)'"
+        path.write_text(
+            json.dumps(
+                {
+                    "k": "command",
+                    "id": "c",
+                    "at": 121,
+                    "s": "finished",
+                    "x": 1,
+                    "t": "sandbox-exec -p '(version 1)(allow default)' " + command,
+                }
+            )
+            + "\n"
+        )
+        result = self.reader("tail-session")["items"][0]
+        self.assertEqual(result["text"], command)
+        self.assertEqual(result["kind"], "error")
+
+    def test_collection_does_not_select_a_tab_or_create_owner_attention(self):
         self.record()
-        raw = Registry("owner").status("tail-session", observe=True)
-        row = feed.row(raw, 125)
-        self.assertEqual(feed.project([row], [], 125)["default_tab"], "Live")
-        row["delivered"] = False
-        projected = feed.project([row], [], 125)
-        self.assertEqual(projected["default_tab"], "Needs you")
-        self.assertEqual(feed.signal(row)["why"], "result not read yet")
-        self.assertEqual(feed.project([row], [], 125, ack=frozenset({"tail-session"}))["default_tab"], "Live")
+        row = feed.row(Registry("owner").status("tail-session", observe=True), 125)
+        result = json.loads(json.dumps(feed.project([row], [], 125)))
+        self.assertNotIn("default_tab", result)
         self.assertEqual(row["section"], "Since you left")
-        self.assertEqual(feed.project([row], [], 125, corrupt=["bad"])["default_tab"], "Live")
+        self.assertIsNone(feed.signal(row)["why"])
+        self.assertEqual(result["verdict"]["level"], "clear")
 
     def test_ordinary_slow_work_stays_live_and_parent_title_is_available(self):
         self.record("running")
-        raw = Registry("owner").status("tail-session", observe=True)
-        row = feed.row(raw, 10000)
+        row = feed.row(Registry("owner").status("tail-session", observe=True), 10000)
         row["stuck"] = False
-        projected = feed.project([row], [], 10000)
+        feed.project([row], [], 10000)
         self.assertEqual(row["section"], "Working")
-        self.assertEqual(projected["default_tab"], "Live")
         parent = {**row, "session_id": "owner", "title": "Issuing session title", "parent_id": "grandparent"}
         feed.project([row, parent], [], 10000)
         self.assertEqual(row["owner_label"], "Issuing session title")

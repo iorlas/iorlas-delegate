@@ -18,9 +18,10 @@ with tempfile.TemporaryDirectory(prefix="delegate-pane-") as directory:
     (target / "tests").mkdir()
     # Native modules accept code only; wrap the one JSON fixture in a temporary module.
     (target / "tests/fixtures").mkdir()
-    fixture = (root / "tests/fixtures/pane.json").read_text()
-    (target / "tests/fixtures/pane.ts").write_text("export default " + fixture)
+    for fixture in (root / "tests/fixtures").glob("pane*.json"):
+        (target / "tests/fixtures" / fixture.with_suffix(".ts").name).write_text("export default " + fixture.read_text())
     for test in (root / "tests").glob("*.test.ts*"):
         shutil.copyfile(test, target / "tests" / test.name)
+    shutil.copyfile(root / "tests/pane-ui.ts", target / "tests/pane-ui.ts")
     # Fixed arguments and our own temporary directory; no user command input.
     raise SystemExit(subprocess.run([claude, "plugin", "test", str(target)], check=False).returncode)  # noqa: S603

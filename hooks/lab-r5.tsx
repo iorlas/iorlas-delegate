@@ -9,8 +9,10 @@ import { sessionRows } from './svg-r2-rows'
 
 // Box dimensions are character cells; two cells leave at least 12px at the app's standard type sizes.
 // Every fixed column refuses shrink. Only the title takes the remaining width.
-import { r5Grid, limitRing, tooltipBelow, tokenBar, tokenLegend } from './pane-graphics'
-export { r5Grid } from './pane-graphics'
+import { limitRing } from './pane-graphics'
+import { r5Grid, tokenBar, tokenLegend } from './lab-r5-graphics'
+export { r5Grid } from './lab-r5-graphics'
+const tooltipBelow = (index: number, length: number) => index < length / 2
 const tokenValues = [42000, 28000, 16000, 9000, 5000]
 export const r5Rows = sessionRows.slice(0, 5).map((row, i) => ({ ...row, tokens: tokenValues[i]!,
   title: i === 1 ? 'Inspect limits and verify that a deliberately long title stays within its column' : row.title }))
@@ -22,7 +24,7 @@ export const r5Verdict = `${r5Rows.filter((row) => row.state === 'failed').lengt
   `${r5Rows.filter((row) => row.state === 'attention').length} needs review · ` +
   pressured.map((i) => `${lanes[i]} ${limits[i]}% used / projected ${projections[i]}%`).join(' · ')
 export const r5TokenBar = (value: number) => tokenBar({ in: value, cached: value * .9, fresh: value * .1,
-  out: value * .1, reasoning: value * .04, new: value * .2 })
+  out: value * .1, reasoning: value * .04, new: value * .2 }, 46200, true)
 export const r5Ring = (index: number) => limitRing(limits[index]!, pressured.includes(index))
 
 export function renderR5Lab($: EngineInterface, e: RenderInput<'Pane'>): RenderElement {

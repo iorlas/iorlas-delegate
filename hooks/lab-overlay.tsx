@@ -21,7 +21,8 @@ export function labDrawing($: EngineInterface, e: RenderInput<'Pane'>) {
     <Box position="absolute" display="none" hover={{ display: 'flex' }} borderStyle="round" borderColor="inactive"
       backgroundColor={palette.ink} padding="sm" flexDirection="column" gap={0} width={52} {...props}>
       {chart && drawing(chart)}
-      {lines.map((line, i) => <Text key={`tip:${i}`} size="caption" color={palette.paper}>{line}</Text>)}
+      {lines.slice(0, 3).map((line, i) => <Text key={`tip:${i}`} size="caption" color={palette.paper}
+        maxLines={1} wrap="truncate-end">{line}</Text>)}
     </Box>
   const overlay = (item: Overlay, id: string) => {
     if (e.surface === 'terminal') return drawing(item)

@@ -19,13 +19,13 @@ it('opens old deep links, remembers only the viewed session, and updates title a
   expect(await screen.findByRole('heading', { level: 1, name: session.title })).toBeInTheDocument();
   expect(await screen.findByText(`${session.harness} 0.1.0 · behind`)).toHaveAttribute('title', 'codex update');
   await waitFor(() => expect(JSON.parse(localStorage.getItem('delegate.opened')!)).toEqual([session.session_id]));
-  expect(document.title).toBe('(5) Delegate');
+  expect(document.title).toBe('(4) Delegate');
   fireEvent.click(screen.getByRole('link', { name: 'Skip to content' }));
   expect(screen.getByRole('main')).toHaveFocus();
   expect(await screen.findAllByText('v9.8.7-test')).toHaveLength(1);
   act(() => { location.hash = '#/'; fireEvent(window, new HashChangeEvent('hashchange')); });
   expect(await screen.findByText('4 running')).toBeInTheDocument();
-  expect(screen.getAllByText('5 attention')[0]).toBeVisible();
+  expect(screen.getAllByText('4 attention')[0]).toBeVisible();
   expect(screen.getByRole('region', { name: 'Attention' }).querySelector(`[data-worker="${session.session_id}"]`)).toBeNull();
   expect(screen.getAllByRole('link', { name: 'Overview' })[0]!).toHaveAttribute('aria-current', 'page');
 });
@@ -94,7 +94,7 @@ it('keeps recent outcomes in their conversations with clear worker counts', () =
   const links = [...group.querySelectorAll('.worker-title')];
   expect(links.slice(0, 3).map(a => a.textContent)).toEqual(
     ['Inspect slow startup', 'Measure command coverage', 'Build the delegate console']);
-  expect(links).toHaveLength(5);
+  expect(links).toHaveLength(4);
   expect(screen.queryByRole('region', { name: 'Recently ended' })).toBeNull();
   rerender(<OverviewPage data={{ ...overview, rows: [], issues: [] }} running={[]} now={overview.now} opened={[]}/>);
   expect(screen.getByText('0 running')).toBeInTheDocument();

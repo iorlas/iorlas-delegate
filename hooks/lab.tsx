@@ -1,7 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { BoxProps, ButtonProps, On, RenderElement, ThemeKey } from 'claude-code'
-import type { Row, Spend } from '../types'
-import { strip, tailIcon } from './format'
+import { tailIcon } from './format'
 import { renderSvgLab } from './lab-svg'
 import { renderR2Lab } from './lab-r2'
 import { renderR3Lab } from './lab-r3'
@@ -23,17 +22,6 @@ const borders = ['single', 'double', 'round', 'bold', 'singleDouble', 'doubleSin
 const spaces = ['xs', 'md', 'xl'] as const
 const fills = ['subtle', 'promptBorder', 'diffAddedDimmed', 'surface-2']
 const tabs = ['Live', 'Needs you', 'Earlier']
-const metrics = { runs: 19, fresh: 20000, out: 1000, new: 21000, hit: 97, median_fresh: 1000,
-  new_per_run: 1105, commands_known: 19 }
-const spend: Spend = { day: metrics, week: metrics, new: 21000, hit: 97, new_per_run: 1105,
-  level: 0, pair: '19 runs · 21k new', note: '', harnesses: [] }
-const row: Row = { session_id: 'lab-run', parent_id: 'lab', host: null, owner_label: 'Lab', title: 'Static sample run',
-  state: 'done', attempts: 1, reason: '', stuck: false, alert: { level: 'good', why: null }, section: 'Earlier',
-  failed: false, issues: false, harness: 'claude', model: 'sonnet', actual_model: null, requested: null,
-  created_at: 100, started_at: 100, ended_at: 700, updated_at: 700,
-  tokens: { in: 20000, cached: 0, out: 1000, reasoning: null, fresh: 20000, new: 21000 },
-  cost_usd: null, cost_source: '', usage_incomplete: false, problems: [], verification_text: '' }
-
 export const registerLab = (on: On) => {
   on('command.run', { command: PANE }, async ($) => {
     await $.ui.open({ id: PANE, title: 'Delegate lab', focus: true, placement: 'full' })
@@ -45,11 +33,6 @@ export const registerLab = (on: On) => {
     const setHits = async () => { await update($, hitAreas, (value) => !value) }
     const { tooltip } = labDrawing($, e)
     const { Box, Text, Button, Progress, Markdown, Link, Code } = $.ui.resolve(e)
-    const svg = (source: string, alt: string, width: number, height: number) => {
-      if (e.surface === 'terminal') return <Text dimColor>{alt} (SVG unavailable)</Text>
-      const { Svg } = $.ui.resolve({ ...e, surface: e.surface })
-      return <Svg source={source} alt={alt} width={width} height={height} isInteractive />
-    }
     const sample = (id: string, draw: () => RenderElement) => {
       let content: RenderElement
       try { content = draw() } catch { content = <Text color="error">Sample failed: {id}</Text> }
@@ -159,10 +142,7 @@ export const registerLab = (on: On) => {
         sample('J1', () => <Box flexDirection="column" gap="sm">{['Claude', 'Codex'].map((name, lane) =>
           <Box flexDirection="row" gap="xs"><Text>{name}</Text>{Array.from({ length: 24 }, (_, hour) =>
             <Box width={1} height={1} backgroundColor={(hour + lane) % 3 === 0 ? 'claude' : 'subtle'} />)}</Box>)}
-        </Box>),
-        sample('J2', () => svg(strip([row], { start: 0, end: 86400,
-          lanes: [{ harness: 'claude', session_ids: [row.session_id], text: 'Claude' }] }, spend, 86400),
-          'Current activity strip (static)', 590, 50))
+        </Box>)
       ])}
       {group('K', 'Table', () => [
         sample('K1', () => <Box flexDirection="column">{table.map((cells) => <Box flexDirection="row">

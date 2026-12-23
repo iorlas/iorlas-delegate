@@ -17,9 +17,9 @@ it.each(['launching', 'running', 'queued', 'verifying', 'done', 'failed', 'stopp
     const row: SessionRow = { ...session, state, delivered, ended_at: now - age, stuck: false,
       last_activity_at: now - age, answered: false, stop_requested: false };
     const issues = [{ session: row.session_id, kind: 'denied' as const, text: 'denied' }];
-    const expected = live(row) ? age >= 60 : !delivered && age > 600;
+    const expected = live(row) ? age >= 60 : age >= 0;
     expect(attention(row, now, issues).review).toBe(expected);
-    expect(attention({ ...row, answered: true, stop_requested: true }, now).review).toBe(expected);
+    expect(attention({ ...row, answered: true, stop_requested: true }, now, issues).review).toBe(expected);
     expect(attention(row, now, issues, [row.session_id]).review).toBe(live(row) && age >= 60);
   }
   expect(attention({ ...session, state, last_activity_at: null }, now).silence).toBe(0);
@@ -99,4 +99,12 @@ it('shares the row grid across groups, with no row notes, rules or disclosures',
     expect(row.textContent).not.toMatch(/Finished|Working|Starting|High input|commands did not/);
   }
   expect(container.querySelector('.divide-y')).toBeNull();
+});
+
+it('successful undelivered results do not ask the owner to collect agent output', () => {
+  const row = { ...session, state: 'done' as const, delivered: false, ended_at: now - 90000, stuck: false };
+  expect(attention(row, now).review).toBe(false);
+  render(<OverviewPage data={{ ...data, rows: [row], issues: [] }} running={[]} now={now} opened={[]}/>);
+  expect(screen.queryByRole('region', { name: 'Attention' })).toBeNull();
+  expect(screen.getByText('0 attention')).toBeVisible();
 });

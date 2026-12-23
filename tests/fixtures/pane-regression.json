@@ -1,0 +1,489 @@
+{
+  "type": "snapshot",
+  "seq": 0,
+  "now": 1797726081.064637,
+  "rows": [
+    {
+      "session_id": "regression-0",
+      "parent_id": "fixture-owner",
+      "host": "Claude",
+      "state": "done",
+      "phase": "",
+      "harness": "claude",
+      "model": "claude-haiku-5-5",
+      "actual_model": "gpt-6.1-sol",
+      "requested": "sol",
+      "created_at": 1797680081.098412,
+      "started_at": 1797680081.712053,
+      "ended_at": 1797680327.261975,
+      "updated_at": 1797680327.261975,
+      "owner_label": "Fixture owner",
+      "section": "Since you left",
+      "failed": false,
+      "issues": false,
+      "title": "Repeated review title",
+      "stop_requested": false,
+      "delivered": false,
+      "stuck": false,
+      "attempts": 1,
+      "resumable": true,
+      "tokens": {
+        "in": 19900,
+        "out": 100,
+        "fresh": 400,
+        "cached": 19500,
+        "reasoning": 40,
+        "new": 500
+      },
+      "usage_incomplete": false,
+      "cost_usd": 0.0012045699999999999,
+      "cost_source": "harness",
+      "problems": [],
+      "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      },
+      "commands": {
+        "total": 20,
+        "failed": 3
+      }
+    },
+    {
+      "session_id": "regression-1",
+      "parent_id": "fixture-owner",
+      "host": "Claude",
+      "state": "done",
+      "phase": "",
+      "harness": "claude",
+      "model": "claude-haiku-5-5",
+      "actual_model": "claude-fable-5-5",
+      "requested": "fable",
+      "created_at": 1797680081.098412,
+      "started_at": 1797680081.712053,
+      "ended_at": 1797680327.261975,
+      "updated_at": 1797680327.261975,
+      "owner_label": "Fixture owner",
+      "section": "Since you left",
+      "failed": false,
+      "issues": false,
+      "title": "Repeated review title",
+      "stop_requested": false,
+      "delivered": false,
+      "stuck": false,
+      "attempts": 1,
+      "resumable": true,
+      "tokens": {
+        "in": 796000,
+        "out": 4000,
+        "fresh": 16000,
+        "cached": 780000,
+        "reasoning": 1600,
+        "new": 20000
+      },
+      "usage_incomplete": false,
+      "cost_usd": 0.0012045699999999999,
+      "cost_source": "harness",
+      "problems": [],
+      "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      },
+      "commands": {
+        "total": 20,
+        "failed": 3
+      }
+    },
+    {
+      "session_id": "regression-2",
+      "parent_id": "fixture-owner",
+      "host": "Claude",
+      "state": "done",
+      "phase": "",
+      "harness": "claude",
+      "model": "claude-haiku-5-5",
+      "actual_model": "claude-haiku-5-5",
+      "requested": "haiku",
+      "created_at": 1797680081.098412,
+      "started_at": 1797680081.712053,
+      "ended_at": 1797680327.261975,
+      "updated_at": 1797680327.261975,
+      "owner_label": "Fixture owner",
+      "section": "Since you left",
+      "failed": false,
+      "issues": false,
+      "title": "Repeated review title",
+      "stop_requested": false,
+      "delivered": true,
+      "stuck": false,
+      "attempts": 1,
+      "resumable": true,
+      "tokens": {
+        "in": 4975000,
+        "out": 25000,
+        "fresh": 100000,
+        "cached": 4875000,
+        "reasoning": 10000,
+        "new": 125000
+      },
+      "usage_incomplete": false,
+      "cost_usd": 0.0012045699999999999,
+      "cost_source": "harness",
+      "problems": [],
+      "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      },
+      "commands": {
+        "total": 20,
+        "failed": 3
+      }
+    },
+    {
+      "session_id": "regression-stopped",
+      "parent_id": "fixture-owner",
+      "host": "Claude",
+      "state": "stopped",
+      "phase": "",
+      "harness": "claude",
+      "model": "claude-haiku-5-5",
+      "actual_model": "gpt-6.1-sol",
+      "requested": "sol",
+      "created_at": 1797680081.098412,
+      "started_at": 1797680081.712053,
+      "ended_at": 1797680327.261975,
+      "updated_at": 1797680327.261975,
+      "owner_label": "Fixture owner",
+      "section": "Since you left",
+      "failed": false,
+      "issues": false,
+      "title": "Stopped fixture worker",
+      "stop_requested": true,
+      "delivered": false,
+      "stuck": false,
+      "attempts": 1,
+      "resumable": true,
+      "tokens": {
+        "in": null,
+        "out": null,
+        "fresh": null,
+        "cached": null,
+        "reasoning": null,
+        "new": null
+      },
+      "usage_incomplete": false,
+      "cost_usd": 0.0012045699999999999,
+      "cost_source": "harness",
+      "problems": [],
+      "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      },
+      "commands": {
+        "total": 20,
+        "failed": 3
+      }
+    }
+  ],
+  "limits": [
+    {
+      "name": "seven_day",
+      "used_pct": 10,
+      "window_minutes": 10080,
+      "resets_at": 1797897456.0,
+      "source": "claude",
+      "at": 1797690928.257,
+      "pace": "will-run-out",
+      "projected_pct": 23,
+      "fresh": true,
+      "age": 35152.80763697624
+    },
+    {
+      "name": "primary",
+      "used_pct": 4,
+      "window_minutes": 300,
+      "resets_at": 1797897456.0,
+      "source": "codex",
+      "at": 1797690928.257,
+      "pace": "will-run-out",
+      "projected_pct": 18,
+      "fresh": true,
+      "age": 35152.80763697624
+    },
+    {
+      "name": "five_hour",
+      "used_pct": 5,
+      "window_minutes": 300,
+      "resets_at": 1797897456.0,
+      "source": "claude",
+      "at": 1797690928.257,
+      "pace": "will-run-out",
+      "projected_pct": 12,
+      "fresh": true,
+      "age": 35152.80763697624
+    }
+  ],
+  "licences": [
+    {
+      "source": "deepseek",
+      "name": "DeepSeek",
+      "level": 0,
+      "streak": 0,
+      "stale": false,
+      "text": "\u25cb DeepSeek",
+      "detail": "DeepSeek no reading",
+      "title": "DeepSeek no reading",
+      "hollow": true
+    },
+    {
+      "source": "glm",
+      "name": "GLM",
+      "level": 0,
+      "streak": 0,
+      "stale": false,
+      "text": "\u25cb GLM",
+      "detail": "GLM no reading",
+      "title": "GLM no reading",
+      "hollow": true
+    },
+    {
+      "source": "grok",
+      "name": "Grok",
+      "level": 0,
+      "streak": 0,
+      "stale": false,
+      "text": "\u25cb Grok",
+      "detail": "Grok no reading",
+      "title": "Grok no reading",
+      "hollow": true
+    },
+    {
+      "source": "claude",
+      "name": "Claude",
+      "level": 0,
+      "streak": 0,
+      "stale": false,
+      "text": "\ud83d\udfe2 Claude 10%",
+      "detail": "Claude weekly 10% \u2192 projected 23% \u00b7 resets in 2d \u00b7 read 10h ago \u00b7 5h 5% \u2192 projected 12% \u00b7 resets in 2d \u00b7 read 10h ago",
+      "title": "Claude weekly 10% \u2192 projected 23% \u00b7 resets in 2d \u00b7 read 10h ago \u00b7 5h 5% \u2192 projected 12% \u00b7 resets in 2d \u00b7 read 10h ago",
+      "hollow": false
+    },
+    {
+      "source": "codex",
+      "name": "Codex",
+      "level": 0,
+      "streak": 0,
+      "stale": false,
+      "text": "\ud83d\udfe2 Codex 4%",
+      "detail": "Codex 5h 4% \u2192 projected 18% \u00b7 resets in 2d \u00b7 read 10h ago",
+      "title": "Codex 5h 4% \u2192 projected 18% \u00b7 resets in 2d \u00b7 read 10h ago",
+      "hollow": false
+    }
+  ],
+  "spend": {
+    "day": {
+      "runs": 4,
+      "fresh": 116400,
+      "out": 29100,
+      "new": 145500,
+      "hit": 97.98994974874371,
+      "median_fresh": 16000,
+      "new_per_run": 36375.0,
+      "failure_pct": 15.0,
+      "commands_known": 4
+    },
+    "week": {
+      "runs": 4,
+      "fresh": 116400,
+      "out": 29100,
+      "new": 145500,
+      "hit": 97.98994974874371,
+      "median_fresh": 16000,
+      "new_per_run": 36375.0,
+      "failure_pct": 15.0,
+      "commands_known": 4
+    },
+    "level": 1,
+    "reason": "All commands failed: 15%",
+    "pair": "146k new \u00b7 98% cached",
+    "harnesses": [
+      {
+        "day": {
+          "runs": 4,
+          "fresh": 116400,
+          "out": 29100,
+          "new": 145500,
+          "hit": 97.98994974874371,
+          "median_fresh": 16000,
+          "new_per_run": 36375.0,
+          "failure_pct": 15.0,
+          "commands_known": 4
+        },
+        "week": {
+          "runs": 4,
+          "fresh": 116400,
+          "out": 29100,
+          "new": 145500,
+          "hit": 97.98994974874371,
+          "median_fresh": 16000,
+          "new_per_run": 36375.0,
+          "failure_pct": 15.0,
+          "commands_known": 4
+        },
+        "level": 1,
+        "reason": "Claude commands failed: 15%",
+        "pair": "146k new \u00b7 98% cached",
+        "harness": "claude",
+        "models": [
+          {
+            "model": "fable",
+            "day": {
+              "runs": 1,
+              "fresh": 16000,
+              "out": 4000,
+              "new": 20000,
+              "hit": 97.98994974874371,
+              "median_fresh": 16000,
+              "new_per_run": 20000.0,
+              "failure_pct": 15.0,
+              "commands_known": 1
+            },
+            "week": {
+              "runs": 1,
+              "fresh": 16000,
+              "out": 4000,
+              "new": 20000,
+              "hit": 97.98994974874371,
+              "median_fresh": 16000,
+              "new_per_run": 20000.0,
+              "failure_pct": 15.0,
+              "commands_known": 1
+            },
+            "level": 1,
+            "reason": "Fable commands failed: 15%",
+            "pair": "20k new \u00b7 98% cached"
+          },
+          {
+            "model": "gpt-6.1-sol",
+            "day": {
+              "runs": 2,
+              "fresh": 400,
+              "out": 100,
+              "new": 500,
+              "hit": null,
+              "median_fresh": 400,
+              "new_per_run": 250.0,
+              "failure_pct": 15.0,
+              "commands_known": 2
+            },
+            "week": {
+              "runs": 2,
+              "fresh": 400,
+              "out": 100,
+              "new": 500,
+              "hit": null,
+              "median_fresh": 400,
+              "new_per_run": 250.0,
+              "failure_pct": 15.0,
+              "commands_known": 2
+            },
+            "level": 1,
+            "reason": "Gpt-6.1-sol commands failed: 15%",
+            "pair": "500 new \u00b7 n/a cached"
+          },
+          {
+            "model": "haiku",
+            "day": {
+              "runs": 1,
+              "fresh": 100000,
+              "out": 25000,
+              "new": 125000,
+              "hit": 97.98994974874371,
+              "median_fresh": 100000,
+              "new_per_run": 125000.0,
+              "failure_pct": 15.0,
+              "commands_known": 1
+            },
+            "week": {
+              "runs": 1,
+              "fresh": 100000,
+              "out": 25000,
+              "new": 125000,
+              "hit": 97.98994974874371,
+              "median_fresh": 100000,
+              "new_per_run": 125000.0,
+              "failure_pct": 15.0,
+              "commands_known": 1
+            },
+            "level": 1,
+            "reason": "Haiku commands failed: 15%",
+            "pair": "125k new \u00b7 98% cached"
+          }
+        ],
+        "flags": [
+          {
+            "kind": "command_failure",
+            "harness": "claude",
+            "text": "Command-failure tax: fix the brief and AGENTS.md.",
+            "session_ids": [
+              "regression-0",
+              "regression-1",
+              "regression-2",
+              "regression-stopped"
+            ]
+          }
+        ],
+        "detail": [
+          "24h: 4 runs \u00b7 146k new \u00b7 98% cached \u00b7 16k median fresh \u00b7 15% failed",
+          "7d: 4 runs \u00b7 146k new \u00b7 98% cached \u00b7 16k median fresh \u00b7 15% failed",
+          "fable 24h: 1 runs \u00b7 20k new \u00b7 98% cached \u00b7 16k median fresh \u00b7 15% failed",
+          "fable 7d: 1 runs \u00b7 20k new \u00b7 98% cached \u00b7 16k median fresh \u00b7 15% failed",
+          "gpt-6.1-sol 24h: 2 runs \u00b7 500 new \u00b7 n/a cached \u00b7 400 median fresh \u00b7 15% failed",
+          "gpt-6.1-sol 7d: 2 runs \u00b7 500 new \u00b7 n/a cached \u00b7 400 median fresh \u00b7 15% failed",
+          "haiku 24h: 1 runs \u00b7 125k new \u00b7 98% cached \u00b7 100k median fresh \u00b7 15% failed",
+          "haiku 7d: 1 runs \u00b7 125k new \u00b7 98% cached \u00b7 100k median fresh \u00b7 15% failed"
+        ]
+      }
+    ],
+    "new": 145500,
+    "hit": 97.98994974874371,
+    "new_per_run": 36375.0,
+    "note": "Failure % uses recorded commands. Standing cost: cold starts pay setup input; trim AGENTS.md and tool descriptions."
+  },
+  "activity": {
+    "start": 1797639681.064637,
+    "end": 1797726081.064637,
+    "lanes": [
+      {
+        "harness": "claude",
+        "session_ids": [
+          "regression-0",
+          "regression-1",
+          "regression-2",
+          "regression-stopped"
+        ],
+        "text": "Claude \u00b7 4 runs"
+      }
+    ]
+  },
+  "verdict": {
+    "level": "clear",
+    "headline": "Idle 12h \u00b7 4 runs since you left \u00b7 0 failed",
+    "reasons": []
+  },
+  "blind": {
+    "level": "blind",
+    "headline": "No fresh data \u00b7 as of 03:21",
+    "reasons": []
+  },
+  "expires_at": 1797726096.064637,
+  "corrupt": [],
+  "session_usage": {}
+}

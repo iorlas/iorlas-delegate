@@ -34,17 +34,18 @@ export type HarnessSpend = {
 export type Spend = { day: Metrics; week: Metrics; new: number; hit: number | null; new_per_run: number
   level: number; pair: string; note: string; harnesses: HarnessSpend[] }
 export type Activity = { start: number; end: number; lanes: { harness: string; session_ids: string[]; text: string }[] }
-export type Tab = 'Live' | 'Needs you' | 'Earlier'
-export type Tail = { at: number; kind: string; text: string }
-export type Snapshot = { default_tab: Tab; type: 'snapshot'; now: number; rows: Row[]; limits: Limit[]; licences: Licence[];
+export type Tail = { id: string; at: number; kind: string; text: string; cut: boolean }
+export type TextPage = { text: string; next: number | null }
+export type Reader = { prompt: TextPage; answer: TextPage; items: Tail[]; earlier: number | null }
+export type Snapshot = { type: 'snapshot'; now: number; rows: Row[]; limits: Limit[]; licences: Licence[];
   session_usage?: { context_percent?: number | null; context_color?: 'muted' | 'warning' | 'error'; cost_usd?: number | null };
   corrupt: unknown[];
   spend: Spend; activity: Activity; verdict: Verdict; blind: Verdict; expires_at: number }
 export type Feed = { snapshot: Snapshot | null; error: boolean; tick: number }
 export type View = {
-  tab: Tab | null; folded: Record<string, boolean>; more: boolean;
-  selected: string | null; licence: string | null; lane: string | null; tail: Tail[]; tailSession: string | null }
+  more: boolean; finished: number; timeline: number; selected: string | null; licence: string | null;
+  reader: Reader | null; tailSession: string | null; promptOpen: boolean; answerOpen: boolean }
 declare module 'claude-code' {
-  interface PluginState { 'iorlas-delegate': { feed: Shaped<Feed>; view: Shaped<View>; tick: Shaped<number>;
+  interface PluginState { 'iorlas-delegate': { feed: Shaped<Feed>; view: Shaped<View>;
     'lab-pulse-speed': number; 'lab-hit-areas': boolean } }
 }

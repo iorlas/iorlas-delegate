@@ -116,12 +116,12 @@ def breakdown(rows: list[Record], now: float, name: str) -> Record:
     ratio = (d["new_per_run"] or 0) / w["new_per_run"] if w["new_per_run"] else 0
     reason = f"{name.capitalize()} re-reading: {amount(d['new_per_run'] or 0)} new per run, {ratio:.1f}x usual"
     if peak > 400000:
-        reason = f"{name.capitalize()} heavy read: {amount(peak)} fresh; fix the brief"
+        reason = f"{name.capitalize()} heavy read: {amount(peak)} fresh"
     elif ratio <= 1.5:
         reason = (
-            f"{name.capitalize()} commands failed: {d.get('failure_pct', 0):.0f}%; fix the brief"
+            f"{name.capitalize()} commands failed: {d.get('failure_pct', 0):.0f}%"
             if (d.get("failure_pct") or 0) >= 15
-            else f"{name.capitalize()} cache: {metric_text(d)}; resume the workstream"
+            else f"{name.capitalize()} cache: {metric_text(d)}"
         )
     return {"day": d, "week": w, "level": level, "reason": reason, "pair": metric_text(d)}
 

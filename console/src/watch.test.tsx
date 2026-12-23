@@ -87,9 +87,11 @@ it('opts in once and notifies fleet transitions without a Watch screen', async (
   expect(delivered).toHaveBeenCalledOnce();
   const unclaimed = { ...done, delivered: false };
   fleet.rerender({ row: unclaimed, now: overview.now + 601 });
+  expect(delivered).toHaveBeenCalledOnce();
+  fleet.rerender({ row: { ...unclaimed, state: 'failed' }, now: overview.now + 601 });
   await waitFor(() => expect(delivered).toHaveBeenCalledTimes(2));
-  expect(delivered).toHaveBeenLastCalledWith(expect.stringContaining('Unclaimed result'));
-  await notifyAttention(unclaimed, `attention-done-${unclaimed.last_activity_at ?? unclaimed.created_at}`);
+  expect(delivered).toHaveBeenLastCalledWith(expect.stringContaining('Worker needs attention'));
+  await notifyAttention({ ...unclaimed, state: 'failed' }, `attention-failed-${unclaimed.last_activity_at ?? unclaimed.created_at}`);
   expect(delivered).toHaveBeenCalledTimes(2);
   fleet.unmount();
   const again = renderHook(() => useFleetNotifications({ ...overview, rows: [unclaimed] }));
