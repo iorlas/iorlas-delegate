@@ -1,9 +1,11 @@
 import { atom, read, update } from 'claude-code'
 import { registerLab } from './lab'
+import { tokens, palette } from './theme'
+import { r5Grid as grid, tokenBar, tokenLegend, limitRing, tooltipBelow } from './pane-graphics'
 import type { Register, Timer } from 'claude-code'
 import type { Feed, Row, View, Tail } from '../types'
-import { appearance, elapsed, relative, age, working, licencePills, licenceColor, dimensions, strip,
-  spendColor, ownerName, rowDetail, tokenChip, count, tabFor, groups, tailIcon, plainPill, unread, tailSvg } from './format'
+import { appearance, relative, age, working, licenceColor, dimensions, strip,
+  spendColor, ownerName, rowDetail, rowStatus, modelName, tokenSummary, count, tabFor, groups, tailIcon, unread, tailSvg } from './format'
 
 const PANE = 'delegate'
 // Shape is the persisted value contract: mismatches read the initial value, never migrate old snapshots or view state.
@@ -162,28 +164,49 @@ export const register: Register = (on) => {
       await refresh?.()
     }
     const members = rows.filter((r) => tabFor(r) === (state.tab ?? snap?.default_tab ?? 'Live'))
+    const visibleRows = groups(members, sessionId).flatMap((g) => state.folded[g.id] ? [] :
+      [...g.rows.filter(working), ...g.rows.filter((r) => !working(r))])
     const renderRow = (r: Row) => {
       const style = appearance(r, e.surface === 'desktop')
       const selected = state.selected === r.session_id
       const detail = rowDetail(r, now)
-      return <Box flexDirection="column" paddingY="xs" paddingLeft={2}>
+      const below = tooltipBelow(visibleRows.indexOf(r), visibleRows.length)
+      return <Box key={`scope:${r.session_id}`} position="relative" flexDirection="column" paddingLeft={grid.inset}>
           <Button key={r.session_id} plain onPress={() => select(r.session_id)}>
-            <Box flexDirection="row" gap={1}>
-              <Box width={2} flexShrink={0}><Text color={style.color}>{style.glyph}</Text></Box>
-              <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
-                <Box flexDirection="row" gap={1}>
-                  <Box flexGrow={1} flexShrink={1} minWidth={0}>
-                    <Text wrap="truncate-end" maxLines={1} weight="semibold" color={selected ? 'claude' : undefined}>
-                      {r.title || r.session_id.slice(0, 8)}</Text></Box>
-                  <Text dimColor tabular>{working(r) ? r.started_at == null ? '—' : elapsed(now - r.started_at) :
-                    age(r.ended_at ?? r.updated_at ?? r.created_at, now)}</Text>
-                </Box>
-                <Text dimColor tabular wrap="truncate-end" maxLines={1}>
-                  {detail.activity ? detail.activity + ' · ' : ''}{detail.metadata}{tokenChip(r.tokens.new)}
-                </Text>
-              </Box></Box></Button>
+            <Box key={`row:${r.session_id}`} flexDirection="row" gap={grid.gap} height={grid.height}
+              width="100%" alignItems="center">
+              <Box width={grid.status} height={grid.height} flexShrink={0} justifyContent="center">
+                <Text color={style.color === 'muted' ? tokens.muted : style.color} size="caption" maxLines={1} wrap="truncate-end">{style.glyph} {rowStatus(r)}</Text></Box>
+              <Box width={0} minWidth={0} flexGrow={1} flexShrink={1} overflow="hidden">
+                <Text maxLines={1} wrap="truncate-end" color={selected ? tokens.accent : tokens.text}>
+                  {r.title || r.session_id.slice(0, 8)}</Text></Box>
+              <Box width={grid.model} flexShrink={0}>
+                <Text color={tokens.muted} maxLines={1} wrap="truncate-end">{modelName(r)}</Text></Box>
+              <Box width={grid.tokens} flexShrink={0} flexDirection="row" gap={1} alignItems="center">
+                {e.surface === 'desktop' ? <Svg source={tokenBar(r.tokens)} alt={tokenSummary(r)} width={48} height={24}
+                  isInteractive={false} /> : <Text color={tokens.muted} maxLines={1} wrap="truncate-end">{tokenSummary(r)}</Text>}
+                {e.surface === 'desktop' && <Text color={tokens.text} tabular maxLines={1} wrap="truncate-end">
+                  {r.tokens.in == null && r.tokens.out == null ? '? / ?' : count(r.tokens.in == null ? r.tokens.out : r.tokens.in + (r.tokens.out ?? 0))}</Text>}
+              </Box>
+              <Box width={grid.age} flexShrink={0} alignItems="flex-end">
+                <Text color={tokens.muted} tabular maxLines={1} wrap="truncate-end">
+                  {age(working(r) ? r.started_at : r.ended_at ?? r.updated_at ?? r.created_at, now)}</Text></Box>
+            </Box></Button>
+          {e.surface === 'desktop' && <Box position="absolute" display="none"
+            hover={{ display: 'flex' }} top={below ? grid.height : undefined} bottom={below ? undefined : grid.height}
+            left={0} right={0} borderStyle="round" borderColor={tokens.border} backgroundColor={tokens.surface}
+            paddingX={1} flexDirection="column">
+            <Text color={tokens.text}>{r.title}</Text>
+            <Text color={tokens.muted}>{r.state} · {modelName(r)} · {tokenSummary(r)}</Text>
+            <Text color={tokens.muted}>fresh {count(r.tokens.fresh)} · cached {count(r.tokens.cached)} · reasoning {count(r.tokens.reasoning)}</Text>
+            <Text color={tokens.muted}>{detail.activity} · {detail.metadata}</Text>
+            {r.commands && <Text color={tokens.muted}>{r.commands.total} commands · {r.commands.failed} failed</Text>}
+            {r.problems.map((problem) => <Text color={tokens.warning}>{problem}</Text>)}
+            <Text color={tokens.muted}>{r.verification_text}</Text>
+          </Box>}
           {selected && (
             <Box flexDirection="column" paddingLeft={2}>
+              {e.surface === 'terminal' && <Text color={tokens.muted}>{tokenSummary(r)} · {modelName(r)} · {detail.activity}</Text>}
               {state.tail.length ? e.surface === 'desktop' ?
                 <Svg source={tailSvg(state.tail, now)} alt="Recent activity" width={680} height={state.tail.length * 22} /> :
                 state.tail.map((item) => <Text dimColor>
@@ -211,10 +234,16 @@ export const register: Register = (on) => {
                   </Text>
                 </Box></Button>
             })}</Box>
+            <Box flexDirection="row" flexWrap="wrap" gap={1}>
+              <Text color={tokens.muted} size="caption">Tokens</Text>
+              {tokenLegend.map((label, i) => <Box flexDirection="row" gap={.5} alignItems="center">
+                <Box width={1} height={.5} backgroundColor={palette.mix[i]} />
+                <Text color={tokens.muted} size="caption">{label}</Text></Box>)}
+            </Box>
             {groups(members, sessionId).map((group) => <Box flexDirection="column" marginTop={1}>
               <Button key={`group:${group.id}`} plain onPress={() => update($, view, (old) => ({ ...old,
                 folded: { ...old.folded, [group.id]: !old.folded[group.id] } }))}>
-                <Box backgroundColor="#88888812"><Text weight="semibold">{group.own ? e.surface === 'desktop' ? '🏠 ' : '* ' : ''}
+                <Box backgroundColor={tokens.band}><Text weight="semibold">{group.own ? e.surface === 'desktop' ? '🏠 ' : '* ' : ''}
                   {ownerName(group.rows[0], sessionId)}
                   {group.rows.some(working) ? ` · ${group.rows.filter(working).length} working` : ''}
                   {group.own && !stale && snap?.session_usage?.context_percent != null &&
@@ -237,18 +266,36 @@ export const register: Register = (on) => {
     }
     const renderLicences = () => {
       try {
-        const { visible, hidden } = licencePills(snap?.licences ?? [])
-        const suffix = hidden ? `+${hidden} ok` : ''
-        const collapsed = snap?.licences.find((p) => !visible.includes(p))?.source ?? null
-        const detail = snap?.licences.find((p) => p.source === state.licence)
+        const licences = snap?.licences ?? []
+        const sources = [...new Set([...licences.map((p) => p.source), ...(snap?.limits ?? []).map((p) => p.source)])]
+        const detail = licences.find((p) => p.source === state.licence)
         return <Box flexDirection="column">
-          <Box flexDirection="row" gap={1}>
-            {visible.map((p) => <Button key={`licence:${p.source}`} plain
-              onPress={() => update($, view, (old) => ({ ...old, licence: old.licence === p.source ? null : p.source }))}>
-              <Text color={licenceColor(p)} dimColor={p.stale}>{e.surface === 'desktop' ? p.text : plainPill(p.text)}</Text>
-            </Button>)}
-            {hidden > 0 && <Button key="licence:more" plain label={suffix}
-              onPress={() => update($, view, (old) => ({ ...old, licence: old.licence === collapsed ? null : collapsed }))} />}
+          <Box flexDirection="row" flexWrap="wrap" gap={2}>
+            {sources.map((source) => {
+              const licence = licences.find((p) => p.source === source)
+              const limits = snap?.limits.filter((p) => p.source === source) ?? []
+              return <Button key={`licence:${source}`} plain
+                onPress={() => update($, view, (old) => ({ ...old, licence: old.licence === source ? null : source }))}>
+                <Box flexDirection="column">
+                  {(limits.length ? limits : [null]).map((limit) => {
+                    const known = !stale && limit?.fresh
+                    const pressured = !!known && (limit.used_pct >= 80 || (limit.projected_pct ?? 0) >= 100)
+                    return <Box flexDirection="row" gap={1} alignItems="center">
+                      {e.surface === 'desktop' && <Box position="relative" flexShrink={0}>
+                        <Svg source={limitRing(known ? limit.used_pct : null, pressured, true)}
+                          alt={`${source} ${limit?.name ?? 'limit'} ${known ? limit.used_pct + '%' : 'unknown'}`}
+                          width={36} height={36} isInteractive={false} />
+                      </Box>}
+                      <Box flexDirection="column" width={16} flexShrink={0}>
+                        <Text color={licence ? licenceColor(licence) : tokens.muted} maxLines={1} wrap="truncate-end">
+                          {licence?.name ?? source}</Text>
+                        <Text color={pressured ? tokens.error : tokens.muted} maxLines={1} wrap="truncate-end" size="caption">
+                          {limit ? `${limit.name} · ${known ? limit.used_pct + '%' : '?'} → ${known && limit.projected_pct != null ? limit.projected_pct + '%' : '?'}` : 'No limit data'}</Text>
+                      </Box>
+                    </Box>
+                  })}
+                </Box></Button>
+            })}
           </Box>
           {detail && <Text color={licenceColor(detail)}>{detail.detail}</Text>}
         </Box>
@@ -292,11 +339,17 @@ export const register: Register = (on) => {
     }
     const renderVerdict = () => {
       try {
-        return verdict ? <Box flexDirection="column">
-          <Text weight="semibold" wrap="truncate-end" maxLines={1}
-            color={{ problem: 'error', watch: 'warning', working: 'claude', clear: 'success', blind: 'muted' }[verdict.level]}>
+        const attention = rows.filter((r) => r.section === 'Needs you' && !r.stop_requested)
+        const failed = attention.filter((r) => r.failed).length
+        const counts = [[failed, 'failed'], [attention.length - failed, 'needs review']] as const
+        const prefix = counts.filter(([n, label]) => n > 0 &&
+          !new RegExp(`\\b${n} ${label}\\b`, 'i').test(verdict?.headline ?? ''))
+          .map(([n, label]) => `${n} ${label}`).join(' · ')
+        return verdict ? <Box flexDirection="column" paddingX={grid.inset}>
+          <Text size="caption" weight="semibold"
+            color={{ problem: tokens.error, watch: tokens.warning, working: tokens.accent, clear: tokens.success, blind: tokens.muted }[verdict.level]}>
             {(e.surface === 'desktop' ? { problem: '🔴', watch: '🟡', working: '🟠', clear: '🟢', blind: '⚪' } :
-              { problem: '✕', watch: '!', working: '…', clear: '✓', blind: '○' })[verdict.level]} {verdict.headline}
+              { problem: '✕', watch: '!', working: '…', clear: '✓', blind: '○' })[verdict.level]} {verdict.level !== 'blind' && prefix && `${prefix} · `}{verdict.headline}
           </Text>
           {verdict.reasons.length > 0 && <Button key="reasons" plain label={`${state.more ? '▾' : '▸'} ${verdict.reasons.length} more`}
             onPress={() => update($, view, (old) => ({ ...old, more: !old.more }))} />}

@@ -25,9 +25,9 @@ export const working = (r: Row) => ['running', 'launching', 'queued', 'verifying
 export const appearance = (r: Row, desktop = false) => {
   const color = r.alert.level === 'problem' ? 'error' : r.alert.level === 'watch' ? 'warning' :
     working(r) ? 'claude' : r.verification_text.startsWith('✓ accepted') ? 'success' : 'muted'
-  const glyph = unread(r) ? '✉' : r.stuck ? '!' : r.state === 'stopped' ? 'Ⅱ' : r.failed ? '×' :
+  const glyph = unread(r) ? '✉' : r.stuck || r.state === 'needs-attention' ? '!' : (r.state === 'stopped' || r.state === 'owner-stopped' || r.stop_requested) ? 'Ⅱ' : r.failed ? '×' :
     working(r) ? '…' : r.state === 'done' ? '✓' : '?'
-  const emoji = unread(r) ? '✉' : r.stuck ? '⚠️' : r.state === 'stopped' ? '⏸' : r.failed ? '❌' : working(r) ? '⏳' :
+  const emoji = unread(r) ? '✉' : r.stuck || r.state === 'needs-attention' ? '⚠️' : (r.state === 'stopped' || r.state === 'owner-stopped' || r.stop_requested) ? '⏸' : r.failed ? '❌' : working(r) ? '⏳' :
     color === 'success' ? '✅' : r.state === 'done' ? '🏁' : '❔'
   return { glyph: desktop ? emoji : glyph, color: color as 'error' | 'warning' | 'claude' | 'success' | 'muted' }
 }
@@ -68,13 +68,8 @@ export const dimensions = (source: string) => {
   const match = /viewBox="0 0 (\d+) (\d+)"/.exec(source)!
   return { width: Number(match[1]), height: Number(match[2]) }
 }
-export const licencePills = (licences: Licence[]) => {
-  const visible = licences.filter((p, i) => i < 4 || p.level > 0 || p.hollow)
-  return { visible, hidden: licences.length - visible.length }
-}
 export const licenceColor = (p: Licence) => p.level === 2 ? 'error' : p.level === 1 ? 'warning' :
   p.hollow ? 'muted' : 'success'
-export const tokenChip = (value: number | null) => value ? ` · ${count(value)} new` : ''
 export const count = (value: number | null) => value == null ? '—' : value >= 1e6 ? `${+(value / 1e6).toFixed(1)}M` :
   value >= 1000 ? `${Math.round(value / 1000)}k` : String(value)
 export const tabFor = (r: Row): Tab => r.section === 'Needs you' || r.section === 'Earlier' ? r.section : 'Live'
@@ -86,7 +81,6 @@ export const groups = (rows: Row[], session: string) => [...new Set(rows.map((r)
 export const tailIcon = (kind: string, desktop: boolean) => (desktop ? {
   message: '💬', command: '⚡', read: '📖', edit: '✏️', search: '🔍', test: '🧪', error: '❌', final: '🏁'
 } : { message: '"', command: '$', read: 'r', edit: '+', search: '/', test: '?', error: '✕', final: '✓' })[kind] ?? '·'
-export const plainPill = (text: string) => text.replace(/🟢|🟠|🔴/gu, '●')
 export const spendColor = (s: { level: number; day: { hit: number | null } }) =>
   s.level === 2 ? 'error' : s.level === 1 ? 'warning' : s.day.hit == null ? 'muted' : 'success'
 export const strip = (rows: Row[], activity: Activity, spend: Spend, now: number) => {
@@ -116,3 +110,7 @@ export const tailSvg = (items: Tail[], now: number) => svg(items.length * 22,
   items.map((item, i) => `<g><title>${esc(item.text)}</title><text x="0" y="${16 + i * 22}" font-size="12">` +
     `${tailIcon(item.kind, true)} ${esc(item.text.length > 90 ? item.text.slice(0, 89) + '…' : item.text)}` +
     ` · ${relative(item.at, now)}</text></g>`).join(''))
+
+export const rowStatus = (r: Row) => r.stop_requested || r.state === 'stopped' || r.state === 'owner-stopped' ? 'stopped' :
+  r.state === 'interrupted' ? 'interrupted' : (r.state === 'needs-attention' || r.section === 'Needs you' && !r.failed) ? 'review' : r.state
+export const tokenSummary = (r: Row) => `${r.tokens.in == null ? '?' : count(r.tokens.in)} in / ${r.tokens.out == null ? '?' : count(r.tokens.out)} out`

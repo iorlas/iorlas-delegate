@@ -1,20 +1,19 @@
 import type { EngineInterface, RenderElement, RenderInput } from 'claude-code'
 import { labDrawing } from './lab-overlay'
-import { palettes, tokens } from './theme'
+import { palette, palettes, tokens } from './theme'
 import type { Scheme } from './theme'
-import { lanes, limits, ring, sample, svg } from './svg-kit'
+import { lanes, limits, sample } from './svg-kit'
 import { projections } from './svg-r3-limits'
 import { opsStripe } from './svg-r3-rows'
 import { sessionRows } from './svg-r2-rows'
-import { tokenSegments, tokenLabels } from './svg-mix'
 
 // Box dimensions are character cells; two cells leave at least 12px at the app's standard type sizes.
 // Every fixed column refuses shrink. Only the title takes the remaining width.
-export const r5Grid = { inset: 1, gap: 2, height: 2, status: 11, model: 6, tokens: 12, age: 4 } as const
+import { r5Grid, limitRing, tooltipBelow, tokenBar, tokenLegend } from './pane-graphics'
+export { r5Grid } from './pane-graphics'
 const tokenValues = [42000, 28000, 16000, 9000, 5000]
 export const r5Rows = sessionRows.slice(0, 5).map((row, i) => ({ ...row, tokens: tokenValues[i]!,
   title: i === 1 ? 'Inspect limits and verify that a deliberately long title stays within its column' : row.title }))
-const maxTokens = Math.max(...r5Rows.map((row) => row.tokens))
 const tokenWidth = 48
 const count = (value: number) => `${Math.round(value / 1000)}k`
 const total = r5Rows.reduce((sum, row) => sum + row.tokens, 0)
@@ -22,13 +21,9 @@ const pressured = limits.map((used, i) => used >= 80 || projections[i]! >= 100 ?
 export const r5Verdict = `${r5Rows.filter((row) => row.state === 'failed').length} failed · ` +
   `${r5Rows.filter((row) => row.state === 'attention').length} needs review · ` +
   pressured.map((i) => `${lanes[i]} ${limits[i]}% used / projected ${projections[i]}%`).join(' · ')
-export const r5TokenBar = (value: number) => {
-  const width = Math.max(0, Math.min(tokenWidth, Number.isFinite(value) ? value / maxTokens * tokenWidth : 0))
-  // Keep a full-size SVG slot so short bars cannot move the count column. Pad vertically to the text line.
-  return svg(tokenSegments(width, 8, palettes.dark.mix, 8), tokenWidth, 24)
-}
-export const r5Ring = (index: number) => svg(ring(18, 18, 15, limits[index]!,
-  pressured.includes(index) ? palettes.dark.error : palettes.dark.mix[0]!, 3), 36, 36)
+export const r5TokenBar = (value: number) => tokenBar({ in: value, cached: value * .9, fresh: value * .1,
+  out: value * .1, reasoning: value * .04, new: value * .2 })
+export const r5Ring = (index: number) => limitRing(limits[index]!, pressured.includes(index))
 
 export function renderR5Lab($: EngineInterface, e: RenderInput<'Pane'>): RenderElement {
   const { Box, Text } = $.ui.resolve(e)
@@ -60,8 +55,8 @@ export function renderR5Lab($: EngineInterface, e: RenderInput<'Pane'>): RenderE
           </Box>
           <Box key={`R5:legend:${scheme}`} width="100%" flexDirection="row" gap={r5Grid.gap} alignItems="center">
             <Text color={p.muted} size="caption">Tokens</Text>
-            {tokenLabels.map((label, i) => <Box key={`R5:legend:${scheme}:${i}`} flexDirection="row" gap={.5} alignItems="center">
-              <Box width={1} height={.5} backgroundColor={p.mix[i]} />
+            {tokenLegend.map((label, i) => <Box key={`R5:legend:${scheme}:${i}`} flexDirection="row" gap={.5} alignItems="center">
+              <Box width={1} height={.5} backgroundColor={palette.mix[i]} />
               <Text color={p.muted} size="caption">{label}</Text>
             </Box>)}
           </Box>
@@ -101,7 +96,7 @@ export function renderR5Lab($: EngineInterface, e: RenderInput<'Pane'>): RenderE
                 </Box>
               </Box>
               {tooltip([row.title, `${row.model} · ${count(row.tokens)} tokens · ${row.age}`, '30 operations · red marks failures'],
-                { top: i < 3 ? r5Grid.height : undefined, bottom: i >= 3 ? r5Grid.height : undefined, right: 0, width: 48 },
+                { top: tooltipBelow(i, r5Rows.length) ? r5Grid.height : undefined, bottom: !tooltipBelow(i, r5Rows.length) ? r5Grid.height : undefined, right: 0, width: 48 },
                 sample('Operations · hover detail only', 120, 14, opsStripe))}
             </Box>)}
           </Box>

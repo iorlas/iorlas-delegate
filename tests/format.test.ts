@@ -1,7 +1,9 @@
+import { tokenBar } from '../hooks/pane-graphics'
+import { palette } from '../hooks/theme'
 import fixture from './fixtures/pane'
 import { expect, test } from 'claude-code/testing'
 import type { Row, Snapshot } from '../types'
-import { appearance, elapsed, rowDetail, licencePills, licenceColor, tokenChip, groups, tailIcon, plainPill,
+import { appearance, elapsed, rowDetail, rowStatus, licenceColor, groups, tailIcon,
   dimensions, ownerName, tabFor, working, strip, spendColor, relative, age, tailSvg } from '../hooks/format'
 
 test('real fixture has neutral unverified ticks, alert text and the licences line', () => {
@@ -25,11 +27,6 @@ test('real fixture has neutral unverified ticks, alert text and the licences lin
   expect(licenceColor(licences.find((p) => p.source === 'glm')!)).toBe('muted')
   expect(licences.find((p) => p.source === 'glm')!.text).toBe('○ GLM')
   expect(licences.find((p) => p.source === 'claude')!.text).toBe('🟢 Claude 20%')
-  const all = licences
-  expect(licencePills(all).visible.length).toBe(4)
-  expect(licencePills(all).hidden).toBe(1)
-  expect(licencePills([...licences.slice(0, 4), { ...codex, level: 0, hollow: true }]).hidden).toBe(0)
-  expect(licencePills([...licences.slice(0, 4), codex]).visible.length).toBe(5)
   expect(ownerName(r, r.parent_id!)).toBe('This session')
   expect(ownerName(r, 'fresh')).not.toBe('This session')
 })
@@ -88,12 +85,7 @@ test('activity scale starts at window edge, includes short and active states, an
   expect(dimensions(five).height).toBe(130)
 })
 
-test('token chips are plain text and operation icons stay unchanged', () => {
-  expect(tokenChip(171000)).toBe(' · 171k new')
-  expect(tokenChip(0)).toBe('')
-  expect(tokenChip(null)).toBe('')
-  expect(tokenChip(1000)).toBe(' · 1k new')
-  expect(plainPill('🔴 Grok ✕3')).toBe('● Grok ✕3')
+test('operation icons stay unchanged', () => {
   const kinds = ['message', 'command', 'read', 'edit', 'search', 'test', 'error', 'final']
   expect(kinds.map((k) => tailIcon(k, true))).toEqual(['💬', '⚡', '📖', '✏️', '🔍', '🧪', '❌', '🏁'])
   expect(kinds.map((k) => tailIcon(k, false))).toEqual(['"', '$', 'r', '+', '/', '?', '✕', '✓'])
@@ -133,4 +125,27 @@ test('Now keeps working and finished rows together while only working rows count
   expect(rows.filter(working).length).toBe(4)
   expect(tabFor({ ...rows[0], section: 'Needs you' })).toBe('Needs you')
   expect(tabFor({ ...rows[0], section: 'Earlier' })).toBe('Earlier')
+})
+
+test('real token marks compress cached millions without hiding nonzero segments or inventing unknown usage', () => {
+  const source = tokenBar({ in: 5000000, cached: 4950000, fresh: 50000, out: 20000, reasoning: 8000, new: 70000 })
+  const marks = [...source.matchAll(/<rect[^>]+width="([^"]+)"[^>]+fill="([^"]+)"/g)]
+  expect(marks.length).toBe(4)
+  expect(marks.every((m) => Number(m[1]) >= 3)).toBe(true)
+  expect(marks.reduce((sum, m) => sum + Number(m[1]), 0)).toBeLessThanOrEqual(48.02)
+  for (let i = 0; i < 4; i++) expect(marks[i][2]).toBe(palette.mix[i])
+  const unknown = tokenBar({ in: null, out: null, cached: null, fresh: null, reasoning: null, new: null })
+  expect(unknown).toContain('stroke-dasharray="3 3"')
+  for (const value of [NaN, Infinity, -5, 0, 20000, 5000000])
+    expect(tokenBar({ in: value, out: value, cached: value, fresh: value, reasoning: value, new: value })).not.toMatch(/NaN|Infinity|undefined/)
+})
+
+
+test('interruption, owner stops and attention retain their distinct row labels', () => {
+  const base = { ...fixture.rows[0], stuck: false, failed: false, stop_requested: false } as Row
+  expect(rowStatus({ ...base, state: 'interrupted' })).toBe('interrupted')
+  expect(rowStatus({ ...base, state: 'owner-stopped' })).toBe('stopped')
+  expect(rowStatus({ ...base, state: 'needs-attention' })).toBe('review')
+  expect(appearance({ ...base, state: 'failed', failed: true, stop_requested: true }).glyph).toBe('Ⅱ')
+  expect(appearance({ ...base, state: 'needs-attention' }).glyph).toBe('!')
 })
