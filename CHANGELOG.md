@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.189.0 - 2026-12-23
+
+- Delegate pane: one list, session reader with tooltips, balanced layout
+
 ## 0.188.0 - 2026-12-23
 
 - Pane: layout 4 on live data — verdict, limit rings, aligned rows, hover detail

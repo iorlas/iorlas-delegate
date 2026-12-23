@@ -294,59 +294,50 @@ See [integration details](docs/dev/integrations.md) for readiness, attempt recor
 
 ### Claude pane
 
-Run `/delegate-pane` in Claude to open the read-only, all-owner session table (automatic in Desktop).
-The headline gives one verdict: red problem, amber watch, orange working, green clear or grey blind.
-The bold headline is the worst reason; “▸ N more” expands the remaining reasons without repeating it.
-Click a session reason to open its details.
-Python decides severity: running 30/60 minutes, quiet three minutes or existing stuck, queued 10/30 minutes,
-unacknowledged failures or rejected verification, repeated title within the same parent over six hours, limit pace,
-and finished results not read yet. Failed starts under 30 seconds with no tokens are watch; owner-stopped runs never count.
-Inspection acknowledges failures and unread results across restarts. Clicking a stuck worker does not clear its alert.
-Tabs are Live (working first, then done since you left), Needs you (failures, stuck, rejected verification, unread results),
-and Earlier (the rest). Python selects Needs you initially only when it has rows and the verdict is problem or watch.
-Each tab groups rows by issuing session, with the current session first, then active/attention groups.
-Bold owner headers fold both ways and retain their state; tree connectors and labelled rules separate rows and sections.
-“✉ result not read yet” means the worker finished but its result has not been read; the Needs you legend explains present kinds.
-“Since you left” starts at the previous visit's last render after 30 minutes away; the first visit uses 24 hours.
-Rows start with a status emoji and bold title (plain glyphs in the terminal).
-Their dim second line shows waiting/thinking/reason, duration, harness, model and a new-token bar scaled to visible rows.
-Click for the last six messages, commands, reads, edits, searches, tests, errors or final result with relative timestamps.
-Long tail lines are ellipsized at 90 characters, with full text on hover; missing logs show the current command or “no activity recorded”.
-The detail footer shows fresh, output and cached tokens; selected running sessions re-poll every three seconds, finished ones once.
-The licences line groups capacity by Codex, Claude, GLM, Grok and DeepSeek, worst first; local Qwen is omitted.
-Pills contain only a state icon, source name and one number (usage percentage or failed-start count).
-Missing readings are hollow for sources used in the last seven days.
-Three consecutive failed starts turn a source red (one or two are watch), ignoring owner-stopped runs.
-Stale readings are dim, keeping the floor-projection colour; freshness is 1% of the window, clamped to 5–60 minutes.
-Click a pill for one detail line with every window, projection, reset and reading age.
-After four pills, additional healthy sources collapse to “+N ok”; alerts always remain visible.
-Claude's native session usage supplies 5h and weekly windows during the existing refresh, with no configuration or extra timer.
-Only “🏠 This session” adds context percentage (amber ≥70%, red ≥85%) and estimated session cost, e.g. “ctx 62% · ~$3.40”.
-At ≥85%, one watch reason says “This session context 88%: compact or hand off”, including estimated cost when available.
-Absent fields or a failed usage call add nothing; worker data still refreshes.
-An empty native rateLimits array adds no reading. Gateway spend limits are ignored.
-The pane has four blocks: verdict, licences line, activity strip and tabbed sessions.
-Activity uses a fixed since-last-visit window clamped to 6–24 hours, with at most five harness lanes
-(Codex, Claude, GLM, Grok, other). Bars are at least three pixels; active states extend and pulse to now.
-An empty window says “No runs since …”. Hover a bar for title, duration and new tokens; click its lane label for spend and waste.
-The terminal shows one text line per lane. Spend uses rolling 24-hour and seven-day windows, assigned by run creation time.
-Fresh input is max(0, input − cached); new is fresh + output. Hit is cached/input, weighted only over runs with input ≥200k;
-small runs show n/a. The strip's pair is 24-hour new and hit, coloured by cache waste against the seven-day new-per-run baseline.
-Lane details show both windows, model families, median fresh per run and command failure percentage where counts exist.
-Command counts are saved at finish from the same folded evidence as problems; policy-blocked commands are excluded.
-Old records remain unknown. Missing counts are stated and omitted; percentages use observed commands, never problem strings.
-Command-failure tax flags ≥25% per run or ≥15% over 24 hours; both 24-hour and seven-day ratios use recorded counts.
-Waste flags name an owner action: batch premium micro-runs, resume warm siblings (a title heuristic), fix failing commands,
-name files for heavy reads, or check cache-prefix breaks. Standing cost is a note, not an alert.
-Cache waste joins verdict reasons, still capped at three: hit <80%, >2.5× usual new/run, or >400k fresh in one run is red;
-hit <90%, >1.5× usual, or ≥15% commands failed is amber. Unknown hit stays neutral unless another waste rule applies.
-It refreshes every three seconds. A failed refresh or a snapshot older than 15 seconds shows “No fresh data · as of …”
-and freezes local elapsed text. A section rendering failure leaves the other sections usable.
-Arrow keys scroll. Close details by clicking again or pressing Esc.
+Run `/delegate-pane` in Claude to open the read-only, all-owner session list (automatic in Desktop).
+The first section heading shows “this chat N% full” on its right when context usage is fresh and known (amber ≥70%, red ≥85%).
+Other owners’ rows carry an eight-character muted owner label in the title cell.
+All running sessions appear first, then rows needing attention, then the ten newest finished sessions.
+“Show N more” reveals older finished rows. There are no tabs, filters or folds hiding running sessions.
+Done is a coloured dot; other states retain their label. The status column has a fixed width;
+titles and opened details share an edge. A six-cell right-aligned number shows fresh input plus output; incomplete counts leave it empty.
+
+A verdict appears only for an actionable problem, watch condition or unavailable observations.
+Python decides severity from stuck or failed workers, rejected verification, repeated failures, failed starts,
+limit pace and session context. Successful results awaiting agent collection and spend advice add no owner warning.
+Click a session reason to open its reader. Closing an inspected failure acknowledges it across restarts;
+clicking a stuck worker does not clear its alert. Collection state is independent of owner inspection.
+
+Five 36px limit rings show observed sources first, followed by muted sources without fresh data.
+Five equal slots fill their own row. Each has a name and one caption: reset time, red “runs out”, or muted “no data”. Clicking an observed source shows its windows,
+projections, resets and reading ages. Sources without data have no expanded detail.
+Claude's native session usage supplies 5h and weekly windows during the existing refresh.
+Context at ≥85% adds a watch reason to compact or hand off. Missing usage never blocks worker observations.
+
+Click a row to read its initial prompt and final answer in equal columns, each previewed in three lines and expandable.
+The prompt alone and expanded passages use the full width.
+The reader omits the generated prior-brief reference line; the saved brief keeps it. An empty final answer stays hidden.
+Five equal figure columns show duration, new input, cached input, output (with reasoning in its label), and commands with failed counts in error colour.
+Unknown figures leave their slots empty; measured zero counts remain. Full model, multiple attempts and short session ID appear in a muted line after the timeline.
+The timeline sorts loaded messages and commands newest first by timestamp, initially twenty, with a fixed tabular time gutter and kind icons (plain terminal fallbacks) aligned under the titles;
+message, prompt and answer emoji are preserved while message/answer markdown decoration is removed.
+“Show earlier” loads older entries. Desktop prompt, answer and timeline tooltips open upward with paired fixed dark and light colours,
+wrapping to at most eight lines. Clicking the row again closes it. Terminal rows use one line; the desktop retains
+the compact row height. Selected running readers refresh every three seconds, completed readers once.
+A transient reader failure preserves the last good content. A failed snapshot refresh or data older than fifteen seconds
+shows “No fresh data · as of …” and freezes elapsed text. Polls publish only changed display values;
+visit tracking runs on open and polling, outside render. A fresh module load restarts polling for an already placed pane without reopening it. Arrow keys scroll.
+Desktop buttons replace their key after a press to release focus, working around
+[Claude Desktop scroll pullback](https://github.com/anthropics/claude-code/issues/116129); opening the pane does not request focus.
+
 Run native pane/formatter tests with `uv run --locked python dev/check_pane.py` (requires Claude Code).
 The installed plugin also provides `/bin/sh /path/to/plugin/launch.sh feed snapshot`: one compact JSON object,
 all retained sessions, no answer bodies. Optional `--since EPOCH` sets the visit boundary;
 `--usage CONTEXT_PCT:COST_USD` supplies current-session figures (empty fields stay unknown);
 `--ack ID,ID` supplies inspected failures; repeated `--limit claude:five_hour:25:RESET_EPOCH` supplies native windows.
-`feed tail --session ID [--n 6]` returns normalized `{at, kind, text}` activity, using the console parser and redaction.
-It reads at most 64 KiB of the log and returns an empty list on failure. The MCP tool list is unchanged.
+`feed tail --session ID [--n 20]` returns prompt and answer text pages plus newest-first normalized activity.
+`--before BYTE_CURSOR` loads earlier activity; `--part prompt|answer --offset CURSOR` continues a text page.
+Activity reads scan at most 1 MiB per page; oversized or corrupt records can be skipped, with a cursor for earlier data.
+Each response has at most twenty timeline items of 16 KiB and two text pages of 8 KiB (before JSON escaping).
+Long items carry a visible capped marker. All displayed text uses shared redaction before paging or truncation.
+The MCP tool list and result-collection semantics are unchanged.

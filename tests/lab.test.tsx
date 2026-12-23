@@ -295,7 +295,7 @@ test('R5 comes first and keeps identical row columns with one centered graphic',
   await ui.unmount()
 })
 
-test('R5 uses four muted token hues, bounded log bars and transparent rings', () => {
+test('R5 uses four muted token hues, bounded relative bars and transparent rings', () => {
   const widths = r5Rows.map((row) => {
     const source = r5TokenBar(row.tokens)
     checkXml(source)

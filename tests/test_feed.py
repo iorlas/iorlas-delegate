@@ -128,7 +128,6 @@ print(json.dumps({'cpu': cpu, 'wall': wall, 'rows': len(snapshot['rows']), 'prof
                 "expires_at",
                 "spend",
                 "activity",
-                "default_tab",
                 "session_usage",
             },
         )
@@ -466,11 +465,10 @@ class Verdict(FeedFixture):
             [r["text"] for r in reasons],
             [
                 "Grok: 3 failed starts · last 1d ago",
-                "2 finished results not read yet",
                 "design: importance-based routing, free first: failed start",
             ],
         )
-        self.assertEqual(sum(r["alert"]["level"] == "watch" for r in d["rows"]), 6)
+        self.assertEqual(sum(r["alert"]["level"] == "watch" for r in d["rows"]), 4)
         self.assertNotIn("All quiet", result["verdict"]["headline"])
 
     def test_capacity_streak_thresholds_order_stops_and_recency(self):
@@ -498,12 +496,13 @@ class Verdict(FeedFixture):
             success = self.row(harness="grok", created_at=self.now)
             self.assertEqual(feed.capacity([success, *rows], [], self.now)[0]["streak"], 0)
             self.assertEqual(feed.capacity([{**r, "stop_requested": True} for r in rows], [], self.now)[0]["streak"], 0)
+        self.assertEqual(len(feed.capacity([], [], self.now)), 5)
         rows = [
             self.row(harness=h, created_at=self.now - age) for h, age in [("zai", 1), ("deepseek", 604801), ("grok", 604801), ("pi", 1)]
         ]
         pills = feed.capacity(rows, [], self.now)
-        self.assertEqual([p["source"] for p in pills], ["glm"])
-        self.assertEqual(pills[0]["text"], "○ GLM")
+        self.assertEqual({p["source"] for p in pills}, {"codex", "claude", "glm", "grok", "deepseek"})
+        self.assertTrue(all(p["hollow"] for p in pills))
         w = {**self.fixture["limits"][0], "source": "glm"}
         pills = feed.capacity(rows, [w], self.now)
         self.assertEqual((pills[0]["level"], pills[0]["stale"]), (2, True))
@@ -596,7 +595,7 @@ class Verdict(FeedFixture):
         self.assertEqual(working["headline"], "1 working · all moving · longest 1m")
         self.assertEqual(working["level"], "working")
         watch = json.loads(json.dumps(feed.project([self.row(delivered=False)], [], self.now)))["verdict"]
-        self.assertEqual(watch["level"], "watch")
+        self.assertEqual(watch["level"], "clear")
         rejected = json.loads(json.dumps(feed.project([self.row(delivered=False, verification_text="✗ rejected")], [], self.now)))
         self.assertEqual(rejected["verdict"]["level"], "problem")
         self.assertIn("verification rejected", rejected["verdict"]["headline"])
@@ -731,8 +730,8 @@ class Verdict(FeedFixture):
             self.assertEqual(cache_level(cast(Metrics, d), {**base, "new_per_run": 100}, peak), expected)
         rows = [self.row(session_id="read", actual_model="sonnet", tokens={"in": 1000000, "cached": 590000, "out": 1})]
         result = json.loads(json.dumps(feed.project(rows, [], self.now)))
-        self.assertEqual(result["verdict"]["level"], "problem")
-        self.assertIn("heavy read", result["verdict"]["headline"])
+        self.assertEqual(result["verdict"]["level"], "clear")
+        self.assertNotIn("heavy read", result["verdict"]["headline"])
         self.assertLessEqual(len(result["verdict"]["reasons"]), 3)
         rows += [self.row(session_id="haiku", actual_model="haiku", tokens={"in": 3000000, "cached": 3000000})]
         lane = json.loads(json.dumps(feed.spend(rows, self.now)))["harnesses"][0]

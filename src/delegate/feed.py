@@ -1,7 +1,6 @@
 """Read-only, all-owner pane projection and bounded, redacted activity."""
 
 import math
-import re
 import time
 from collections import defaultdict
 from pathlib import Path
@@ -10,6 +9,8 @@ from typing import cast
 from . import catalog, console
 from .evidence import verification_text
 from .feed_limits import limits
+from .feed_reader import ITEM_TEXT, prompt_page, text_page
+from .jsonl import reverse_records
 from .records import ActivitySummary, Record, Session, wire_session
 from .registry import Registry, owner_label
 from .spend import spend
@@ -80,44 +81,53 @@ def live_activity(raw: Session) -> Record:
     }
 
 
-def tail(session: str, n: int = 6) -> list[Record]:
-    """Bounded console activity, including tools; malformed or unavailable logs are empty."""
+def tail(session: str, n: int = 20, before: int | None = None, part: str = "", offset: int = 0) -> Record:
+    """Newest-first activity and prompt/answer pages, always below the process output cap."""
+    payload: Record = {"prompt": {"text": "", "next": None}, "answer": {"text": "", "next": None}, "items": [], "earlier": None}
     try:
         registry, directory = Registry().locate(session)
-        items, _ = console.activity(
-            registry.file(directory, "activity.jsonl"), tail_bytes=65536, kinds=("message", "command", "tool", "error")
-        )
-        latest: dict[object, Record] = {}
-        for index, raw in enumerate(items):
-            item = console.activity_item(raw)
-            key = item.get("id") or index
-            latest.pop(key, None)
-            latest[key] = item
-        final = next((item for item in reversed(items) if item.get("k") == "message"), None)
-        done = registry.status(directory.name, observe=True)["liveness"]["state"] == "done"
+        if part in {"", "prompt"}:
+            payload["prompt"] = prompt_page(registry, directory, offset if part else 0)
+        if part in {"", "answer"}:
+            try:
+                result = registry.read(directory, "result.json")["result"]
+                payload["answer"] = text_page(result.get("summary", {}).get("text") or "", offset if part else 0)
+            except FileNotFoundError:
+                pass
+        if part:
+            return payload
+        records, start = reverse_records(registry.file(directory, "activity.jsonl"), before)
         found: list[Record] = []
-        for item in list(latest.values())[-max(1, n) :]:
-            kind = str(item.get("k"))
-            text = item.get("t") or (item.get("n") if kind == "tool" else "")
+        seen = set()
+        cursor = start or None
+        for position, raw in records:
+            if raw.get("k") not in {"message", "command", "tool", "error"}:
+                continue
+            item = console.activity_item(raw)
+            key = item.get("id") or str(position)
+            if key in seen:
+                continue
+            seen.add(key)
+            text = item.get("t") or item.get("n") or ""
             if not isinstance(text, str) or not text:
                 continue
-            name = str(item.get("n") or "") if kind == "tool" else text
-            if kind == "error" or item.get("s") in {"failed", "error"} or item.get("x") not in (None, 0):
-                kind = "error"
-            elif kind == "message":
-                kind = "final" if done and final and item.get("t") == final.get("t") and item.get("at") == final.get("at") else "message"
-            else:
-                patterns = {
-                    "test": r"^(?:.*/)?(?:pytest|unittest|test)\b|^just check\b",
-                    "search": r"^(?:.*/)?(?:search|grep|rg|glob)\b",
-                    "edit": r"^(?:.*/)?(?:apply_patch|patch|write_file|edit_file|replace_in_file|str_replace_editor)\b|^sed -i\b",
-                    "read": r"^(?:.*/)?(?:read(?:_file)?|cat|sed)\b",
+            failed = item.get("k") == "error" or item.get("s") in {"failed", "error"} or item.get("x") not in (None, 0)
+            found.append(
+                {
+                    "id": str(key),
+                    "at": console.number(item.get("at")),
+                    "kind": "error" if failed else item["k"],
+                    "text": text[:ITEM_TEXT],
+                    "cut": len(text) > ITEM_TEXT,
                 }
-                kind = next((k for k, pattern in patterns.items() if re.search(pattern, name, re.I)), "command")
-            found.append({"at": console.number(item.get("at")), "kind": kind, "text": clean(text, 65536)})
-        return found
-    except Exception:
-        return []
+            )
+            if len(found) >= min(20, max(1, n)):
+                cursor = position or None
+                break
+        payload.update(items=found, earlier=cursor)
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return payload
 
 
 def session_usage(value: str) -> Record:
@@ -178,17 +188,7 @@ def project(
             "Needs you"
             if attention_current(r, now)
             and not owner_stopped(r)
-            and (
-                r["stuck"]
-                or (
-                    r["session_id"] not in ack
-                    and (
-                        r["failed"]
-                        or "rejected" in cast(str, r["verification_text"])
-                        or (r["state"] == "done" and not r.get("delivered", True))
-                    )
-                )
-            )
+            and (r["stuck"] or (r["session_id"] not in ack and (r["failed"] or "rejected" in cast(str, r["verification_text"]))))
             else "Working"
             if active(r)
             else "Since you left"
@@ -206,12 +206,9 @@ def project(
     )
     licences = capacity(rows, windows, now, ack)
     spending = spend(rows, now)
-    decision = verdict(rows, windows, now, since, bool(corrupt), licences, spending, usage or {})
+    decision = verdict(rows, windows, now, since, bool(corrupt), licences, usage or {})
     return {
         "session_usage": usage or {},
-        "default_tab": "Needs you"
-        if decision["level"] in {"problem", "watch"} and any(r["section"] == "Needs you" for r in rows)
-        else "Live",
         "type": "snapshot",
         "seq": 0,
         "now": now,
@@ -262,8 +259,6 @@ def alert(r: Record, now: float, ack: frozenset[str]) -> dict[str, str | None]:
                 short = failed_start(r)
                 why = "verification rejected" if rejected else "failed start" if short else cast(str, r.get("reason") or r["state"])
                 signals.append((1 if short and not rejected else 2, why))
-        if r["state"] == "done" and not r.get("delivered", True) and r["session_id"] not in ack:
-            signals.append((1, "result not read yet"))
     severity, why = max(signals, key=lambda s: s[0])
     return {"level": ["good", "watch", "problem"][severity], "why": why if severity else None}
 
@@ -275,7 +270,6 @@ def verdict(
     since: float,
     corrupt: bool,
     licences: list[Record],
-    spending: Record,
     usage: Record,
 ) -> Record:
     reasons: list[tuple[int, str, str | None]] = []
@@ -301,17 +295,10 @@ def verdict(
             text = f"{licence['name']}: {streak} failed starts" + (f" · last {duration(age)} ago" if age > 86400 else "")
             reasons.append((2 if streak >= 3 else 1, text, cast(str, failed[0]["session_id"])))
             grouped.update(r["session_id"] for r in failed if signal(r)["level"] == "watch")
-    uncollected = [r for r in rows if r["state"] == "done" and signal(r)["why"] == "result not read yet"]
-    if uncollected:
-        reasons.append((1, f"{len(uncollected)} finished results not read yet", cast(str, uncollected[0]["session_id"])))
-    grouped.update(r["session_id"] for r in uncollected if signal(r)["level"] == "watch")
     for r in rows:
         if signal(r)["level"] != "good" and r["session_id"] not in grouped:
             text = f"{r['title'] or str(r['session_id'])[:8]}: {signal(r)['why']}"
             reasons.append((2 if signal(r)["level"] == "problem" else 1, text, cast(str, r["session_id"])))
-    for lane in cast(list[Record], spending["harnesses"]):
-        if lane["level"]:
-            reasons.append((cast(int, lane["level"]), str(lane["reason"]), None))
     reasons = unique_reasons(reasons)
     level, headline = headline_for(rows, reasons, now, since)
     details = reasons[1:]
@@ -396,8 +383,6 @@ def capacity(rows: list[Record], windows: list[Record], now: float, ack: frozens
             [r for r in rows if source_of(r) == source and 0 <= now - cast(float, r["created_at"] or 0) <= 604800],
             key=lambda r: -cast(float, r["created_at"] or 0),
         )
-        if not readings and not recent:
-            continue
         streak = 0
         for r in recent:
             if owner_stopped(r):

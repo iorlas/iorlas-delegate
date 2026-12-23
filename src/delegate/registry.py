@@ -27,6 +27,7 @@ from .records import ProcessIdentity, Record, Session, SessionIdentity, SessionL
 from .usage import token_counts, total_cost, total_usage, usage
 
 TERMINAL = ("done", "failed", "stopped", "interrupted")  # nothing more will happen; `unknown` is neither terminal nor active
+BRIEF_REFERENCE = "Original brief: "
 ANSWER = 4000
 Activities = list[Record]
 Records = list[Session]  # `Registry.list` shadows the builtin inside the class body

@@ -9,13 +9,13 @@ import type { Overview, SessionRow } from './types';
 const data = raw as Overview, now = data.now;
 const terminal = { ...data.rows[0]!, state: 'failed', answered: false, stop_requested: false,
   delivered: false, ended_at: now - 601 } as SessionRow;
-it.each(['done', 'failed', 'interrupted', 'unknown'] as const)
-('retains undelivered %s attention beyond 24 hours until opened or delivered', state => {
+it.each(['failed', 'interrupted', 'unknown'] as const)
+('retains failed %s attention until opened independently of parent collection', state => {
   const row = { ...terminal, state };
   expect(attention(row, now).review).toBe(true);
   expect(attention(row, now, [], [row.session_id]).review).toBe(false);
   expect(attention({ ...row, ended_at: now - 86401 }, now).review).toBe(true);
-  expect(attention({ ...row, delivered: true }, now).review).toBe(false);
+  expect(attention({ ...row, delivered: true }, now).review).toBe(true);
   expect(attention({ ...row, ended_at: now + 1 }, now).review).toBe(false);
   expect(attention({ ...row, ended_at: null, last_activity_at: now - 90000 }, now).review).toBe(true);
 });

@@ -33,7 +33,7 @@ export async function notifyAttention(session: SessionRow, transition: string) {
       localStorage.setItem(key, '1');
     } catch { /* tab-local deduplication when storage is unavailable */ }
     sent.add(key);
-    try { new Notification(`${live(session) ? 'Run stuck' : 'Unclaimed result'} · ${sessionTitle(session)}`,
+    try { new Notification(`${live(session) ? 'Run stuck' : 'Worker needs attention'} · ${sessionTitle(session)}`,
       { tag: key }); }
     catch { /* some browsers expose the API without supporting desktop delivery */ }
   };

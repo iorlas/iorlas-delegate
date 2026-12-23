@@ -47,11 +47,11 @@ class FeedAge(unittest.TestCase):
                     ]
                     result = json.loads(json.dumps(feed.project(rows, [], self.now, since=self.now - 604800)))
                     fresh = age <= 259200
-                    self.assertEqual(rows[0]["section"], "Needs you" if fresh else "Earlier")
+                    self.assertEqual(rows[0]["section"], ("Needs you" if state == "failed" else "Since you left") if fresh else "Earlier")
                     self.assertEqual(
                         result["licences"][0]["streak"], sum(age + i * 10 <= 259200 for i in range(3)) if state == "failed" else 0
                     )
-                    self.assertEqual(result["verdict"]["level"] in {"watch", "problem"}, fresh)
+                    self.assertEqual(result["verdict"]["level"] in {"watch", "problem"}, fresh and state == "failed")
                     if fresh and state == "failed":
                         self.assertIn(f"last {feed.duration(age)} ago", result["verdict"]["headline"])
                     acknowledged = json.loads(

@@ -1,99 +1,8 @@
 {
-  "default_tab": "Needs you",
   "type": "snapshot",
   "seq": 0,
   "now": 1797726081.064637,
   "rows": [
-    {
-      "session_id": "d7134f2c9eb84138b4a74c5bb911a1f6",
-      "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
-      "host": "Claude",
-      "state": "done",
-      "phase": "",
-      "harness": "claude",
-      "model": "claude-haiku-5-5",
-      "actual_model": "claude-haiku-5-5",
-      "requested": "haiku",
-      "created_at": 1797680081.098412,
-      "started_at": 1797680081.712053,
-      "ended_at": 1797680327.261975,
-      "updated_at": 1797680327.261975,
-      "owner_label": "Fixture owner",
-      "section": "Needs you",
-      "failed": false,
-      "issues": false,
-      "title": "pane live check 2: sleep 240",
-      "stop_requested": false,
-      "delivered": false,
-      "stuck": false,
-      "attempts": 1,
-      "resumable": true,
-      "tokens": {
-        "in": 20125,
-        "cached": 15337,
-        "out": 188,
-        "reasoning": null,
-        "fresh": 4788,
-        "new": 4976
-      },
-      "usage_incomplete": false,
-      "cost_usd": 0.0012045699999999999,
-      "cost_source": "harness",
-      "problems": [],
-      "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": "",
-      "alert": {
-        "level": "watch",
-        "why": "result not read yet"
-      },
-      "commands": {
-        "total": 20,
-        "failed": 3
-      }
-    },
-    {
-      "session_id": "5d3d222007a34ce08ca1467dd7cc01d6",
-      "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
-      "host": "Claude",
-      "state": "done",
-      "phase": "",
-      "harness": "claude",
-      "model": "claude-haiku-5-5",
-      "actual_model": "claude-haiku-5-5",
-      "requested": "haiku",
-      "created_at": 1797677314.981196,
-      "started_at": 1797677315.795389,
-      "ended_at": 1797677476.060983,
-      "updated_at": 1797677476.060983,
-      "owner_label": "Fixture owner",
-      "section": "Needs you",
-      "failed": false,
-      "issues": false,
-      "title": "pane live check: sleep 150",
-      "stop_requested": false,
-      "delivered": false,
-      "stuck": false,
-      "attempts": 1,
-      "resumable": true,
-      "tokens": {
-        "in": 20270,
-        "cached": 9986,
-        "out": 267,
-        "reasoning": null,
-        "fresh": 10284,
-        "new": 10551
-      },
-      "usage_incomplete": false,
-      "cost_usd": 0.0022897600000000005,
-      "cost_source": "harness",
-      "problems": [],
-      "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
-      "reason": "",
-      "alert": {
-        "level": "watch",
-        "why": "result not read yet"
-      }
-    },
     {
       "session_id": "e3ce791042ba485ea4a44a79704319ee",
       "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
@@ -583,6 +492,53 @@
       }
     },
     {
+      "session_id": "d7134f2c9eb84138b4a74c5bb911a1f6",
+      "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
+      "host": "Claude",
+      "state": "done",
+      "phase": "",
+      "harness": "claude",
+      "model": "claude-haiku-5-5",
+      "actual_model": "claude-haiku-5-5",
+      "requested": "haiku",
+      "created_at": 1797680081.098412,
+      "started_at": 1797680081.712053,
+      "ended_at": 1797680327.261975,
+      "updated_at": 1797680327.261975,
+      "owner_label": "Fixture owner",
+      "section": "Since you left",
+      "failed": false,
+      "issues": false,
+      "title": "pane live check 2: sleep 240",
+      "stop_requested": false,
+      "delivered": false,
+      "stuck": false,
+      "attempts": 1,
+      "resumable": true,
+      "tokens": {
+        "in": 20125,
+        "cached": 15337,
+        "out": 188,
+        "reasoning": null,
+        "fresh": 4788,
+        "new": 4976
+      },
+      "usage_incomplete": false,
+      "cost_usd": 0.0012045699999999999,
+      "cost_source": "harness",
+      "problems": [],
+      "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      },
+      "commands": {
+        "total": 20,
+        "failed": 3
+      }
+    },
+    {
       "session_id": "7710a551f28d45ae8ac7dd174a76a9a0",
       "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
       "host": "Claude",
@@ -621,6 +577,49 @@
         "6 of 29 commands failed",
         "missing file"
       ],
+      "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
+      "reason": "",
+      "alert": {
+        "level": "good",
+        "why": null
+      }
+    },
+    {
+      "session_id": "5d3d222007a34ce08ca1467dd7cc01d6",
+      "parent_id": "5807c46f-7dee-4095-9f6a-91c526c2fc62",
+      "host": "Claude",
+      "state": "done",
+      "phase": "",
+      "harness": "claude",
+      "model": "claude-haiku-5-5",
+      "actual_model": "claude-haiku-5-5",
+      "requested": "haiku",
+      "created_at": 1797677314.981196,
+      "started_at": 1797677315.795389,
+      "ended_at": 1797677476.060983,
+      "updated_at": 1797677476.060983,
+      "owner_label": "Fixture owner",
+      "section": "Since you left",
+      "failed": false,
+      "issues": false,
+      "title": "pane live check: sleep 150",
+      "stop_requested": false,
+      "delivered": false,
+      "stuck": false,
+      "attempts": 1,
+      "resumable": true,
+      "tokens": {
+        "in": 20270,
+        "cached": 9986,
+        "out": 267,
+        "reasoning": null,
+        "fresh": 10284,
+        "new": 10551
+      },
+      "usage_incomplete": false,
+      "cost_usd": 0.0022897600000000005,
+      "cost_source": "harness",
+      "problems": [],
       "verification_text": "? unverified \u00b7 unsupported snapshot: credential or unsafe path",
       "reason": "",
       "alert": {
@@ -3168,8 +3167,8 @@
       "streak": 0,
       "stale": false,
       "text": "\ud83d\udfe2 Claude 20%",
-      "detail": "Claude weekly 20% → projected 40% · resets in 3d 12h · read 0m ago · 5h 10% → projected 20% · resets in 2h · read 0m ago",
-      "title": "Claude weekly 20% → projected 40% · resets in 3d 12h · read 0m ago · 5h 10% → projected 20% · resets in 2h · read 0m ago",
+      "detail": "Claude weekly 20% \u2192 projected 40% \u00b7 resets in 3d 12h \u00b7 read 0m ago \u00b7 5h 10% \u2192 projected 20% \u00b7 resets in 2h \u00b7 read 0m ago",
+      "title": "Claude weekly 20% \u2192 projected 40% \u00b7 resets in 3d 12h \u00b7 read 0m ago \u00b7 5h 10% \u2192 projected 20% \u00b7 resets in 2h \u00b7 read 0m ago",
       "hollow": false
     }
   ],
@@ -3197,7 +3196,7 @@
       "commands_known": 1
     },
     "level": 1,
-    "reason": "All commands failed: 15%; fix the brief",
+    "reason": "All commands failed: 15%",
     "pair": "2.1M new \u00b7 97% cached",
     "harnesses": [
       {
@@ -3224,7 +3223,7 @@
           "commands_known": 1
         },
         "level": 1,
-        "reason": "Claude commands failed: 15%; fix the brief",
+        "reason": "Claude commands failed: 15%",
         "pair": "26k new \u00b7 n/a cached",
         "harness": "claude",
         "models": [
@@ -3251,7 +3250,7 @@
               "commands_known": 0
             },
             "level": 0,
-            "reason": "Fable cache: 0 new \u00b7 n/a cached; resume the workstream",
+            "reason": "Fable cache: 0 new \u00b7 n/a cached",
             "pair": "0 new \u00b7 n/a cached"
           },
           {
@@ -3279,7 +3278,7 @@
               "commands_known": 1
             },
             "level": 1,
-            "reason": "Haiku commands failed: 15%; fix the brief",
+            "reason": "Haiku commands failed: 15%",
             "pair": "26k new \u00b7 n/a cached"
           },
           {
@@ -3305,7 +3304,7 @@
               "commands_known": 0
             },
             "level": 0,
-            "reason": "Sonnet cache: 0 new \u00b7 n/a cached; resume the workstream",
+            "reason": "Sonnet cache: 0 new \u00b7 n/a cached",
             "pair": "0 new \u00b7 n/a cached"
           }
         ],
@@ -3352,7 +3351,7 @@
           "commands_known": 0
         },
         "level": 0,
-        "reason": "Codex cache: 2.0M new \u00b7 97% cached; resume the workstream",
+        "reason": "Codex cache: 2.0M new \u00b7 97% cached",
         "pair": "2.0M new \u00b7 97% cached",
         "harness": "codex",
         "models": [
@@ -3379,7 +3378,7 @@
               "commands_known": 0
             },
             "level": 0,
-            "reason": "Astra cache: 0 new \u00b7 n/a cached; resume the workstream",
+            "reason": "Astra cache: 0 new \u00b7 n/a cached",
             "pair": "0 new \u00b7 n/a cached"
           },
           {
@@ -3405,7 +3404,7 @@
               "commands_known": 0
             },
             "level": 0,
-            "reason": "Sol cache: 2.0M new \u00b7 97% cached; resume the workstream",
+            "reason": "Sol cache: 2.0M new \u00b7 97% cached",
             "pair": "2.0M new \u00b7 97% cached"
           }
         ],
@@ -3458,7 +3457,7 @@
           "commands_known": 0
         },
         "level": 0,
-        "reason": "Deepseek cache: 0 new \u00b7 n/a cached; resume the workstream",
+        "reason": "Deepseek cache: 0 new \u00b7 n/a cached",
         "pair": "0 new \u00b7 n/a cached",
         "harness": "deepseek",
         "models": [
@@ -3485,7 +3484,7 @@
               "commands_known": 0
             },
             "level": 0,
-            "reason": "Deepseek cache: 0 new \u00b7 n/a cached; resume the workstream",
+            "reason": "Deepseek cache: 0 new \u00b7 n/a cached",
             "pair": "0 new \u00b7 n/a cached"
           }
         ],
@@ -3517,7 +3516,7 @@
           "commands_known": 0
         },
         "level": 0,
-        "reason": "Glm cache: 32k new \u00b7 n/a cached; resume the workstream",
+        "reason": "Glm cache: 32k new \u00b7 n/a cached",
         "pair": "32k new \u00b7 n/a cached",
         "harness": "glm",
         "models": [
@@ -3544,7 +3543,7 @@
               "commands_known": 0
             },
             "level": 0,
-            "reason": "Glm cache: 32k new \u00b7 n/a cached; resume the workstream",
+            "reason": "Glm cache: 32k new \u00b7 n/a cached",
             "pair": "32k new \u00b7 n/a cached"
           }
         ],
@@ -3576,7 +3575,7 @@
           "commands_known": 0
         },
         "level": 0,
-        "reason": "Grok cache: 0 new \u00b7 n/a cached; resume the workstream",
+        "reason": "Grok cache: 0 new \u00b7 n/a cached",
         "pair": "0 new \u00b7 n/a cached",
         "harness": "grok",
         "models": [
@@ -3603,7 +3602,7 @@
               "commands_known": 0
             },
             "level": 0,
-            "reason": "Grok cache: 0 new \u00b7 n/a cached; resume the workstream",
+            "reason": "Grok cache: 0 new \u00b7 n/a cached",
             "pair": "0 new \u00b7 n/a cached"
           }
         ],
@@ -3635,7 +3634,7 @@
           "commands_known": 0
         },
         "level": 0,
-        "reason": "Pi cache: 0 new \u00b7 n/a cached; resume the workstream",
+        "reason": "Pi cache: 0 new \u00b7 n/a cached",
         "pair": "0 new \u00b7 n/a cached",
         "harness": "pi",
         "models": [
@@ -3662,7 +3661,7 @@
               "commands_known": 0
             },
             "level": 0,
-            "reason": "Qwen cache: 0 new \u00b7 n/a cached; resume the workstream",
+            "reason": "Qwen cache: 0 new \u00b7 n/a cached",
             "pair": "0 new \u00b7 n/a cached"
           }
         ],
@@ -3710,10 +3709,10 @@
       {
         "harness": "claude",
         "session_ids": [
-          "d7134f2c9eb84138b4a74c5bb911a1f6",
-          "5d3d222007a34ce08ca1467dd7cc01d6",
           "e3ce791042ba485ea4a44a79704319ee",
           "f9ace07d1d00488d9a210f87e39de73e",
+          "d7134f2c9eb84138b4a74c5bb911a1f6",
+          "5d3d222007a34ce08ca1467dd7cc01d6",
           "5378438175dd4379adfbf4d09dbe7171"
         ],
         "text": "Claude \u00b7 5 runs"
@@ -3740,10 +3739,6 @@
         "session_id": "5c5c0241b7de42c5bc0495e0d262afcc"
       },
       {
-        "text": "2 finished results not read yet",
-        "session_id": "d7134f2c9eb84138b4a74c5bb911a1f6"
-      },
-      {
         "text": "design: importance-based routing, free first: failed start",
         "session_id": "e3ce791042ba485ea4a44a79704319ee"
       }
@@ -3756,9 +3751,5 @@
   },
   "expires_at": 1797726096.064637,
   "corrupt": [],
-  "session_usage": {
-    "context_percent": 62,
-    "context_color": "muted",
-    "cost_usd": 3.4
-  }
+  "session_usage": {}
 }

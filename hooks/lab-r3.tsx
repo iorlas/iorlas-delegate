@@ -40,7 +40,7 @@ export function renderR3Lab($: EngineInterface, e: RenderInput<'Pane'>, speed: n
     const data = sessionRows[index % 5]!, compact = variant === 3, height = compact ? 24 : 32
     return frame(`${prefix}:${variant}:${index}`, 680, height,
       <Box key={`${prefix}:hover:${variant}:${index}`} position="relative" flexDirection="row" gap={0}
-        alignItems="center" flexGrow={1} hover={{ backgroundColor: tokens.band }}>
+        alignItems="center" flexGrow={1} hover={{ backgroundColor: 'diffAddedDimmed' }}>
       {variant === 2 && <Box width={.375} height="100%"
         backgroundColor={data.state === 'failed' ? palette.error : palette.inactive} />}
       {draw(`${data.state} status`, 84, height, () => statusPill(data.state, height))}
@@ -65,7 +65,7 @@ export function renderR3Lab($: EngineInterface, e: RenderInput<'Pane'>, speed: n
   </Box>
   const grouped = (layout: number) => <Box flexDirection="column" gap="xs" alignSelf="flex-start">
     {['Pane refinement', 'Checks'].map((name, group) => <Box key={`assembly:${layout}:group:${group}`} flexDirection="column">
-      <Box backgroundColor={tokens.band} paddingX="xs" flexDirection="row" justifyContent="space-between">
+      <Box backgroundColor={'diffAddedDimmed'} paddingX="xs" flexDirection="row" justifyContent="space-between">
         <Text size="caption" weight="semibold">{name}</Text><Text size="caption" dimColor>{group ? '21k' : '100k'} tokens</Text>
       </Box>
       {Array.from({ length: group ? 2 : 3 }, (_, i) => row(group * 3 + i, 0, `assembly:${layout}:${group}`))}
