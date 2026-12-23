@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.187.0 - 2026-12-23
+
+- Lab R5: aligned layout 4 with fixed columns, one token bar per row, previews that fit a narrow pane
+
 ## 0.186.0 - 2026-12-22
 
 - Lab round 4: shared light/dark theme layer, distinct status pills, limit cards, layouts 1/3/4
