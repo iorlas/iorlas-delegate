@@ -12,7 +12,7 @@ import signal
 import sys
 from pathlib import Path
 
-from hermetic import wait_for
+from waiting import wait_for
 
 
 def say(**kw: object) -> None:

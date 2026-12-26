@@ -1,30 +1,33 @@
-"""Keep each integration suite in a fresh interpreter and report each independently."""
+"""Expose every integration case to pytest for scheduling, timing and failure reporting."""
 
-import os
-import subprocess
-import sys
+import importlib
 import unittest
-from pathlib import Path
+from collections.abc import Iterator
 
-import hermetic
-
-from delegate.process import invoke
-
-ROOT = Path(hermetic.__file__).resolve().parents[1]
+import hermetic  # noqa: F401
+import pytest
 
 
-class FreshInterpreters(unittest.TestCase):
-    def test_isolated_suites(self):
-        for suite in ["cases", "registry", "evidence", "console", "mcp", "network", "verification"]:
-            pattern = suite + "_cases.py" if suite != "cases" else "cases.py"
-            with self.subTest(suite=pattern):
-                result = invoke(
-                    subprocess.run,
-                    [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(Path(__file__).parent), "-p", pattern, "-v"],
-                    env=dict(os.environ, PYTHONPATH=os.pathsep.join((str(ROOT / "src"), str(ROOT / "tests")))),
-                    cwd=ROOT,
-                    capture_output=True,
-                    text=True,
-                    timeout=600,
-                )
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+def cases() -> Iterator[unittest.TestCase]:
+    for name in ("cases", "registry_cases", "evidence_cases", "console_cases", "mcp_cases", "network_cases", "verification_cases"):
+        suite = unittest.defaultTestLoader.loadTestsFromModule(importlib.import_module("rebuild." + name))
+        yield from flatten(suite)
+
+
+def flatten(suite: unittest.TestSuite) -> Iterator[unittest.TestCase]:
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            yield from flatten(item)
+        elif isinstance(item, unittest.TestCase):
+            yield item
+        else:
+            raise TypeError("not a unittest case")
+
+
+@pytest.mark.parametrize("case", list(cases()), ids=lambda case: case.id())
+def test_integration(case: unittest.TestCase) -> None:
+    # A suite retains class/module fixtures as well as hermetic's per-case home.
+    result = unittest.TestResult()
+    unittest.TestSuite([case]).run(result)
+    if not result.wasSuccessful():
+        pytest.fail("\n".join(text for _, text in result.errors + result.failures), pytrace=False)

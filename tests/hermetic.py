@@ -3,20 +3,19 @@ real user's agent or config folders (~/.config, ~/.codex, ~/.claude, ~/.opencode
 Imported first by every test module: `import hermetic  # noqa`. A test that needs the real thing is not a unit test.
 """
 
-import asyncio
 import os
 import shutil
 import sys
 import sysconfig
 import tempfile
-import time
 import unittest
 from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
 
-from any_clock import Deadline, poll
 from any_clock.testing import FakeClock
+from waiting import HANG_CAP
+from waiting import wait_for as wait
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))  # delegate.* in the plugin tree
 
@@ -88,9 +87,6 @@ if not getattr(sys, "_delegate_hermetic", False):
     patch.object(unittest.TestCase, "run", run).start()
 
 
-HANG_CAP = 120  # Infrastructure guard only; behaviour is decided by events or injected timestamps.
-
-
 def frozen_time(now: float = 1000.0) -> FakeClock:
     """A shelf clock for admission and period tests; advancing it never sleeps."""
     return FakeClock(now)
@@ -99,10 +95,4 @@ def frozen_time(now: float = 1000.0) -> FakeClock:
 def wait_for[T](fn: Callable[[], T | None]) -> T:
     """Wait for truthy evidence; propagate read errors and report the missing event on a hang."""
 
-    async def read(_previous: T | None = None) -> T | None:
-        return fn()
-
-    result = asyncio.run(poll(read, read, settled=bool, wait=asyncio.sleep, delay=0.03, deadline=Deadline.after(HANG_CAP, time.monotonic)))
-    if not result.settled or result.value is None:
-        raise AssertionError(f"event not observed: {fn} (last value: {result.value!r})")
-    return result.value
+    return wait(fn, HANG_CAP)

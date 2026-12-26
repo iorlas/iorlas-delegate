@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import unittest
@@ -11,7 +12,7 @@ from tempfile import TemporaryDirectory
 from typing import override
 from unittest.mock import patch
 
-import hermetic  # noqa: F401  (a home of its own for every test)
+import hermetic
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("release", ROOT / "dev" / "release.py")
@@ -45,13 +46,11 @@ class Changelog(unittest.TestCase):
 
 
 class Marketplace(unittest.TestCase):
+    @classmethod
     @override
-    def setUp(self):
-        self.tmp = self.enterContext(TemporaryDirectory())
-        self.base = Path(self.tmp)
-        self.origin = self.base / "origin.git"
-        self.market = self.base / "market"
-        self.enterContext(
+    def setUpClass(cls):
+        cls.seed = Path(cls.enterClassContext(TemporaryDirectory(dir=hermetic.ROOT)))
+        cls.enterClassContext(
             patch.dict(
                 os.environ,
                 GIT_CONFIG_NOSYSTEM="1",
@@ -62,22 +61,35 @@ class Marketplace(unittest.TestCase):
                 GIT_COMMITTER_EMAIL="test@example.invalid",
             )
         )
-        self.git(self.base, "init", "--bare", "--initial-branch=main", str(self.origin))
-        self.git(self.base, "clone", str(self.origin), str(self.market))
-        path = self.market / release.MARKET_JSON
+        origin, market = cls.seed / "origin.git", cls.seed / "market"
+        cls.git(cls.seed, "init", "--bare", "--initial-branch=main", str(origin))
+        cls.git(cls.seed, "clone", str(origin), str(market))
+        path = market / release.MARKET_JSON
         path.parent.mkdir()
         path.write_text(MARKET)
-        self.git(self.market, "add", ".")
-        self.git(self.market, "commit", "-m", "initial")
-        self.git(self.market, "push", "origin", "main")
-        self.git(self.market, "checkout", "-b", "bump-wip-0.25.3")
+        cls.git(market, "add", ".")
+        cls.git(market, "commit", "-m", "initial")
+        cls.git(market, "push", "origin", "main")
+        cls.git(market, "checkout", "-b", "bump-wip-0.25.3")
         path.write_text(release.bump_version(MARKET, "0.1.0", "8.0.0", release.NAME))
-        self.git(self.market, "add", ".")
-        (self.market / "untracked").write_text("leave me alone\n")
+        cls.git(market, "add", ".")
+        (market / "untracked").write_text("leave me alone\n")
+
+    @override
+    def setUp(self):
+        self.tmp = self.enterContext(TemporaryDirectory())
+        self.base = Path(self.tmp)
+        self.origin = self.base / "origin.git"
+        self.market = self.base / "market"
+        shutil.copytree(self.seed / "origin.git", self.origin)
+        shutil.copytree(self.seed / "market", self.market)
+        config = self.market / ".git/config"
+        config.write_text(config.read_text().replace(str(self.seed / "origin.git"), str(self.origin)))
         self.before = self.snapshot()
         self.enterContext(patch.object(release, "MARKET", self.market))
 
-    def git(self, cwd: Path, *args: str) -> str:
+    @staticmethod
+    def git(cwd: Path, *args: str) -> str:
         return subprocess.run(  # noqa: S603
             ["git", "-C", str(cwd), *args],  # noqa: S607
             capture_output=True,

@@ -24,7 +24,8 @@ def options(request: Request) -> Extras:
                     sys.executable,
                     str(Path(__file__).resolve().parents[1] / "policy.py"),
                     *(() if request.write else ("--read-only",)),
-                )
+                ),
+                timeout=60,
             )
         ),
         "read_roots": (str(Path(request.brief).resolve().parent),),

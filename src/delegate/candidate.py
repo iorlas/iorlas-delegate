@@ -127,7 +127,7 @@ def capture(value: Record) -> Candidate:
         objects = os.fsdecode(git(root, "rev-parse", "--git-path", "objects")).strip()
         env = {"GIT_ALTERNATE_OBJECT_DIRECTORIES": str((root / objects).resolve())}
         tree, size = scan(root, store, env)
-        if scan(root, store, env)[0] != tree or base(str(root))["commit"] != value["commit"]:
+        if scan(root, store, env)[0] != tree or git(root, "rev-parse", "HEAD").decode().strip() != value["commit"]:
             raise ValueError("candidate changed during capture")
         changes: list[Record] = []
         raw = git(store, "diff-tree", "--no-commit-id", "--no-renames", "-r", "--raw", "-z", str(value["tree"]), tree, env=env)

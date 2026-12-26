@@ -62,7 +62,8 @@ class Core(unittest.TestCase):
 
     def cli(self, scenario: str):
         self.exe.write_text(
-            f"#!{sys.executable}\nimport runpy,sys\nsys.path.insert(0, {str(ROOT / 'tests')!r})\nsys.argv = [{str(FAKE)!r}, {scenario!r}]\n"
+            f"#!{sys.executable} -S\nimport runpy,sys\nsys.path.insert(0, {str(ROOT / 'tests')!r})\n"
+            f"sys.argv = [{str(FAKE)!r}, {scenario!r}]\n"
             f"runpy.run_path({str(FAKE)!r}, run_name='__main__')\n"
         )
         self.exe.chmod(0o700)

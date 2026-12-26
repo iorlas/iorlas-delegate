@@ -230,6 +230,7 @@ class Routing(unittest.TestCase):
         ready, why, exe = harnesses.ADAPTERS["claude"].ready("fixture", env)
         self.assertTrue(ready, why)
         self.assertEqual(exe.executable, str(binary))
+        self.assertEqual(exe.version, "2.1.0")
         install_fake_claude(home, scenario="normal")
         run = invoke(
             subprocess.run,

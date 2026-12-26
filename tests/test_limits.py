@@ -28,7 +28,7 @@ type Run = tuple[Registry, Path, subprocess.Popen[str]]
 
 # Each worker has its own control files and writes start/end times outside its project.
 FAKE = """import json, os, signal, sys, time
-from hermetic import wait_for
+from waiting import wait_for
 from pathlib import Path
 if sys.argv[1:] == ["--version"]:
     print("2.1.0")
@@ -83,7 +83,7 @@ class ProviderLimits(unittest.TestCase):
         self.control.mkdir()
         self.binary = self.home / "bin" / "claude"
         self.binary.parent.mkdir()
-        self.binary.write_text(f"#!{sys.executable}\n" + FAKE)
+        self.binary.write_text(f"#!{sys.executable} -S\n" + FAKE)
         self.binary.chmod(0o700)
         self.brief = self.home / "brief"
         self.brief.write_text("fake task")

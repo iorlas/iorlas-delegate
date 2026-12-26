@@ -36,6 +36,7 @@ def options(request: Request) -> Extras:
                     HOOK_FLAG,
                     *(() if request.write else ("--read-only",)),
                 ),
+                timeout=60,
                 on_failure="block",
             ),
         ),
