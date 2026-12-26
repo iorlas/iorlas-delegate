@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.190.0 - 2026-12-26
+
+- Tests four times faster; command guard waits 60s before blocking
+
 ## 0.189.0 - 2026-12-23
 
 - Delegate pane: one list, session reader with tooltips, balanced layout
