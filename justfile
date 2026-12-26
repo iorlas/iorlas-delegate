@@ -5,7 +5,7 @@ set script-interpreter := ['bash', '-euo', 'pipefail']
 # Main's gate, extended with the adopted profiles.
 check: lint types rules lock format dependencies test spell stdlib-shadow dep-audit shell-check console-check blueprint
 
-# Every test runs once, under pytest (coverage ratchet); the fresh-interpreter suites run inside it. A second unittest pass only doubled the time.
+# Every case runs once under pytest, with four isolated workers and the coverage ratchet.
 check-all: check
 
 release-check: check-all

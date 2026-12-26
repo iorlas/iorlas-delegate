@@ -5,6 +5,7 @@ import json
 import subprocess
 import sys
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
@@ -13,7 +14,7 @@ import any_agent as agent
 import hermetic  # noqa: F401
 
 from delegate import policy, routing
-from delegate.harness import codex
+from delegate.harness import claude, codex
 from delegate.process import invoke
 from delegate.registry import Request
 
@@ -25,14 +26,45 @@ def payload(command: str | None, tool: str = "Bash", **extra: object) -> str:
 
 
 class CodexHook(unittest.TestCase):
+    def test_policy_hooks_allow_loaded_machine_startup(self):
+        for adapter in (claude, codex):
+            for write in (False, True):
+                for resume in (None, "saved"):
+                    with self.subTest(adapter=adapter.__name__, write=write, resume=resume):
+                        request = Request("", "", "", str(Path.home()), "brief", write=write, resume=resume, sandbox="read-only")
+                        access = adapter.options(request)["access_policy"]
+                        if not isinstance(access, (agent.ClaudeAccess, agent.CodexAccess)):
+                            raise AssertionError("native access policy required")
+                        hook = access.policy_hook
+                        self.assertIsNotNone(hook)
+                        if hook is None:
+                            raise AssertionError
+                        self.assertEqual(hook.timeout, 60)
+                        self.assertEqual(hook.on_failure, "block")
+
     def entry(self, raw: str, read_only: bool = True) -> subprocess.CompletedProcess[str]:
-        return invoke(
+        output, errors = io.StringIO(), io.StringIO()
+        argv = [sys.executable, policy.__file__, "--codex", *(["--read-only"] if read_only else [])]
+        with (
+            patch.object(sys, "stdin", io.StringIO(raw)),
+            patch.object(sys, "argv", argv),
+            redirect_stdout(output),
+            redirect_stderr(errors),
+        ):
+            status = codex.hook_main(policy.FILTERS)
+        return subprocess.CompletedProcess(argv, status, output.getvalue(), errors.getvalue())
+
+    def test_script_entrypoint_matches_hook(self):
+        raw = next(FIXTURES.glob("*.json")).read_text()
+        result = invoke(
             subprocess.run,
-            [sys.executable, policy.__file__, "--codex", *(["--read-only"] if read_only else [])],
+            [sys.executable, policy.__file__, "--codex", "--read-only"],
             input=raw,
             text=True,
             capture_output=True,
         )
+        expected = self.entry(raw)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (expected.returncode, expected.stdout, expected.stderr))
 
     def test_captured_payloads_deny_with_zero_exit(self):
         for fixture in FIXTURES.glob("*.json"):

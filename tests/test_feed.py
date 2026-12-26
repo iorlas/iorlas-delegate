@@ -69,7 +69,7 @@ class Feed(unittest.TestCase):
         ):
             self.assertEqual(main(["feed", "snapshot"]), 0)
         # CPU time measures feed work without charging other processes' scheduler delays.
-        probe = """import cProfile, io, json, pstats, time
+        probe = """import json, time
 from unittest.mock import patch
 from delegate import feed
 from delegate.registry import Registry
@@ -87,12 +87,10 @@ with (
         cpu = time.process_time() - cpu
         wall = time.perf_counter() - wall
         samples.append((cpu, wall))
+        if cpu < 0.5:
+            break
     cpu, wall = min(samples)
-    profile = cProfile.Profile()
-    profile.runcall(feed.snapshot)
-    report = io.StringIO()
-    pstats.Stats(profile, stream=report).strip_dirs().sort_stats('cumulative').print_stats(8)
-print(json.dumps({'cpu': cpu, 'wall': wall, 'rows': len(snapshot['rows']), 'profile': report.getvalue()}))
+print(json.dumps({'cpu': cpu, 'wall': wall, 'rows': len(snapshot['rows'])}))
 """
         probe_env = dict(os.environ, PYTHONPATH=str(Path(feed.__file__).parents[1]))
         for key in ("COVERAGE_PROCESS_START", "COVERAGE_PROCESS_CONFIG"):
@@ -108,7 +106,7 @@ print(json.dumps({'cpu': cpu, 'wall': wall, 'rows': len(snapshot['rows']), 'prof
         )
         measured = json.loads(timed.stdout)
         self.assertEqual(measured["rows"], 560)
-        print(f"560-session feed: CPU {measured['cpu']:.3f}s, wall {measured['wall']:.3f}s\n{measured['profile']}")
+        print(f"560-session feed: CPU {measured['cpu']:.3f}s, wall {measured['wall']:.3f}s")
         self.assertLess(measured["cpu"], 0.5)
         text = out.getvalue()
         snap = json.loads(text)

@@ -37,9 +37,12 @@ def install_fake_claude(home: Path, scenario: str = "stall"):
     binary = home / "bin/claude"
     binary.parent.mkdir(parents=True, exist_ok=True)
     binary.write_text(
-        f"#!{sys.executable}\n"
+        f"#!{sys.executable} -S\n"
         "import json,runpy,sys\n"
         f"sys.path.insert(0, {str(ROOT / 'tests')!r})\n"
+        'if sys.argv[1:] == ["--version"]:\n'
+        '    print("2.1.0")\n'
+        "    sys.exit(0)\n"
         'if sys.argv[1:] == ["auth", "status"]:\n'
         '    print(json.dumps({"loggedIn": True}))\n'
         "    sys.exit(0)\n"

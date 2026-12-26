@@ -796,10 +796,18 @@ class Console(unittest.TestCase):
             self.assertEqual(reading.call_count, 2)
 
     def test_100_session_poll_performance(self):
-        for _ in range(100):
-            directory = self.create(title="Performance fixture")
-            self.registry.update(directory, **session_record(delivered=True))
-            self.write_activity(directory, [command(str(i), at=NOW - i, out="output" * 50) for i in range(200)])
+        seed = self.create(title="Performance fixture")
+        self.registry.update(seed, **session_record(delivered=True))
+        self.write_activity(seed, [command(str(i), at=NOW - i, out="output" * 50) for i in range(200)])
+        records = {name: json.loads((seed / name).read_text()) for name in ("state.json", "result.json")}
+        activity = (seed / "activity.jsonl").read_bytes()
+        # The reader benchmark needs 100 records, not 100 repetitions of writer/admission setup.
+        for i in range(99):
+            directory = self.registry.path(f"{i:032x}")
+            directory.mkdir()
+            for name, row in records.items():
+                (directory / name).write_text(json.dumps(session_record(row, session_id=directory.name)))
+            (directory / "activity.jsonl").write_bytes(activity)
         start = time.perf_counter()
         self.assertEqual(len(self.overview()["rows"]), 10)
         cold = time.perf_counter() - start

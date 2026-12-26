@@ -311,6 +311,7 @@ class Manage:
                         break
                     url = saved_url(self.registry)
                     if saved(self.registry).get("identity") != record.get("identity") and url and reachable(url, self.registry):
+                        threading.Thread(target=child.wait, daemon=True).start()
                         self.url = url
                         return url
                     time.sleep(0.1)

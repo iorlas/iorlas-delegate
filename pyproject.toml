@@ -41,12 +41,13 @@ dev = [
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "pytest-timeout>=2.4.0",
+    "pytest-xdist>=3.9.0",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "tests"]
-addopts = "--strict-markers"
+addopts = "--strict-markers -n 4 --dist=worksteal"
 timeout = 900
 filterwarnings = ["error"]
 

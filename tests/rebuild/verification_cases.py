@@ -137,6 +137,17 @@ class Receipts(ReceiptFixture):
         with patch("delegate.candidate.scan", side_effect=changed):
             self.assertEqual(self.finish()["reason"], "candidate changed during capture")
 
+    def test_head_change_during_capture_is_not_accepted(self):
+        git = candidate.git
+
+        def changed(root: Path, *args: str, data: bytes | None = None, env: dict[str, str] | None = None):
+            if args == ("rev-parse", "HEAD"):
+                return b"0" * 40 + b"\n"
+            return git(root, *args, data=data, env=env)
+
+        with patch("delegate.candidate.git", side_effect=changed), self.assertRaisesRegex(ValueError, "candidate changed"):
+            candidate.capture(self.value)
+
     def test_unsafe_links_and_credential_names_are_never_opened(self):
         for name in (".env", "tokens", "Library/Keychains/key"):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "credential"):
@@ -459,7 +470,8 @@ class Gates(ReceiptFixture):
 
     def test_stop_racing_with_publication_cannot_publish_acceptance(self):
         result = self.fake_build({})
-        self.assertEqual(cast(Verification, result["result"]["verification"])["disposition"], "accepted")
+        receipt = cast(Verification, result["result"]["verification"])
+        self.assertEqual(receipt["disposition"], "accepted", receipt)
         self.registry.update(self.directory, **session_record(stop_requested=True))
         self.registry.finish(self.directory, result)
         receipt = cast(Verification, self.registry.read(self.directory, "result.json")["result"]["verification"])
