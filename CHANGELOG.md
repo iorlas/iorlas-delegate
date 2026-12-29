@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.191.0 - 2026-12-29
+
+- One view of Delegate sessions across several machines
+
 ## 0.190.0 - 2026-12-26
 
 - Tests four times faster; command guard waits 60s before blocking
