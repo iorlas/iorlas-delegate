@@ -290,6 +290,7 @@ export const register: Register = (on) => {
     return (
       <Box key="pane-layout" flexDirection="column" gap={1} paddingX={grid.inset}>
         <Box flexDirection="column">
+          {snap?.machine_status && <Text size="caption" dimColor>{snap.machine_status}</Text>}
           {renderVerdict()}
           {renderLicences()}
         </Box>

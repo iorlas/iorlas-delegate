@@ -39,7 +39,7 @@ export function useConsoleData(id?: string) {
   const overview = useRef<Overview>(undefined);
   const sessions = useRef(new Map<string, { now: number; data: Session }>());
   useEffect(() => {
-    const invalid = !!id && !/^[a-f0-9]{32}$/i.test(id);
+    const invalid = !!id && !/^(?:[a-z][a-z0-9-]{0,31}~)?[a-f0-9]{32}$/i.test(id);
     setState(s => ({
       ...s, session: id ? sessions.current.get(id)?.data : undefined, unknown: false, invalid,
       loading: !overview.current || (!!id && !sessions.current.has(id) && !invalid),

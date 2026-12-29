@@ -186,13 +186,13 @@ export function SessionView({ session, overview, now, disconnected, commandTarge
         <div className="session-actions flex shrink-0 items-center gap-2 text-xs">
           {live(session) && <a className="p-2" title="Watch" aria-label="Watch" href={`#/watch/${session.session_id}`}>Watch</a>}
           <button type="button" aria-label="Info" title="Info" aria-expanded={info} onClick={() => setInfo(true)}>Info</button>
-          {live(session) && <button type="button" className="text-destructive"
+          {!session.read_only && <>{live(session) && <button type="button" className="text-destructive"
             disabled={disconnected || stopping || stopSent || session.stop_requested}
             onClick={event => { if (event.detail < 2) setConfirmStop(true); }}>
             {stopping ? 'Sending stop…' : stopSent || session.stop_requested ? 'Stop requested' : 'Stop'}</button>}
           {live(session) && confirmStop && !stopSent && !session.stop_requested && <span className="flex gap-2">
             <button type="button" disabled={disconnected || stopping} onClick={() => void stop()}>Stop?</button>
-            <button type="button" onClick={() => setConfirmStop(false)}>Cancel</button></span>}
+            <button type="button" onClick={() => setConfirmStop(false)}>Cancel</button></span>}</>}
         </div></div>
       <div className={`mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 ${styles.meta}`}><StatusPill row={session}/>
         <span title={`${end(session, now) - start(session)} seconds`}>{elapsed}</span>

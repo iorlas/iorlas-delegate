@@ -826,7 +826,7 @@ with patch('delegate.registry.identity',return_value={NATIVE!r}), patch('delegat
             self.assertEqual((code, error), (0, ""))
             selected = self.registry.list_all()[0]["identity"]["session_id"]
             self.assertIn(selected, output)
-            self.assertIn(self.server.web.url + "#" + selected, output)
+            self.assertIn(self.server.web.url + "#/session/" + selected, output)
             self.assertEqual(Path(self.registry.request(self.registry.path(selected)).brief).read_text(), self.brief.read_text())
             self.assertEqual(routed.call_args.args[0]["owner"], "Denis")
             self.assertEqual(routed.call_args.args[0]["title"], "task")
@@ -835,7 +835,7 @@ with patch('delegate.registry.identity',return_value={NATIVE!r}), patch('delegat
             code, resumed, error = self.cli(["run", "--session", selected[:8], "--brief", "continue"])
             self.assertEqual((code, error), (0, ""))
             new = self.registry.read(self.registry.path(selected), "state.json")["liveness"]["resumed_by"]
-            self.assertIn(self.server.web.url + "#" + new, resumed)
+            self.assertIn(self.server.web.url + "#/session/" + new, resumed)
             self.assertEqual(self.registry.request(self.registry.path(new)).resume, "native")
 
     def test_cli_inspection_models_and_failures(self):

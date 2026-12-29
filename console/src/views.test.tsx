@@ -426,3 +426,10 @@ it('requires a separate Stop confirmation, cancels safely, and locks repeated co
   resolve({ survivors: [], uncertain: false });
   expect(await screen.findByText('Stop sent. Waiting for the worker to end.')).toBeVisible();
 });
+it('keeps a remote running session read-only', () => {
+  const stop = vi.spyOn(api, 'stop');
+  render(<SessionView session={{ ...session, session_id: `pix~${session.session_id}`, read_only: true, state: 'running' }}
+    overview={overview} now={overview.now} disconnected={false}/>);
+  expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
+  expect(stop).not.toHaveBeenCalled();
+});

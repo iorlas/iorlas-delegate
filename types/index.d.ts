@@ -1,4 +1,5 @@
 export type Row = {
+  machine?: string; read_only?: boolean;
   session_id: string; parent_id: string | null; host: string | null; owner_label: string; title: string; state: string
   commands?: { total: number; failed: number }
   stop_requested?: boolean; delivered?: boolean; attempts: number; reason: string; current_since?: number | null; stuck: boolean
@@ -37,7 +38,8 @@ export type Activity = { start: number; end: number; lanes: { harness: string; s
 export type Tail = { id: string; at: number; kind: string; text: string; cut: boolean }
 export type TextPage = { text: string; next: number | null }
 export type Reader = { prompt: TextPage; answer: TextPage; items: Tail[]; earlier: number | null }
-export type Snapshot = { type: 'snapshot'; now: number; rows: Row[]; limits: Limit[]; licences: Licence[];
+export type Snapshot = {
+  machine_status?: string; type: 'snapshot'; now: number; rows: Row[]; limits: Limit[]; licences: Licence[];
   session_usage?: { context_percent?: number | null; context_color?: 'muted' | 'warning' | 'error'; cost_usd?: number | null };
   corrupt: unknown[];
   spend: Spend; activity: Activity; verdict: Verdict; blind: Verdict; expires_at: number }

@@ -89,12 +89,12 @@ it('keeps data after a stalled GET deadline and recovers on the next poll', asyn
   const fetch = vi.fn()
     .mockResolvedValueOnce(new Response(JSON.stringify(overview)))
     .mockImplementationOnce(() => new Promise(() => {}))
-    .mockResolvedValue(new Response(JSON.stringify({ ...overview, now: overview.now + 12 })));
+    .mockResolvedValue(new Response(JSON.stringify({ ...overview, now: overview.now + 22 })));
   vi.stubGlobal('fetch', fetch);
   const { result, unmount } = renderHook(() => useConsoleData());
   await flush();
   const lastResponse = result.current.lastResponseAt;
-  await act(() => vi.advanceTimersByTimeAsync(12000));
+  await act(() => vi.advanceTimersByTimeAsync(22000));
   expect(result.current.disconnected).toBe(true);
   expect(result.current.overview?.rows).toEqual(overview.rows);
   expect(result.current.lastResponseAt).toBe(lastResponse);

@@ -272,7 +272,7 @@ class Server:
         except (OSError, ValueError, RuntimeError, TypeError) as exc:
             self.web.url = ""
             unavailable = " ".join(str(exc).split()) or type(exc).__name__
-        link = self.web.url + ("#" + selected if selected else "")
+        link = self.web.url + ("#/session/" + selected if selected else "")
         message = "\n".join(" ".join(line.split()) for line in message.splitlines())
         view = ". Live view unavailable: " + unavailable if unavailable else ". Live view: " + link
         text = (message if name == "list" and scope != "models" else message[:3500]) + view

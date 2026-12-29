@@ -1,6 +1,7 @@
 type State = 'launching' | 'running' | 'queued' | 'verifying' | 'done' | 'failed' | 'stopped' | 'interrupted' | 'unknown';
 export interface Tokens { in: number | null; cached: number | null; out: number | null; reasoning?: number | null }
 export interface SessionRow {
+  machine?: string; read_only?: boolean;
   session_id: string; parent_id: string | null; owner: string | null; owner_label: string; title: string;
   state: State; delivered: boolean; host: string; harness: string; model: string; actual_model: string | null;
   launcher_name?: string | null; harness_version?: string; sandbox?: string;
@@ -16,6 +17,7 @@ type Quota = Record<string, { windows: QuotaWindow[]; at: number; reached: strin
 interface Speed { model: string; harness: string; tokens_per_s: number | null; turns: number; window_days: number }
 export interface Issue { session: string; kind: 'quiet'|'failing'|'denied'|'crashed'|'expensive'|'limit'|'spawns'; text: string }
 export interface Overview {
+  machine_status?: string;
   now: number; root: string; quota: Quota; rows: SessionRow[]; issues: Issue[];
   history_truncated: boolean; history_omitted: number;
 }

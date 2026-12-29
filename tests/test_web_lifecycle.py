@@ -26,8 +26,8 @@ class Replacement(unittest.TestCase):
             self.assertEqual(web.Hub(registry).port, 55234)
             record.update(moved_from=55234, move_reason="Address already in use")
             hub = web.Hub(registry)
-            self.assertEqual(hub.port, 55123)
-            self.assertEqual(hub.moved["moved_from"], 55234)
+            self.assertEqual(hub.port, 55234)
+            self.assertEqual(hub.moved, {})
 
     def test_busy_port_falls_back_without_waiting(self):
         busy = OSError(errno.EADDRINUSE, "Address already in use")

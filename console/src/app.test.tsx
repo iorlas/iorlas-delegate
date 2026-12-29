@@ -9,8 +9,8 @@ import type { Overview, Session } from './types';
 const overview = overviewFixture as Overview, session = sessionFixture as Session;
 beforeEach(() => localStorage.setItem('delegate.baseline', '0'));
 afterEach(() => { vi.restoreAllMocks(); location.hash = ''; });
-it('opens old deep links, remembers only the viewed session, and updates title and current links', async () => {
-  location.hash = `#${session.session_id}`;
+it('opens session deep links, remembers only the viewed session, and updates title and current links', async () => {
+  location.hash = `#/session/${session.session_id}`;
   vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: '9.8.7-test' });
   vi.spyOn(api, 'overview').mockResolvedValue(overview);
   vi.spyOn(api, 'session').mockResolvedValue({ ...session, harness_version: '0.1.0',
@@ -53,11 +53,11 @@ it('serves rebased fixture data, cursor slices, unknown IDs, and Stop without ne
   } finally { window.fetch = original; }
 });
 
-it('redirects the ledger alias to Spend and serves spend fixtures locally', async () => {
+it('serves Spend fixtures locally', async () => {
   const original = window.fetch;
   try {
     installFixtures();
-    location.hash = '#/ledger';
+    location.hash = '#/spend';
     render(<App/>);
     expect(await screen.findByRole('heading', { name: 'Spend' })).toBeInTheDocument();
     await waitFor(() => expect(location.hash).toBe('#/spend'));
@@ -204,4 +204,16 @@ it('distinguishes healthy, unavailable and stale quota without inventing headroo
     expect(container.querySelector('.quota-bar small')).toBeNull();
     await act(() => vi.advanceTimersByTimeAsync(2000)); expect(container.querySelector('.quota-mini')).toHaveTextContent('stale');
   } finally { unmount(); vi.useRealTimers(); }
+});
+it('opens a remote session and shows machine availability', async () => {
+  const id = `pix~${session.session_id}`;
+  vi.spyOn(api, 'ping').mockResolvedValue({ root: '/fixture', version: 'test' });
+  const detail = vi.spyOn(api, 'session').mockResolvedValue({ ...session, session_id: id, read_only: true });
+  vi.spyOn(api, 'overview').mockResolvedValue({ ...overview, machine_status: 'pix 0.190.0: no answer (off or idle)' });
+  location.hash = `#/session/${id}`;
+  render(<App/>);
+  expect(await screen.findByRole('heading', { level: 1, name: session.title })).toBeInTheDocument();
+  expect(detail).toHaveBeenCalledWith(id, 0, expect.any(AbortSignal));
+  act(() => { location.hash = '#/'; fireEvent(window, new HashChangeEvent('hashchange')); });
+  await waitFor(() => expect(screen.getByRole('main')).toHaveTextContent('pix 0.190.0: no answer (off or idle)'));
 });

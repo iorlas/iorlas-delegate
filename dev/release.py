@@ -1,7 +1,4 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.12"
-# ///
+#!/usr/bin/env -S uv run --locked python
 """Release: dev/release.py X.Y.Z [--dry-run]. Gate, bump, changelog, PR, merge, tag, then the marketplace entry."""
 
 import argparse
@@ -11,6 +8,7 @@ import subprocess
 import sys
 from contextlib import nullcontext
 from datetime import date
+from importlib import import_module
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -92,6 +90,22 @@ def publish_marketplace(old: str, new: str, dry: bool = False) -> None:
             sys.exit(f"marketplace verification failed: origin/main entry {NAME} is not at {new}")
 
 
+def update_machines(dry: bool) -> None:
+    # Use the same machine-local configuration as the running console.
+    sys.path.insert(0, str(ROOT / "src"))
+    invoke = import_module("delegate.process").invoke
+    for machine in import_module("delegate.machines").config():
+        if command := machine.get("update"):
+            print(f"update {machine['name']}" + (" (dry run: skipped)" if dry else ""))
+            if dry:
+                continue
+            try:
+                done = invoke(subprocess.run, ["/bin/sh", "-c", command], capture_output=True, timeout=120, check=False)
+                print(f"{machine['name']}: " + ("updated" if done.returncode == 0 else "update failed"))
+            except (OSError, subprocess.TimeoutExpired):
+                print(f"{machine['name']}: no answer; update skipped")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("version")
@@ -139,6 +153,7 @@ def main() -> None:
     git("tag", f"v{new}", "origin/main", dry=dry)
     git("push", "origin", f"v{new}", dry=dry)
     publish_marketplace(old, new, dry)
+    update_machines(dry)
     print("done (dry run)" if dry else f"released {new}")
 
 

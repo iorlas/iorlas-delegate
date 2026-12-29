@@ -22,6 +22,20 @@ spec.loader.exec_module(release)  # type: ignore[union-attr]
 MARKET = '{"plugins": [\n {"name": "other", "version": "0.1.0"},\n {"name": "iorlas-delegate", "version": "0.1.0"}\n]}\n'
 
 
+class MachineUpdates(unittest.TestCase):
+    def test_only_configured_commands_run_and_failure_does_not_abort(self):
+        configured = [{"name": "pix", "port": 57392, "update": "fake update"}, {"name": "other", "port": 57393}]
+        with patch("delegate.machines.config", return_value=configured), patch.object(release.subprocess, "run") as run:
+            release.update_machines(True)
+            run.assert_not_called()
+            run.return_value.returncode = 1
+            release.update_machines(False)
+            self.assertEqual(run.call_count, 1)
+            self.assertEqual(run.call_args.args[0], ["/bin/sh", "-c", "fake update"])
+            run.side_effect = subprocess.TimeoutExpired("fake update", 120)
+            release.update_machines(False)
+
+
 class Bump(unittest.TestCase):
     def test_plugin_version(self):
         self.assertEqual(release.bump_version('{\n  "version": "0.1.0"\n}', "0.1.0", "0.2.0"), '{\n  "version": "0.2.0"\n}')

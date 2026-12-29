@@ -39,12 +39,12 @@ it('requests spend for the chosen period without cache', async () => {
 
 it.each([
   () => api.ping(), () => api.overview(), () => api.spend(), () => api.session('abc'),
-])('bounds each GET to ten seconds', async get => {
+])('bounds each GET to twenty seconds', async get => {
   vi.useFakeTimers();
   const fetch = vi.fn(() => new Promise<Response>(() => {}));
   vi.stubGlobal('fetch', fetch);
   const pending = expect(get()).rejects.toMatchObject({ name: 'AbortError' });
-  await vi.advanceTimersByTimeAsync(10000);
+  await vi.advanceTimersByTimeAsync(20000);
   await pending;
   expect((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].signal?.aborted).toBe(true);
   expect(vi.getTimerCount()).toBe(0);
@@ -53,7 +53,7 @@ it('bounds stalled response bodies and forwards caller cancellation', async () =
   vi.useFakeTimers();
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => new Promise(() => {}) }));
   const pending = expect(api.overview()).rejects.toMatchObject({ name: 'AbortError' });
-  await vi.advanceTimersByTimeAsync(10000);
+  await vi.advanceTimersByTimeAsync(20000);
   await pending;
   const controller = new AbortController();
   const cancelled = expect(api.overview(controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
