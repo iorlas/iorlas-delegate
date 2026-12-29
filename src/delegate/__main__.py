@@ -9,8 +9,10 @@ from typing import cast
 
 from verb_cli import FlagSpec, to_argparse
 
-from . import feed
+from . import feed, machines
+from .registry import Registry
 from .server import VERBS, Server
+from .web import Manage
 
 
 def parser() -> argparse.ArgumentParser:
@@ -52,6 +54,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     name, machine = args.pop("command"), args.pop("json", False)
     try:
         if name == "feed":
+            if any("ssh" in machine for machine in machines.config()):
+                Manage(Registry()).start()
             print(
                 json.dumps(
                     feed.tail(args["session"], args["n"], args["before"], args["part"], args["offset"])

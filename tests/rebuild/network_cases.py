@@ -153,22 +153,15 @@ class LoopbackTests(unittest.TestCase):
         self.addCleanup(cleanup)
         return Manage(registry)
 
-    def test_busy_foreign_port_falls_back_once_then_sticks(self):
+    def test_busy_configured_port_reports_collision(self):
         with patch.dict(os.environ, DELEGATE_DATA_DIR=str(self.home / "foreign")):
             foreign = Hub(Registry(), 0)
         foreign.start()
         self.addCleanup(foreign.close)
         os.environ["DELEGATE_WEB_PORT"] = str(foreign.port)
         manager = self.shared_manager()
-        url = manager.start()
-        shared = Registry().root / "web.json"
-        first = json.loads(shared.read_text())
-        self.assertNotEqual(first["port"], foreign.port)
-        self.assertEqual(first["moved_from"], foreign.port)
-        self.assertIn("in use", first["move_reason"].lower())
-        self.assertEqual(manager.start(), url)
-        shared.write_text(json.dumps(first | {"version": [0]}))
-        self.assertEqual(manager.start(), url)
+        with self.assertRaisesRegex(RuntimeError, "Address already in use"):
+            manager.start()
         self.assertTrue(reachable(foreign.url, foreign.registry))
 
     def test_busy_port_falls_back_without_waiting(self):

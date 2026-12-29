@@ -15,7 +15,7 @@ async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
   const controller = new AbortController();
   const abort = () => controller.abort();
   init.signal?.addEventListener('abort', abort, { once: true });
-  const timer = setTimeout(abort, 10000);
+  const timer = setTimeout(abort, 20000);
   try {
     const cancelled = new Promise<never>((_, reject) => {
       controller.signal.addEventListener('abort', () => {

@@ -15,7 +15,7 @@ from typing import cast
 from any_agent import RolloutTurn
 from any_agent.activity import decode
 
-from . import console_lanes, evidence, feed, harnesses, quota, verification
+from . import console_lanes, evidence, feed, harnesses, machine_wire, quota, verification
 from .activity import command_text
 from .jsonl import complete_records
 from .launcher import launcher_name
@@ -318,10 +318,13 @@ class Data:
         names = {key: launcher_name(row) for key, row in launchers.items()}
         return [ConsoleRow(self.row(r), launcher_name=names[(r["identity"]["host"], r["identity"]["parent_id"])]) for r in raw]
 
-    def overview(self) -> Overview:
+    def overview(self, *, bounded: bool = False) -> Overview:
         now = time.time()
         raw, omitted = self.registry.recent()
         selected = sorted(raw, key=lambda row: row["liveness"]["created_at"], reverse=True)
+        if bounded:
+            selected, extra = machine_wire.sample(selected)
+            omitted += extra
         rows = self.rows(selected)
         limits = quota.snapshot() or None
         return {

@@ -707,7 +707,9 @@ class Console(unittest.TestCase):
         with patch.object(console.Data, "overview", side_effect=AssertionError("ping must not scan sessions")):
             code, _, body = self.request("/api/ping")
         self.assertEqual(code, 200)
-        self.assertEqual(json.loads(body), {"root": str(self.registry.root), "version": ".".join(map(str, upgrade.version()))})
+        self.assertEqual(
+            json.loads(body), {"root": str(self.registry.root), "version": ".".join(map(str, upgrade.version())), "machines": 1}
+        )
         for root, expected in ((str(self.registry.root), True), ("other", False)):
             response = PingReply(json.dumps({"root": root, "version": ".".join(map(str, upgrade.version()))}).encode())
             with patch("delegate.web.http.client.HTTPConnection") as connection:

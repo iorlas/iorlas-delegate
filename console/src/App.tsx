@@ -14,10 +14,6 @@ import { useTabState, useFleetNotifications } from './watchSignals';
 import { WatchView } from './WatchView';
 function route() {
   const hash = location.hash;
-  if (hash === '#/ledger') {
-    location.replace('#/spend');
-    return { view: 'spend' };
-  }
   if (hash === '#/history') return { view: 'history' };
   if (hash === '#/spend') return { view: 'spend' };
   if (hash.startsWith('#/session/') || hash.startsWith('#/watch/')) {
@@ -28,8 +24,6 @@ function route() {
     }
     catch { return { view, id: 'invalid' }; }
   }
-  // Preserve existing links shared by the delegate tools.
-  if (/^#[a-f0-9]{32}$/i.test(hash)) return { view: 'session', id: hash.slice(1) };
   return { view: 'overview' };
 }
 function useTheme() {
@@ -71,6 +65,7 @@ export function OverviewPage({ data, running, now, opened, disconnected = false,
     <header className="flex flex-wrap items-center gap-2 text-sm">
       <strong>{running.length} running</strong> · <strong className={alerts.length ? 'text-warning' : ''}>
         {alerts.length} attention</strong> · <span>{fresh} new</span>
+      {data.machine_status}
     </header>
     <WorkerColumns/>
     {alerts.length > 0 && <section className="attention" aria-label="Attention">

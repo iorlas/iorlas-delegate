@@ -17,7 +17,7 @@ export const paneDisplay = (data: Feed, state: View, clock: number) => {
   const rows = [...listing.running, ...listing.attention, ...listing.ended]
   const verdict = stale ? snap?.blind : snap?.verdict
   return JSON.stringify({
-    blind, loading: !snap, header: blind || !rows.length ? null : [snap?.session_usage?.context_percent,
+    machines: snap?.machine_status, blind, loading: !snap, header: blind || !rows.length ? null : [snap?.session_usage?.context_percent,
       snap?.session_usage?.context_color],
     verdict: verdict && ['problem', 'watch', 'blind'].includes(verdict.level) ?
       [verdict.level, verdict.headline, verdict.reasons.length, state.more ? verdict.reasons : null] : null,

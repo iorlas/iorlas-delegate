@@ -6,7 +6,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import cast
 
-from . import catalog, console
+from . import catalog, console, machine_wire, machines
 from .evidence import verification_text
 from .feed_limits import limits
 from .feed_reader import ITEM_TEXT, prompt_page, text_page
@@ -83,6 +83,9 @@ def live_activity(raw: Session) -> Record:
 
 def tail(session: str, n: int = 20, before: int | None = None, part: str = "", offset: int = 0) -> Record:
     """Newest-first activity and prompt/answer pages, always below the process output cap."""
+    remote = machines.detail(session, "/api/tail", {"n": n, "before": before or "", "part": part, "offset": offset})
+    if remote is not None:
+        return remote
     payload: Record = {"prompt": {"text": "", "next": None}, "answer": {"text": "", "next": None}, "items": [], "earlier": None}
     try:
         registry, directory = Registry().locate(session)
@@ -145,29 +148,41 @@ def session_usage(value: str) -> Record:
     }
 
 
-def snapshot(since: float | None = None, ack: frozenset[str] = frozenset(), supplied: list[str] | None = None, usage: str = "") -> Record:
+def snapshot(
+    since: float | None = None,
+    ack: frozenset[str] = frozenset(),
+    supplied: list[str] | None = None,
+    usage: str = "",
+    *,
+    local: bool = False,
+) -> Record:
     now = time.time()
     registry = Registry()
-    records = sorted(registry.list_all(observe=True), key=lambda r: (-(r["liveness"].get("created_at") or 0), r["identity"]["session_id"]))
+    records = registry.list_all(observe=True)
+    records, omitted = machine_wire.sample(records) if local else (records, 0)
     rows = []
     for raw in records:
         try:
             rows.append(row(raw, now))
         except (ValueError, KeyError, TypeError, AttributeError):
             registry.corrupt[raw["identity"]["session_id"]] = "invalid_record"
-    return project(rows, limits(now, supplied), now, since, ack, sorted(registry.corrupt), session_usage(usage))
+    if local:
+        return {"rows": rows, "omitted": omitted, "dropped": len(registry.corrupt)}
+    merged = machines.merge({"rows": rows}, "feed")
+    return project(
+        cast(list[Record], merged["rows"]), limits(now, supplied), time.time(), since, ack, sorted(registry.corrupt), session_usage(usage)
+    ) | {k: merged[k] for k in ("machines", "machine_status") if k in merged}
 
 
 def project(
-    records: list[Record],
-    limits: list[Record],
+    rows: list[Record],
+    windows: list[Record],
     now: float,
     since: float | None = None,
     ack: frozenset[str] = frozenset(),
     corrupt: tuple[str, ...] | list[str] = (),
     usage: Record | None = None,
 ) -> Record:
-    rows, windows = records, limits
     since = now - 86400 if since is None else since
     retries = defaultdict(list)
     for r in rows:

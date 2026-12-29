@@ -23,7 +23,7 @@ from atomic_io import atomic_write_json
 from process_lock import LockHeldError, ProcessLock
 from stream_proc import OwnedProcess, observe_owned, stop_pid
 
-from . import console, upgrade, worker
+from . import console, feed, machine_wire, machines, tunnels, upgrade, worker
 from .lanes import stripped
 from .process import invoke
 from .records import ProcessIdentity, SavedWeb
@@ -90,21 +90,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             owner = self.loopback.owner
             url = urlsplit(self.path)
             if url.path == "/api/ping":
-                self.reply(200, {"root": str(owner.registry.root), "version": ".".join(map(str, upgrade.version()))})
+                self.reply(200, {"root": str(owner.registry.root), "version": ".".join(map(str, upgrade.version())), "machines": 1})
             elif url.path == "/api/overview":
-                self.reply(200, owner.data.overview())
+                self.reply(200, machines.merge(dict(owner.data.overview()), "overview"))
+            elif url.path in {"/api/machine", "/api/tail"}:
+                self.machine(url.path, parse_qs(url.query))
             elif url.path == "/api/history":
                 self.history(parse_qs(url.query, keep_blank_values=True))
             elif url.path == "/api/spend":
-                query = parse_qs(url.query, keep_blank_values=True).get("days", ["30"])
-                try:
-                    if len(query) != 1:
-                        raise ValueError("duplicate days")
-                    days = int(query[0])
-                except ValueError:
-                    self.reply(400, {"error": "invalid days"})
-                else:
-                    self.reply(200, owner.data.spend(days))
+                self.spending(parse_qs(url.query, keep_blank_values=True))
             elif url.path == "/api/session":
                 self.session(parse_qs(url.query, keep_blank_values=True))
             elif url.path == "/" or url.path.startswith("/assets/"):
@@ -113,6 +107,39 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.reply(404, {"error": "not found"})
         except (OSError, ValueError, RuntimeError) as exc:
             self.reply(500, {"error": str(exc)})
+
+    def spending(self, query: dict[str, list[str]]) -> None:
+        days = query.get("days", ["30"])
+        try:
+            if len(days) != 1:
+                raise ValueError("duplicate days")
+            value = int(days[0])
+        except ValueError:
+            self.reply(400, {"error": "invalid days"})
+        else:
+            self.reply(200, self.loopback.owner.data.spend(value))
+
+    def machine(self, path: str, query: dict[str, list[str]]) -> None:
+        if path == "/api/machine":
+            view = query.get("view", [""])[0]
+            if view not in {"feed", "overview"}:
+                raise ValueError("invalid machine view")
+            payload = feed.snapshot(local=True) if view == "feed" else self.loopback.owner.data.overview(bounded=True)
+            self.reply(200, machine_wire.export(dict(payload), view))
+            return
+        sid = query.get("id", [""])[0]
+        if not re.fullmatch(r"[0-9a-f]{32}", sid):
+            raise ValueError("expected local session id")
+        self.reply(
+            200,
+            feed.tail(
+                sid,
+                int(query.get("n", ["20"])[0]),
+                int(query["before"][0]) if query.get("before") else None,
+                query.get("part", [""])[0],
+                int(query.get("offset", ["0"])[0]),
+            ),
+        )
 
     def history(self, query: dict[str, list[str]]) -> None:
         offset = query.get("offset", ["0"])
@@ -123,7 +150,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def session(self, query: dict[str, list[str]]) -> None:
         session, after = query.get("id", [""]), query.get("after", ["0"])
-        if len(session) != 1 or not re.fullmatch(r"[0-9a-fA-F]{32}", session[0]):
+        if len(session) != 1 or not re.fullmatch(machines.ID, session[0]):
             self.reply(400, {"error": "invalid session id"})
         elif len(after) != 1 or not re.fullmatch(r"[0-9]+", after[0]):
             self.reply(400, {"error": "invalid after offset"})
@@ -134,7 +161,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.reply(400, {"error": "invalid after offset"})
                 return
             try:
-                self.reply(200, self.loopback.owner.data.session(session[0].lower(), offset))
+                remote = machines.detail(session[0].lower(), "/api/session", {"after": offset})
+                self.reply(200, remote if remote is not None else self.loopback.owner.data.session(session[0].lower(), offset))
             except FileNotFoundError:
                 self.reply(404, {"error": "unknown session"})
 
@@ -168,6 +196,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(size))
             if not isinstance(body, dict) or set(body) != {"session"} or not isinstance(body["session"], str):
                 raise ValueError("expected session id")
+            if "~" in body["session"]:
+                raise ValueError("remote sessions are read-only")
             self.reply(200, worker.stop(body["session"]))
         except (OSError, ValueError, RuntimeError) as exc:
             self.reply(400, {"error": str(exc)})
@@ -185,8 +215,9 @@ class Hub:
         self.data = console.Data(registry)
         record = saved(registry)
         previous = record.get("port")
-        preferred = int(os.environ.get("DELEGATE_WEB_PORT", previous or PORT))
-        if preferred == record.get("moved_from"):
+        preferred = int(os.environ.get("DELEGATE_WEB_PORT", machines.port() or previous or PORT))
+        self.fixed = bool(machines.port() or int(os.environ.get("DELEGATE_WEB_PORT", "0")))
+        if not self.fixed and preferred == record.get("moved_from"):
             preferred = previous or preferred
         self.port = port if port is not None else preferred or previous or 0
         self.moved: SavedWeb = (
@@ -206,7 +237,7 @@ class Hub:
         try:
             self.httpd = Loopback(("127.0.0.1", self.port), Handler)
         except OSError as exc:
-            if exc.errno != errno.EADDRINUSE:
+            if exc.errno != errno.EADDRINUSE or self.fixed:
                 raise
             self.moved = {"moved_from": self.port, "move_reason": str(exc)}
             self.httpd = Loopback(("127.0.0.1", 0), Handler)
@@ -288,8 +319,8 @@ class Manage:
         url = saved_url(self.registry)
         record = saved(self.registry)
         live = bool(url) and reachable(url, self.registry)
-        override_port = int(os.environ["DELEGATE_WEB_PORT"]) if "DELEGATE_WEB_PORT" in os.environ else None
-        changed = bool(override_port) and override_port not in {record.get("port"), record.get("moved_from")}
+        override_port = int(os.environ["DELEGATE_WEB_PORT"]) if "DELEGATE_WEB_PORT" in os.environ else machines.port()
+        changed = bool(override_port) and override_port != record.get("port")
         if record.get("identity") and (not live or changed or tuple(record.get("version") or ()) < upgrade.version()):
             replace_server(record["identity"])
             live = False
@@ -340,16 +371,23 @@ def serve() -> int:
     except LockHeldError:
         return 0  # another page server of this data directory is already running
     hub = Hub(registry)
-    hub.start()
-    record = {"port": hub.port, "version": list(upgrade.version()), "identity": identity(os.getpid()), **hub.moved}
-    atomic_write_json(state_file(registry), record)
-    while True:
-        time.sleep(30)
-        busy = any(row["liveness"]["state"] in console.ACTIVE for row in hub.data.sessions())
-        if not busy and time.monotonic() - hub.touched > IDLE_SECONDS:
-            hub.close()
-            lock.release()
-            return 0
+    forwards = tunnels.Owner()
+    try:
+        forwards.tick()
+        hub.start()
+        record = {"port": hub.port, "version": list(upgrade.version()), "identity": identity(os.getpid()), **hub.moved}
+        atomic_write_json(state_file(registry), record)
+        while True:
+            time.sleep(3)
+            forwards.tick()
+            if time.monotonic() - hub.touched <= IDLE_SECONDS:
+                continue
+            if not any(row["liveness"]["state"] in console.ACTIVE for row in hub.data.sessions()):
+                return 0
+    finally:
+        hub.close()
+        forwards.close()
+        lock.release()
 
 
 if __name__ == "__main__":

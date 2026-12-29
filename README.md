@@ -341,3 +341,48 @@ Activity reads scan at most 1 MiB per page; oversized or corrupt records can be 
 Each response has at most twenty timeline items of 16 KiB and two text pages of 8 KiB (before JSON escaping).
 Long items carry a visible capped marker. All displayed text uses shared redaction before paging or truncation.
 The MCP tool list and result-collection semantics are unchanged.
+
+### Several machines
+
+The pane and console merge machines listed in the machine-local Delegate config
+folder (`DELEGATE_CONFIG_DIR`, otherwise the platform config folder), `machines.json`:
+
+```json
+[
+  {"name":"pix","port":57392,"update":"orb run -m pix bash -lc 'claude plugin marketplace update iorlas-marketplace && claude plugin update iorlas-delegate@iorlas-marketplace'"},
+  {"name":"sol","port":57393,"ssh":"devbox","update":"ssh -T -o RemoteCommand=none -o BatchMode=yes devbox 'claude plugin marketplace update iorlas-marketplace && claude plugin update iorlas-delegate@iorlas-marketplace'"}
+]
+```
+
+No file keeps the local view. Remote rows are read-only; versions and mismatches are visible.
+Exports keep active sessions first, capped at 500 rows and 2 MB. Omitted and invalid row
+counts are shown; one invalid row does not hide the machine. Remote text is sanitized.
+Fetches run in parallel: refused ports fail immediately, connection timeout is 1 second,
+and ping plus snapshot share a 12-second total deadline per machine (browser deadline: 20 seconds).
+“No answer” includes an off machine or a remote console that exited after one hour idle
+without active workers. Start a Delegate session on that VM to wake its console.
+The optional `update` command runs locally after marketplace publication; failures are
+reported without failing the release. Only configure commands you trust.
+
+On **each Linux VM, pix and sol**, set the persistent console port once:
+
+```sh
+mkdir -p "${DELEGATE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/delegate}"
+printf '%s\n' '{"port":57392}' > "${DELEGATE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/delegate}/console.json"
+```
+
+Remove any old `DELEGATE_WEB_PORT` override, then start a new Delegate session on each VM.
+An occupied configured port is an error, never a random port. OrbStack forwards pix's
+loopback port to Mac localhost. On the Mac, set `console.json` to `{"port":57391}` if its
+console previously moved to a random port, then start a new Delegate session.
+
+`ssh` accepts a host alias; `remote_port` defaults to 57392. The local console owns the
+`ssh -T -N -L 127.0.0.1:<port>:127.0.0.1:<remote_port>` process with BatchMode,
+RemoteCommand=none, keepalive and ExitOnForwardFailure. A machine-local lock and saved
+process identities prevent duplicate forwards across servers and upgrades. Dead SSH is
+restarted every 3 seconds. `tunnels.json` beside the config is owned runtime state.
+The local console stops its tunnels on idle exit. Pane polls start/reuse and touch that
+console even without a browser, so a pane alone keeps its tunnels alive. After a crash,
+the next owner stops the exact saved SSH process before replacing it. No scanning or
+console binding beyond `127.0.0.1` is used. SSH login/host trust must already work without
+prompts; Delegate never asks for credentials.
