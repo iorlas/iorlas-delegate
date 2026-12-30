@@ -51,7 +51,8 @@ class Launcher(unittest.TestCase):
             f"#!{os.sys.executable}\n"
             + """import json, os, sys
 from pathlib import Path
-Path(os.environ["RECORD"]).write_text(json.dumps({"args": sys.argv[1:], "env": os.environ["UV_PROJECT_ENVIRONMENT"]}))
+record = {"args": sys.argv[1:], "env": os.environ["UV_PROJECT_ENVIRONMENT"], "pythonpath": os.environ["PYTHONPATH"]}
+Path(os.environ["RECORD"]).write_text(json.dumps(record))
 sys.exit(23)
 """
         )
@@ -94,6 +95,12 @@ sys.exit(23)
         result = self.run_launcher()
         self.assertEqual(result.returncode, 127)
         self.assertIn("uv is required", result.stderr)
+
+    def test_owner_pythonpath_survives_launcher(self):
+        self.fake_uv()
+        self.env["PYTHONPATH"] = "/owner/lib::relative"
+        self.assertEqual(self.run_launcher().returncode, 23)
+        self.assertEqual(json.loads(self.record.read_text())["pythonpath"], str(self.install / "src") + ":/owner/lib::relative")
 
     def test_spaces_lock_and_status(self):
         self.fake_uv()

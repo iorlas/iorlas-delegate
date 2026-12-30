@@ -3,6 +3,7 @@
 import errno
 import json
 import os
+import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -19,7 +20,11 @@ IDENTITY = {"pid": 7654321, "pgid": 7654321, "start": "123", "boot": "previous-b
 class Replacement(unittest.TestCase):
     def test_port_preference_and_saved_fallback(self):
         registry = Registry()
-        with patch.dict(os.environ, {}, clear=True), patch("delegate.web.saved", return_value={}):
+        with (
+            tempfile.TemporaryDirectory() as config,
+            patch.dict(os.environ, {"XDG_CONFIG_HOME": config}, clear=True),
+            patch("delegate.web.saved", return_value={}),
+        ):
             self.assertEqual(web.Hub(registry).port, web.PORT)
         record: SavedWeb = {"port": 55123}
         with patch("delegate.web.saved", return_value=record), patch.dict(os.environ, DELEGATE_WEB_PORT="55234"):

@@ -1,14 +1,22 @@
 """Mise trust stays within the selected cwd and the child environment."""
 
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from typing import override
+from unittest.mock import patch
 
 import hermetic  # noqa: F401
+from sessions import session_record
 
-from delegate.environment import worktree_env
+from delegate import harnesses, worker
+from delegate.environment import python_env, without_launcher_env, worker_env, worktree_env
+from delegate.process import invoke
+from delegate.registry import Request
 
 
 def linked_fixture(base: Path) -> Path:
@@ -85,3 +93,62 @@ class WorktreeEnvironment(unittest.TestCase):
         root = self.root.rename(self.base / "linked:other")
         (self.base / "main/.git/worktrees/linked/gitdir").write_text(str(root / ".git"))
         self.assertEqual(worktree_env({}, str(root)), {})
+
+
+class PythonPathEnvironment(unittest.TestCase):
+    def test_only_plugin_entry_is_removed(self):
+        plugin = str(Path(__file__).resolve().parents[1] / "src")
+        for value, expected in (
+            (plugin, None),
+            (plugin + ":/owner/lib::relative", "/owner/lib::relative"),
+            ("/owner/lib:" + plugin + ":/owner/other", "/owner/lib:/owner/other"),
+            ("/owner/lib", "/owner/lib"),
+            ("", ""),
+        ):
+            with self.subTest(value=value), patch.dict(os.environ, PYTHONPATH=value):
+                original = dict(os.environ)
+                self.assertEqual(without_launcher_env(original).get("PYTHONPATH"), expected)
+                self.assertEqual(worker_env(os.getcwd()).get("PYTHONPATH"), expected)
+                self.assertEqual(os.environ["PYTHONPATH"], value)
+
+    def test_entry_import_cleans_pythonpath_for_descendants(self):
+        plugin = str(Path(__file__).resolve().parents[1] / "src")
+        for module in ("delegate.server", "delegate.worker", "delegate.web"):
+            with self.subTest(module=module):
+                result = invoke(
+                    subprocess.run,
+                    [sys.executable, "-c", f"import {module}; import os; assert os.environ['PYTHONPATH'] == '/owner/lib::relative'"],
+                    env=dict(os.environ, PYTHONPATH=plugin + ":/owner/lib::relative"),
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_internal_child_path_is_private_across_fresh_and_resumed_vendors(self):
+        owners: tuple[dict[str, str], ...] = ({}, {"PYTHONPATH": ""}, {"PYTHONPATH": "/owner/lib::relative"})
+        for owner in owners:
+            internal = python_env(owner)
+            self.assertEqual(without_launcher_env(internal), owner)
+            for name, adapter in harnesses.ADAPTERS.items():
+                for resume in (None, "saved-session"):
+                    with (
+                        self.subTest(owner=owner, harness=name, resume=resume),
+                        patch.dict(os.environ, internal),
+                        patch("any_agent.harnesses.pi.installed_version", return_value="0.0.0"),
+                    ):
+                        request = Request(
+                            name,
+                            next(iter(adapter.models.values()))[0] if adapter.models else "",
+                            "",
+                            str(Path.home()),
+                            str(Path.home() / "brief"),
+                        )
+                        env = worker_env(request.cwd)
+                        harness = adapter.make(env, Path.home() / "harness" / name)
+                        self.addCleanup(harness.cleanup)
+                        spec = worker.launch_spec(
+                            harness, replace(request, resume=resume), session_record(attempt_id="a" * 32), env, "/fake/vendor", "task"
+                        )
+                        self.assertEqual(spec.env.get("PYTHONPATH"), owner.get("PYTHONPATH"))

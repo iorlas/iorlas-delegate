@@ -7,17 +7,31 @@ from child_env import scrub
 
 from .lanes import stripped
 
+PYTHON_SOURCE = str(Path(__file__).resolve().parents[1])
 LAUNCHER_ENV = ("UV_*", "VIRTUAL_ENV", "VIRTUAL_ENV_PROMPT")
 
 
 def without_launcher_env(env: dict[str, str]) -> dict[str, str]:
     """Preserve supervisor context while removing launcher-owned settings."""
-    return scrub(env, keep=("*",), drop=LAUNCHER_ENV)
+    child = scrub(env, keep=("*",), drop=LAUNCHER_ENV)
+    if "PYTHONPATH" in child:
+        paths = [p for p in child["PYTHONPATH"].split(os.pathsep) if p != PYTHON_SOURCE]
+        child.pop("PYTHONPATH")
+        if paths:
+            child["PYTHONPATH"] = os.pathsep.join(paths)
+    return child
+
+
+def python_env(env: dict[str, str]) -> dict[str, str]:
+    """Internal Python children need our source path as well as the owner's path."""
+    return dict(env, PYTHONPATH=PYTHON_SOURCE + (os.pathsep + env["PYTHONPATH"] if "PYTHONPATH" in env else ""))
 
 
 def clear_launcher_env() -> None:
-    for name in os.environ.keys() - without_launcher_env(dict(os.environ)).keys():
+    child = without_launcher_env(dict(os.environ))
+    for name in os.environ.keys() - child.keys():
         del os.environ[name]
+    os.environ.update(child)
 
 
 def worktree_env(env: dict[str, str], cwd: str) -> dict[str, str]:
@@ -50,4 +64,4 @@ def worktree_env(env: dict[str, str], cwd: str) -> dict[str, str]:
 
 def worker_env(cwd: str) -> dict[str, str]:
     """Shared worker/verifier environment: remove launcher context and coordinator credentials."""
-    return worktree_env(scrub(stripped(os.environ), drop=LAUNCHER_ENV), cwd)
+    return worktree_env(scrub(without_launcher_env(stripped(os.environ))), cwd)

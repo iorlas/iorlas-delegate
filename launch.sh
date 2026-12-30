@@ -13,7 +13,7 @@ hash=$(printf '%s\n%s\n' "$root" "$lock" | cksum)
 hash=${hash%% *}
 export PYTHONDONTWRITEBYTECODE=1
 export UV_PROJECT_ENVIRONMENT="${XDG_CACHE_HOME:-$HOME/.cache}/iorlas-delegate/envs/$hash"
-export PYTHONPATH="$root/src"
+export PYTHONPATH="$root/src${PYTHONPATH+:$PYTHONPATH}"
 if [ "$#" -gt 0 ]; then
     set -- -m delegate "$@"
 else

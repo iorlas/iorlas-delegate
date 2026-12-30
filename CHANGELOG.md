@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.191.1 - 2026-12-30
+
+- test: port preference test uses its own config folder
+- fix: workers no longer inherit the plugin's PYTHONPATH
+
 ## 0.191.0 - 2026-12-29
 
 - One view of Delegate sessions across several machines
