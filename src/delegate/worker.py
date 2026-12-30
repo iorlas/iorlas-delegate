@@ -21,7 +21,7 @@ from stream_proc import OwnedProcess, observe_owned, stop_pid
 from . import evidence, git, harnesses, hosts, lanes, ledger, limits, policy, policy_blocks, projects, routes, routing, verification
 from .activity import ActivitySink, redact
 from .attempt import attempt_result, model_effort
-from .environment import without_launcher_env, worker_env
+from .environment import python_env, without_launcher_env, worker_env
 from .process import invoke
 from .records import ProcessIdentity, Stopped, StoppedProcess, StopReport, Verification, updated
 from .registry import _MUTEX, Registry, Request, Session, identity, observation, owner_label
@@ -31,14 +31,13 @@ def spawn(request: Request) -> str:
     projects.admit(request, routing.settings()[3])
     registry = Registry()
     directory = registry.create(request)
-    env = without_launcher_env(dict(os.environ))
+    env = python_env(without_launcher_env(dict(os.environ)))
     env["DELEGATE_DATA_DIR"] = str(registry.root)
     env["DELEGATE_PARENT_ID"] = registry.parent
     env["DELEGATE_HOST_KIND"] = registry.host
     host = hosts.detect(os.environ)
     if host and host.host_session_id:
         env["DELEGATE_HOST_SESSION_ID"] = host.host_session_id
-    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
     try:
         with _MUTEX, registry.lock(directory):
             with registry.file(directory, "stdout.log").open("ab") as out, registry.file(directory, "stderr.log").open("ab") as err:

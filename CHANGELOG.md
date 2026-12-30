@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.191.1 - 2026-12-30
+
+- Keep Delegate’s Python import path out of worker repos while preserving user PYTHONPATH
+
 ## 0.191.0 - 2026-12-29
 
 - One view of Delegate sessions across several machines
